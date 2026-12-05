@@ -1,4 +1,5 @@
-# Build outputs & signing keys
+# Local private credentials, signing keystore & personal live configs (NEVER commit!)
+private/
 build/
 vpnguard-build/
 *.apk
@@ -8,7 +9,6 @@ vpnguard-build/
 *.dex
 *.class
 
-# Private user node configs (NEVER commit real residential/VPS credentials!)
 *Mobile.yaml
 *Strict.yaml
 *local*.yaml
