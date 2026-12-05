@@ -1,0 +1,19 @@
+# Build outputs & signing keys
+build/
+vpnguard-build/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.dex
+*.class
+
+# Private user node configs (NEVER commit real residential/VPS credentials!)
+*Mobile.yaml
+*Strict.yaml
+*local*.yaml
+*private*.yaml
+*secret*
+.env
+__pycache__/
+.DS_Store

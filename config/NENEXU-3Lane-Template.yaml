@@ -1,0 +1,323 @@
+# ==============================================================================
+# NENEXU Mobile AI Guard · 港陆通勤三车道物理隔离配置模板 (v1.3.0 · 100% 脱敏公开版)
+# ------------------------------------------------------------------------------
+# 使用前仅需修改下方 `proxies:` 区块，填入你自己的：
+#   1) 美国纯净静态住宅节点（给第 1 车道 Claude / ChatGPT / Gemini 独占使用，防连坐防封号）
+#   2) 日常高速节点（如 Hysteria2 / VLESS-Reality / WireGuard，给第 2 车道 YouTube / TG / X 使用）
+# ==============================================================================
+mixed-port: 7890
+allow-lan: false
+external-controller: 127.0.0.1:9090
+mode: rule
+log-level: warning
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: always
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+tun:
+  enable: true
+  stack: mixed
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+  auto-route: true
+  auto-detect-interface: true
+
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  override-destination: false
+  force-dns-mapping: true
+  sniff:
+    TLS:
+      ports: [443, 8443]
+    HTTP:
+      ports: [80, 8080]
+
+dns:
+  enable: true
+  listen: 0.0.0.0:1053
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - "*.ts.net"
+    - "+.pool.ntp.org"
+    - "time.*.com"
+    - "ntp.*.com"
+    - "connectivitycheck.gstatic.com"
+    - "connectivitycheck.android.com"
+    - "captive.apple.com"
+    - "msftconnecttest.com"
+    - "msftncsi.com"
+    - "localhost.ptlogin2.qq.com"
+  respect-rules: true
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  direct-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  proxy-server-nameserver:
+    - tls://223.5.5.5:853
+    - tls://120.53.53.53:853
+  nameserver-policy:
+    "+.anthropic.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.claude.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.claude.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.openai.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.chatgpt.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.oaistatic.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.oaiusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.auth0.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.arkoselabs.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.google.com.hk": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.googleapis.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.gstatic.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.deepmind.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.deepmind.google": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.x.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.grok.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.perplexity.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.ipinfo.io": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.ipleak.net": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.browserleaks.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.dnsleaktest.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.scamalytics.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+  nameserver:
+    - https://223.5.5.5/dns-query
+    - https://doh.pub/dns-query
+
+proxies:
+  # ==================== [必填 1] 你的美国纯净静态住宅节点（仅 AI 流量走这里） ====================
+  - {name: '🇺🇸 美国纯净住宅 · 主线', type: vless, server: your-us-residential-entry.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000, network: tcp, udp: false, tls: true, flow: xtls-rprx-vision, servername: swdist.apple.com, client-fingerprint: chrome, reality-opts: {public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, short-id: "00000000"}}
+  - {name: '🇺🇸 美国纯净住宅 · 备用', type: vless, server: your-us-residential-backup.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000, network: tcp, udp: false, tls: true, flow: xtls-rprx-vision, servername: swdist.apple.com, client-fingerprint: chrome, reality-opts: {public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, short-id: "00000000"}}
+
+  # ==================== [必填 2] 你的日常出海高速节点（YouTube / TG / X 随便切，0 耗住宅流量） ====================
+  - {name: '⚡ 高速日常机 (Hysteria2)', type: hysteria2, server: your-daily-vps.example.com, port: 443, password: 'REPLACE_WITH_YOUR_HY2_PASSWORD', sni: your-daily-vps.example.com, alpn: ['h3'], skip-cert-verify: true, up: '100 Mbps', down: '100 Mbps'}
+  # [可选] 香港/新加坡自建服务器节点（直接加在这里并放入『🌏 日常出海娱乐仓』，免开第二个 VPN App 抢槽位！）
+  # - {name: '🇭🇰 香港自建服务器', type: hysteria2, server: your-hk-server.example.com, port: 443, password: 'REPLACE_WITH_YOUR_HK_PASSWORD', alpn: ['h3'], skip-cert-verify: true}
+
+proxy-groups:
+  # 车道 2（置顶首屏一键切换）：在海外/香港选 DIRECT；在内地连 Wi-Fi 选高速日常机或香港服务器，随便切绝不影响 AI！
+  - name: "🌏 日常出海娱乐仓"
+    type: select
+    proxies:
+      - "DIRECT"
+      - "⚡ 高速日常机 (Hysteria2)"
+
+  # 车道 1：🔒 AI 纯净住宅铁锁仓（Fail-Closed 熔断隔离：绝不含 DIRECT、绝不含机房/香港节点！）
+  - name: "🇺🇸 AI 纯净住宅铁锁仓"
+    type: select
+    proxies:
+      - "🔒 住宅同IP主备自动容灾"
+      - "🇺🇸 美国纯净住宅 · 主线"
+      - "🇺🇸 美国纯净住宅 · 备用"
+
+  - name: "🔒 住宅同IP主备自动容灾"
+    type: fallback
+    hidden: true
+    url: "https://www.gstatic.com/generate_204"
+    interval: 90
+    lazy: false
+    proxies:
+      - "🇺🇸 美国纯净住宅 · 主线"
+      - "🇺🇸 美国纯净住宅 · 备用"
+
+  # 车道 3：🏠 本地与国内直连仓（微信 / 抖音 / 淘宝 / 高德 / 12306 / 银行 App 始终本地直连 0 风控）
+  - name: "🏠 本地与国内直连仓"
+    type: select
+    hidden: true
+    proxies:
+      - "DIRECT"
+
+rules:
+  # 0. 安卓连通性检查放行
+  - "DOMAIN,connectivitycheck.gstatic.com,DIRECT"
+  - "DOMAIN,connectivitycheck.android.com,DIRECT"
+  - "DOMAIN,captive.apple.com,DIRECT"
+
+  # 1. 置顶拦截入站 QUIC (UDP 443) 与全部 STUN / WebRTC 端口（根治 UDP/WebRTC 真实 IP 侧漏）
+  - "AND,((NETWORK,udp),(DST-PORT,443)),REJECT"
+  - "DOMAIN-KEYWORD,stun,REJECT"
+  - "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT"
+  - "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT"
+  - "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT"
+
+  # 2. 局域网与保留地址直连
+  - "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"
+  - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
+  - "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve"
+  - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"
+  - "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"
+  - "IP-CIDR,169.254.0.0/16,DIRECT,no-resolve"
+  - "IP-CIDR6,::1/128,DIRECT,no-resolve"
+  - "IP-CIDR6,fc00::/7,DIRECT,no-resolve"
+  - "IP-CIDR6,fe80::/10,DIRECT,no-resolve"
+
+  # 3. 【第 1 车道：🔒 AI 客户端包名级置顶死锁】
+  - "PROCESS-NAME,com.anthropic.claude,🇺🇸 AI 纯净住宅铁锁仓"
+  - "PROCESS-NAME,com.openai.chatgpt,🇺🇸 AI 纯净住宅铁锁仓"
+  - "PROCESS-NAME,com.google.android.apps.bard,🇺🇸 AI 纯净住宅铁锁仓"
+  - "PROCESS-NAME,ai.x.grok,🇺🇸 AI 纯净住宅铁锁仓"
+  - "PROCESS-NAME,ai.perplexity.app.android,🇺🇸 AI 纯净住宅铁锁仓"
+
+  # 4. 【第 2 车道前置：YouTube 视频流与 Play 商店大体积下载 -> 🌏 日常出海娱乐仓（0 耗住宅流量）】
+  - "PROCESS-NAME,com.google.android.youtube,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,app.revanced.android.youtube,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.android.vending,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,gvt1.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,gvt2.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,gvt3.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,ggpht.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,googlevideo.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,youtube.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,youtu.be,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,ytimg.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,youtubei.googleapis.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,play.googleapis.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,xn--ngstr-lra8j.com,🌏 日常出海娱乐仓"
+
+  # 5. 【第 1 车道：🔒 全浏览器 AI 域名与 OAuth 登录认证链死锁】
+  - "DOMAIN-SUFFIX,anthropic.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,claude.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,claude.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,claudeusercontent.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
+  - "DOMAIN-SUFFIX,openai.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,chatgpt.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,oaistatic.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,oaiusercontent.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,sora.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,auth0.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,arkoselabs.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-KEYWORD,arkose,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,funcaptcha.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN,challenges.cloudflare.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,statsig.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,statsigapi.net,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,featuregates.org,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,livekit.cloud,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,intercom.io,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,intercomcdn.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,workos.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,revenuecat.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,gemini.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,bard.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,aistudio.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,makersuite.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,deepmind.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,deepmind.google,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,notebooklm.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,notebooklm.google,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,labs.google,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,jules.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,antigravity.google,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,idx.dev,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,google.com.hk,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,gstatic.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,googleusercontent.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,1e100.net,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,g.co,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,goo.gl,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,x.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,grok.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,perplexity.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,pplx.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,copilot.microsoft.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,ipinfo.io,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,ipleak.net,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,browserleaks.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,dnsleaktest.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,scamalytics.com,🇺🇸 AI 纯净住宅铁锁仓"
+
+  # 6. 【第 2 车道：🌏 日常出海娱乐仓（Telegram / X / IG / FB / Reddit / GitHub / 流媒体）】
+  - "PROCESS-NAME,org.telegram.messenger,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,org.telegram.messenger.web,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,tw.nekomimi.nekogram,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,org.thunderdog.challegram,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.twitter.android,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.instagram.android,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.instagram.barcelona,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.facebook.katana,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.whatsapp,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.discord,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.reddit.frontpage,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.spotify.music,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.netflix.mediaclient,🌏 日常出海娱乐仓"
+  - "PROCESS-NAME,com.zhiliaoapp.musically,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,t.me,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,tdesktop.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,telegra.ph,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,telegram.me,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,telegram.org,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,telegram-cdn.org,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,telesco.pe,🌏 日常出海娱乐仓"
+  - "IP-CIDR,91.108.4.0/22,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,91.108.8.0/22,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,91.108.12.0/22,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,91.108.16.0/22,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,91.108.20.0/22,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,91.108.56.0/22,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,91.105.192.0/23,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,149.154.160.0/20,🌏 日常出海娱乐仓,no-resolve"
+  - "IP-CIDR,185.76.151.0/24,🌏 日常出海娱乐仓,no-resolve"
+  - "DOMAIN-SUFFIX,x.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,twitter.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,twimg.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,t.co,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,pscp.tv,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,instagram.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,cdninstagram.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,threads.net,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,facebook.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,fbcdn.net,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,fb.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,messenger.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,whatsapp.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,whatsapp.net,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,reddit.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,redd.it,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,redditmedia.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,redditstatic.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,discord.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,discordapp.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,discordapp.net,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,discord.gg,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,github.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,githubusercontent.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,githubassets.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,wikipedia.org,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,wikimedia.org,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,spotify.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,scdn.co,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,netflix.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,nflxvideo.net,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,tiktok.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,tiktokcdn.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,medium.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,nytimes.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,bbc.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,wsj.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,bloomberg.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,reuters.com,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,ip.sb,🌏 日常出海娱乐仓"
+  - "DOMAIN-SUFFIX,ifconfig.me,🌏 日常出海娱乐仓"
+
+  # 7. 【第 3 车道：🏠 本地与国内直连仓 · 兜底全部走本地原生网络】
+  - "MATCH,🏠 本地与国内直连仓"
