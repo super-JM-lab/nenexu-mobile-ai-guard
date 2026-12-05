@@ -1,14 +1,8 @@
 # ==============================================================================
-# NENEXU Mobile AI Guard · V5 全球双卡零感知全自动终局版 (Public Sanitized Template)
+# NENEXU Mobile AI Guard · V5.1 全球双卡零感知全自动终局版 (Public Sanitized Template)
 # ------------------------------------------------------------------------------
 # 适用全场景：香港本地 / 双卡秒切(内地卡↔香港卡) / 内地 Wi-Fi / 东南亚漫游 / 美国出差
-# 核心保证：全天候 0 手动切节点，240+ 款常见 App 按风控等级自动归位：
-#   1. AI 核心 (Claude/ChatGPT/Gemini/Grok)      -> 永远 100% 死锁美国纯净静态住宅 IP
-#   2. 币安 / OKX / 连登 / HK01 / 港区专属       -> 优先走合规住宅网关，去美国出差亦不触发美 IP 限制
-#   3. 日常出海 & Google 大流量 (YT/Maps/Drive)  -> 海外/港卡自动 DIRECT，切内地卡/Wi-Fi 即刻熔断秒切高速代理
-#   4. Play 商店选区                             -> 默认自动，支持一键锁特定地区，安装包下载旁路 0 耗住宅流量
-#   5. Tailscale 内网 (nas / hk-truenas / 100.x) -> 可选启用内置 tsnet 全天候免 App 秒开
-#   6. 微信 / 支付宝 / 12306 / 港陆银行 / 券商   -> 本地原生 DIRECT 零风控
+# V5.1 五项红队加固：DNS 到期解耦 + 200GB 住宅额度防偷跑 + 熄屏懒加载省电 + CGNAT 认证页避让
 # ==============================================================================
 mixed-port: 7890
 allow-lan: false
@@ -89,6 +83,11 @@ dns:
     "+.arkoselabs.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.gemini.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.aistudio.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.notebooklm.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.notebooklm.google": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.accounts.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.oauth2.googleapis.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.generativelanguage.googleapis.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.deepmind.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.deepmind.google": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.x.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
@@ -97,41 +96,42 @@ dns:
     "+.ipinfo.io": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.ipleak.net": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.browserleaks.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.googleapis.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.gstatic.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.youtube.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.googlevideo.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.ytimg.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.gvt1.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.gvt2.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.gvt3.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.ggpht.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.x.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.twitter.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.twimg.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.t.co": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.instagram.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.cdninstagram.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.facebook.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.fbcdn.net": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.whatsapp.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.whatsapp.net": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.telegram.org": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.t.me": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.line.me": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.kakao.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.snapchat.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.reddit.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.discord.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.notion.so": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.github.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.githubusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.binance.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.okx.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.lihkg.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.hk01.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.scmp.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.google.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
+    "+.googleapis.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
+    "+.gstatic.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
+    "+.googleusercontent.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
+    "+.youtube.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
+    "+.googlevideo.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
+    "+.ytimg.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.gvt1.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.gvt2.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.gvt3.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.ggpht.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.x.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.twitter.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.twimg.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.t.co": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.instagram.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.cdninstagram.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.facebook.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.fbcdn.net": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.whatsapp.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.whatsapp.net": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.telegram.org": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.t.me": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.line.me": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.kakao.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.snapchat.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.reddit.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.discord.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.notion.so": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.github.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.githubusercontent.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.binance.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.okx.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.lihkg.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.hk01.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.scmp.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
   nameserver:
     - https://223.5.5.5/dns-query
     - https://doh.pub/dns-query
@@ -181,10 +181,10 @@ proxy-groups:
     type: fallback
     hidden: true
     url: "https://www.youtube.com/generate_204"
-    interval: 10
+    interval: 45
     timeout: 2500
     max-failed-times: 1
-    lazy: false
+    lazy: true
     proxies:
       - "DIRECT"
       - "⚡ 高速日常机 (Hysteria2)"
@@ -193,8 +193,8 @@ proxy-groups:
     type: fallback
     hidden: true
     url: "https://www.gstatic.com/generate_204"
-    interval: 90
-    lazy: false
+    interval: 120
+    lazy: true
     proxies:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
@@ -203,8 +203,8 @@ proxy-groups:
     type: fallback
     hidden: true
     url: "https://www.gstatic.com/generate_204"
-    interval: 30
-    lazy: false
+    interval: 60
+    lazy: true
     proxies:
       - "DIRECT"
 
@@ -248,7 +248,8 @@ rules:
   # ============================================================================
   - "DOMAIN,nas,🔗 Tailscale 内网直通仓"
   - "DOMAIN,hk-truenas,🔗 Tailscale 内网直通仓"
-  - "IP-CIDR,100.64.0.0/10,🔗 Tailscale 内网直通仓,no-resolve" 
+  - "IP-CIDR,100.64.0.10/32,🔗 Tailscale 内网直通仓,no-resolve"
+  - "IP-CIDR,100.64.0.20/32,🔗 Tailscale 内网直通仓,no-resolve" 
 
   # ============================================================================
   # 3. 【第 1 车道：🔒 AI 客户端包名置顶死锁美国 AT&T 静态住宅】
@@ -278,7 +279,7 @@ rules:
   - "DOMAIN-SUFFIX,lihkg.com,🪙 加密与港区铁锁仓"
   - "DOMAIN-SUFFIX,hk01.com,🪙 加密与港区铁锁仓"
   - "DOMAIN-SUFFIX,scmp.com,🪙 加密与港区铁锁仓"
-  - "DOMAIN,checkip.amazonaws.com,🪙 加密与港区铁锁仓"
+  - "DOMAIN,ident.me,🪙 加密与港区铁锁仓"
 
   # ============================================================================
   # 4. 【省流剥离：Play 安装包大下载 + Google 非 AI 大流量 App -> 🌏 全球日常出海仓（0 耗 200GB 住宅额度）】
@@ -296,6 +297,7 @@ rules:
   - "PROCESS-NAME,com.google.android.youtube,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.google.android.apps.youtube.music,🌏 全球日常出海仓"
   - "PROCESS-NAME,app.revanced.android.youtube,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.google.android.apps.photos,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.google.earth,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.google.android.apps.docs,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.google.android.apps.maps,🌏 全球日常出海仓"
@@ -353,14 +355,17 @@ rules:
   - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,google.com.hk,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,gstatic.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,googleusercontent.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,1e100.net,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,g.co,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,goo.gl,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,accounts.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,oauth2.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,ogs.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,google.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,google.com.hk,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,googleapis.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,gstatic.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,googleusercontent.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,1e100.net,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,g.co,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,goo.gl,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,x.ai,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,grok.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,perplexity.ai,🇺🇸 AI 纯净住宅铁锁仓"
