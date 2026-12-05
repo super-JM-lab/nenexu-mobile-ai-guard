@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.nenexu.vpnguard"
-    android:versionCode="5"
-    android:versionName="1.3.0">
+    android:versionCode="6"
+    android:versionName="1.4.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
@@ -19,6 +19,11 @@
         <package android:name="com.github.metacubex.clash.meta" />
         <package android:name="com.hihonor.systemmanager" />
         <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.oplus.battery" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
     </queries>
 
     <application

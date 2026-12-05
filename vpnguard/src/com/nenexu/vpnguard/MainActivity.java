@@ -35,11 +35,127 @@ public class MainActivity extends Activity {
     private static final String PREFS = "nenexu_guard_prefs";
     private static final String KEY_SUB_URL = "quota_sub_url";
     private static final String KEY_LAST_QUOTA = "last_quota_summary";
+    private static final String CLASH_PKG = "com.github.metacubex.clash.meta";
 
     private TextView statusCard;
     private TextView quotaCard;
+    private TextView oemGuideCard;
     private Button refreshQuotaBtn;
     private Handler uiHandler;
+
+    private static class OemProfile {
+        final String brandTitle;
+        final String buttonLabel;
+        final String stepGuide;
+        final Intent[] intents;
+
+        OemProfile(String brandTitle, String buttonLabel, String stepGuide, Intent[] intents) {
+            this.brandTitle = brandTitle;
+            this.buttonLabel = buttonLabel;
+            this.stepGuide = stepGuide;
+            this.intents = intents;
+        }
+    }
+
+    private OemProfile detectOemProfile() {
+        String m = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(Locale.US);
+        if (m.contains("honor")) {
+            return new OemProfile(
+                    "荣耀 MagicOS",
+                    "🛡️ 一键打开荣耀『应用启动管理』",
+                    "📌 检测到当前机型：荣耀 MagicOS\n"
+                            + "1. 点击下方按钮进入【应用启动管理】；\n"
+                            + "2. 搜索『NENEXU 专线守卫』与『Clash Meta』，关掉右侧【自动管理】；\n"
+                            + "3. 在弹窗中把【允许自启动 / 允许关联启动 / 允许后台活动】3 项全部打开，并在多任务界面下拉加锁。",
+                    new Intent[]{
+                            new Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER"),
+                            new Intent().setComponent(new ComponentName("com.hihonor.systemmanager",
+                                    "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity")),
+                            new Intent().setComponent(new ComponentName("com.hihonor.systemmanager",
+                                    "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"))
+                    });
+        } else if (m.contains("huawei")) {
+            return new OemProfile(
+                    "华为 HarmonyOS / EMUI",
+                    "🛡️ 一键打开华为『应用启动管理』",
+                    "📌 检测到当前机型：华为 HarmonyOS / EMUI\n"
+                            + "1. 点击下方按钮进入【应用启动管理】；\n"
+                            + "2. 将『NENEXU 专线守卫』与『Clash Meta』关掉【自动管理】；\n"
+                            + "3. 勾选【允许自启动 / 允许关联启动 / 允许后台活动】全部 3 项，并在多任务卡片下拉加锁。",
+                    new Intent[]{
+                            new Intent().setComponent(new ComponentName("com.huawei.systemmanager",
+                                    "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
+                            new Intent().setComponent(new ComponentName("com.huawei.systemmanager",
+                                    "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"))
+                    });
+        } else if (m.contains("realme") || m.contains("oppo") || m.contains("oneplus")) {
+            return new OemProfile(
+                    "真我 / OPPO / 一加 (ColorOS)",
+                    "🛡️ 一键设置 ColorOS『耗电管理与自启动』",
+                    "📌 检测到当前机型：真我 / OPPO / 一加 ColorOS\n"
+                            + "1. 点击下方按钮进入应用详情 -> 点【耗电管理】；\n"
+                            + "2. 开启【允许完全后台行为】与【允许应用自启动】（对 Clash Meta 同样开启）；\n"
+                            + "3. 打开多任务界面，点卡片右上角『⋮』选择【锁定】。",
+                    new Intent[]{
+                            new Intent().setComponent(new ComponentName("com.coloros.safecenter",
+                                    "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+                            new Intent().setComponent(new ComponentName("com.oplus.battery",
+                                    "com.oplus.powermanager.fuelgaue.PowerControlActivity")),
+                            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))
+                    });
+        } else if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")) {
+            return new OemProfile(
+                    "小米 / 红米 (澎湃 HyperOS / MIUI)",
+                    "🛡️ 一键打开小米『自启动与省电无限制』",
+                    "📌 检测到当前机型：小米澎湃 HyperOS / MIUI\n"
+                            + "1. 点击下方按钮开启『NENEXU 专线守卫』与『Clash Meta』的【后台自启动】；\n"
+                            + "2. 在应用详情 ->【省电策略】中选择【无限制】；\n"
+                            + "3. 在多任务后台长按卡片点【锁头图标】加锁。",
+                    new Intent[]{
+                            new Intent("miui.intent.action.OP_AUTO_START"),
+                            new Intent().setComponent(new ComponentName("com.miui.securitycenter",
+                                    "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))
+                    });
+        } else if (m.contains("vivo") || m.contains("iqoo")) {
+            return new OemProfile(
+                    "vivo / iQOO (OriginOS)",
+                    "🛡️ 一键打开 OriginOS『后台高耗电与自启动』",
+                    "📌 检测到当前机型：vivo / iQOO OriginOS\n"
+                            + "1. 点击下方按钮开启『NENEXU 专线守卫』与『Clash Meta』的【自启动】与【关联启动】；\n"
+                            + "2. 在系统电池设置 ->【后台耗电管理】中设为【允许后台高耗电】；\n"
+                            + "3. 在多任务界面下拉卡片加锁。",
+                    new Intent[]{
+                            new Intent().setComponent(new ComponentName("com.vivo.permissionmanager",
+                                    "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+                            new Intent().setComponent(new ComponentName("com.iqoo.secure",
+                                    "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager")),
+                            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))
+                    });
+        } else if (m.contains("samsung")) {
+            return new OemProfile(
+                    "三星 Galaxy (One UI)",
+                    "🛡️ 一键设置三星『电池不受限制』",
+                    "📌 检测到当前机型：三星 One UI\n"
+                            + "1. 点击下方按钮进入应用详情 -> 点【电池】-> 选择【不受限制 (Unrestricted)】；\n"
+                            + "2. 对『Clash Meta』同样设为【不受限制】；\n"
+                            + "3. 在多任务界面点应用图标选择【保持打开】。",
+                    new Intent[]{
+                            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))
+                    });
+        } else {
+            return new OemProfile(
+                    "Android 通用机型 (" + Build.MANUFACTURER + ")",
+                    "🛡️ 一键开启『电池后台无限制』",
+                    "📌 检测到当前机型：" + Build.MANUFACTURER + " (" + Build.MODEL + ")\n"
+                            + "1. 点击下方按钮将『NENEXU 专线守卫』设为【电池无限制 / 忽略电池优化】；\n"
+                            + "2. 点击『设置 Clash Meta 后台无限制』同样设为无限制，并在多任务界面加锁。",
+                    new Intent[]{
+                            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())),
+                            new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    });
+        }
+    }
 
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -59,6 +175,8 @@ public class MainActivity extends Activity {
             startService(svc);
         }
 
+        final OemProfile oem = detectOemProfile();
+
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.parseColor("#0F172A"));
 
@@ -68,14 +186,14 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("🛡️ NENEXU 专线守卫 v1.3.0");
+        title.setText("🛡️ NENEXU 专线守卫 v1.4.0");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("港陆通勤三车道隔离 · 0.016秒断线红盾 · 系统级防杀后台金身");
+        sub.setText("港陆通勤三车道隔离 · 0.016秒断线红盾 · 全品牌防杀后台自适应");
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setTextColor(Color.parseColor("#94A3B8"));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -113,7 +231,7 @@ public class MainActivity extends Activity {
         refreshQuotaBtn.setOnClickListener(v -> fetchQuotaAsync());
         LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rbLp.bottomMargin = dp(18);
+        rbLp.bottomMargin = dp(16);
         root.addView(refreshQuotaBtn, rbLp);
 
         statusCard = new TextView(this);
@@ -122,8 +240,62 @@ public class MainActivity extends Activity {
         statusCard.setPadding(dp(18), dp(18), dp(18), dp(18));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = dp(16);
+        cardLp.bottomMargin = dp(14);
         root.addView(statusCard, cardLp);
+
+        // Adaptive OEM Anti-Kill Guide Card
+        oemGuideCard = new TextView(this);
+        oemGuideCard.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        oemGuideCard.setTextColor(Color.parseColor("#FEF3C7"));
+        oemGuideCard.setPadding(dp(16), dp(15), dp(16), dp(15));
+        GradientDrawable oemBg = new GradientDrawable();
+        oemBg.setColor(Color.parseColor("#1E293B"));
+        oemBg.setStroke(dp(1), Color.parseColor("#F59E0B"));
+        oemBg.setCornerRadius(dp(14));
+        oemGuideCard.setBackground(oemBg);
+        oemGuideCard.setText(oem.stepGuide + "\n\n⚠️ 铁律提醒：严禁同时打开手机上的 Tailscale App（含 Exit Node）或其他加速器，否则必抢唯一 VPN 槽位导致 AI 暴露真实 IP！");
+        LinearLayout.LayoutParams oemLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        oemLp.bottomMargin = dp(14);
+        root.addView(oemGuideCard, oemLp);
+
+        Button keepAliveBtn = new Button(this);
+        keepAliveBtn.setText(oem.buttonLabel);
+        keepAliveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        keepAliveBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        keepAliveBtn.setTextColor(Color.parseColor("#0F172A"));
+        GradientDrawable bKeep = new GradientDrawable();
+        bKeep.setColor(Color.parseColor("#FBBF24"));
+        bKeep.setCornerRadius(dp(12));
+        keepAliveBtn.setBackground(bKeep);
+        keepAliveBtn.setPadding(dp(16), dp(13), dp(16), dp(13));
+        keepAliveBtn.setOnClickListener(v -> openOemStartupSettings(oem));
+        LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bkLp.bottomMargin = dp(10);
+        root.addView(keepAliveBtn, bkLp);
+
+        Button clashPermBtn = new Button(this);
+        clashPermBtn.setText("⚡ 同步检查 Clash Meta 应用后台/电池设置");
+        clashPermBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clashPermBtn.setTextColor(Color.parseColor("#E2E8F0"));
+        GradientDrawable bClash = new GradientDrawable();
+        bClash.setColor(Color.parseColor("#1E293B"));
+        bClash.setCornerRadius(dp(12));
+        clashClashBorder(bClash);
+        clashPermBtn.setBackground(bClash);
+        clashPermBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        clashPermBtn.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + CLASH_PKG)));
+            } catch (Throwable ignored) {
+                Toast.makeText(this, "未检测到已安装 Clash Meta", Toast.LENGTH_SHORT).show();
+            }
+        });
+        LinearLayout.LayoutParams bcLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bcLp.bottomMargin = dp(10);
+        root.addView(clashPermBtn, bcLp);
 
         Button testBtn = new Button(this);
         testBtn.setText("🔔 演习测试：模拟 VPN 断线防误触红盾");
@@ -147,28 +319,11 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        b1Lp.bottomMargin = dp(12);
+        b1Lp.bottomMargin = dp(10);
         root.addView(testBtn, b1Lp);
 
-        Button keepAliveBtn = new Button(this);
-        keepAliveBtn.setText("🛡️ 荣耀/华为防掉后台：关闭『应用启动自动管理』");
-        keepAliveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        keepAliveBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        keepAliveBtn.setTextColor(Color.parseColor("#FDE68A"));
-        GradientDrawable bKeep = new GradientDrawable();
-        bKeep.setColor(Color.parseColor("#1E293B"));
-        bKeep.setStroke(dp(1), Color.parseColor("#F59E0B"));
-        bKeep.setCornerRadius(dp(12));
-        keepAliveBtn.setBackground(bKeep);
-        keepAliveBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
-        keepAliveBtn.setOnClickListener(v -> openOemStartupSettings());
-        LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bkLp.bottomMargin = dp(12);
-        root.addView(keepAliveBtn, bkLp);
-
         Button nlsBtn = new Button(this);
-        nlsBtn.setText("🔒 开启系统级常驻绑定（防内存清理强杀）");
+        nlsBtn.setText("🔒 检查系统级常驻绑定（防内存清理强杀）");
         nlsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         nlsBtn.setTextColor(Color.parseColor("#E2E8F0"));
         GradientDrawable bNls = new GradientDrawable();
@@ -183,7 +338,7 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams bnLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bnLp.bottomMargin = dp(12);
+        bnLp.bottomMargin = dp(10);
         root.addView(nlsBtn, bnLp);
 
         Button permBtn = new Button(this);
@@ -203,7 +358,11 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private void openOemStartupSettings() {
+    private void clashClashBorder(GradientDrawable gd) {
+        gd.setStroke(dp(1), Color.parseColor("#475569"));
+    }
+
+    private void openOemStartupSettings(OemProfile oem) {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
             try {
@@ -212,22 +371,17 @@ public class MainActivity extends Activity {
                 startActivity(bi);
             } catch (Throwable ignored) {}
         }
-        Intent[] candidates = new Intent[]{
-                new Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER"),
-                new Intent().setComponent(new ComponentName("com.hihonor.systemmanager",
-                        "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity")),
-                new Intent().setComponent(new ComponentName("com.huawei.systemmanager",
-                        "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
-                new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        };
-        for (Intent it : candidates) {
+        for (Intent it : oem.intents) {
             try {
                 it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(it);
-                Toast.makeText(this, "请找到『NENEXU 专线守卫』与『Clash Meta』，关掉自动管理，勾选3个允许！", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "已为您打开 " + oem.brandTitle + " 专属后台保活页面", Toast.LENGTH_LONG).show();
                 return;
             } catch (Throwable ignored) {}
         }
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -335,12 +489,14 @@ public class MainActivity extends Activity {
         boolean nlsOk = KeepAliveNotificationService.isEnabled(this);
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         boolean battOk = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        OemProfile oem = detectOemProfile();
 
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(16));
         if (vpnOk && overlayOk) {
             bg.setColor(Color.parseColor("#065F46"));
             statusCard.setText("✅ 港陆三车道 + 不死护盾完全生效中\n"
+                    + "• 当前识别机型：" + oem.brandTitle + "\n"
                     + "• 车道1 (AI 铁锁仓)：100% 死锁美国纯净住宅 IP\n"
                     + "• 车道2 (日常出海仓)：YouTube/TG/X 自由切节点 0 影响 AI\n"
                     + "• 车道3 (本地直连仓)：微信/银行/12306 本地直连 0 风控\n"
@@ -348,7 +504,7 @@ public class MainActivity extends Activity {
                     + (battOk ? " + 电池白名单" : ""));
         } else {
             bg.setColor(Color.parseColor("#991B1B"));
-            statusCard.setText("⚠️ 待完善项：\n"
+            statusCard.setText("⚠️ 待完善项（" + oem.brandTitle + "）：\n"
                     + "• VPN 隧道：" + (vpnOk ? "在线" : "未连接（请先开启 Clash Meta）")
                     + "\n• 全屏红盾权限：" + (overlayOk ? "已开启" : "未开启（请点下方检查悬浮窗权限打开）")
                     + "\n• 系统常驻绑定：" + (nlsOk ? "已开启" : "建议开启防杀后台"));

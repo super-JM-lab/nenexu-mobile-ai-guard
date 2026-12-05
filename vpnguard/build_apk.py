@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Cross-platform zero-Gradle APK builder for NENEXU VPN Guard v1.3.0.
+Cross-platform zero-Gradle APK builder for NENEXU VPN Guard v1.4.0.
 Discovers Android SDK (build-tools + platforms) and JDK automatically via environment or standard install paths.
 """
 import glob
@@ -82,7 +82,7 @@ run([
     "-dname", "CN=NENEXU Mobile AI Guard, O=OpenSource, C=US"
 ])
 
-final_apk = os.path.join(OUT, "NENEXU-VPN-Guard-1.3.0.apk")
+final_apk = os.path.join(OUT, "NENEXU-VPN-Guard-1.4.0.apk")
 run([
     os.path.join(BT, f"apksigner{BAT}"), "sign",
     "--ks", ks, "--ks-pass", "pass:androidguard", "--key-pass", "pass:androidguard",
