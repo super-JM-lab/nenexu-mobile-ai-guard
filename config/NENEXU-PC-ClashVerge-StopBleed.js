@@ -1,32 +1,45 @@
 /**
- * NENEXU PC 端 200GiB 美国静态住宅专线「零渗水止血 + 零 DNS 泄露加固版 v2.1」全局扩展脚本
+ * NENEXU PC 端 200GiB 美国静态住宅专线「零渗水止血 + 零 DNS 泄露 + 日常节点独立切换版 v2.2」全局扩展脚本
  * (Clash Verge Rev / Mihomo Party / FlClash 通用)
  * ---------------------------------------------------------------------------------------------------------
- * 解决三大核心痛点：
- *   1. 彻底堵死原厂 `MATCH,Proxy` 漏斗：抖音、豆包、微信、Steam、Windows 更新、国内网站强制直连，YouTube 视频旁路，0 扣 200G 住宅额度。
- *   2. 彻底根治中国本地运营商 DNS 泄露（如 China Mobile / Telecom DNS 泄露告警）：
- *      - 强制接管 `dns` 模块开启 `fake-ip` + `respect-rules: true`；
- *      - AI 核心域名（Claude / ChatGPT / Gemini / Grok / Perplexity）的加密 DoH 解析 100% 绑定 `🇺🇸 AI 纯净住宅 (200G专供)` 出口；
- *      - 海外未知域名加密 DoH 解析走海外代理通道，国内域名 (`geosite:cn`) 走国内 DoH，底部采用 `GEOSITE,cn` + `GEOIP,CN,no-resolve` 绝不触发本地运营商 DNS 抢答！
- *   3. 防代理死循环与 Tailscale 保护：自动放行 `v2rayN.exe` / `xray.exe` / `velocore.exe` / `sing-box.exe` / `tailscaled.exe`，支持系统代理与 TUN 模式安全切换。
+ * 核心能力：
+ *   1. 内置本机原生内核回环桥接 (`🔗 本机原生内核回环 (MASQUE)` -> 127.0.0.1:30808)：
+ *      - 标准协议日常节点直接由 Mihomo 承载；
+ *      - `MASQUE flow` 等专有协议节点通过本机 127.0.0.1:30808 回环接入无界面原生内核 (`velocore.exe`)，支持在 `NENEXU流量管家` 面板内按订阅原名一键切换并核验真实出口！
+ *   2. 严格三车道隔离（绝不串流、绝不冒充、绝不回退住宅线）：
+ *      - `🇺🇸 AI 纯净住宅 (200G专供)`：Claude / ChatGPT / Codex / Gemini / Cursor / Antigravity 锁死住宅主备组；
+ *      - `🌏 日常外网分流 (0耗住宅)`：仅包含日常节点与本机 MASQUE 回环桥，**严禁包含住宅组**（彻底杜绝日常流量回退烧穿 200G 住宅线）；
+ *      - `🏠 国内与大流量直连`：B站、Steam、抖音、豆包、微信、Windows 更新与 `GEOSITE,cn` / `GEOIP,CN,no-resolve` 强制直连。
  */
 function main(config) {
   if (!config || !Array.isArray(config.proxies) || config.proxies.length === 0) {
     return config;
   }
 
-  const allNames = config.proxies.map((p) => p.name);
-
-  // 自动识别住宅节点 vs 日常节点（若整份订阅全是住宅节点，则全部归入住宅池）
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox/i;
-  let resiNodes = allNames.filter((n) => resiRegex.test(n));
-  let dailyNodes = allNames.filter((n) => !resiRegex.test(n));
+  const origProxies = [...config.proxies];
+  let resiNodes = origProxies.filter((p) => p && resiRegex.test(p.name)).map((p) => p.name);
+  let dailyNodes = origProxies
+    .filter((p) => p && !resiRegex.test(p.name) && p.name !== "🔗 本机原生内核回环 (MASQUE)")
+    .map((p) => p.name);
+
   if (resiNodes.length === 0) {
-    resiNodes = [...allNames];
+    resiNodes = origProxies.map((p) => p.name);
     dailyNodes = [];
   }
 
-  const hasDailyPool = dailyNodes.length > 0;
+  const loopbackBridgeName = "🔗 本机原生内核回环 (MASQUE)";
+  if (!origProxies.some((p) => p && p.name === loopbackBridgeName)) {
+    origProxies.push({
+      name: loopbackBridgeName,
+      type: "socks5",
+      server: "127.0.0.1",
+      port: 30808,
+      udp: false,
+    });
+  }
+  config.proxies = origProxies;
+
   const aiGroupName = "🇺🇸 AI 纯净住宅 (200G专供)";
   const dailyGroupName = "🌏 日常外网分流 (0耗住宅)";
   const directGroupName = "🏠 国内与大流量直连";
@@ -36,7 +49,6 @@ function main(config) {
   config["tcp-concurrent"] = true;
   config["ipv6"] = false;
 
-  // 安全 TUN 兜底参数（保持用户在界面上的 TUN 开关状态，若开启则自动使用 mixed 栈并排除 Tailscale 网段）
   const curTunEnable = Boolean(config.tun && config.tun.enable);
   config.tun = Object.assign({}, config.tun || {}, {
     enable: curTunEnable,
@@ -47,8 +59,6 @@ function main(config) {
     "route-exclude-address": ["100.64.0.0/10"],
   });
 
-  // 彻底根治中国本地运营商 DNS 泄露（绝不让海外/检测域名走 China Mobile/Telecom 本地 DNS）
-  const defaultOverseasDohTarget = hasDailyPool ? dailyGroupName : aiGroupName;
   const fakeIpFilter = new Set((config.dns && config.dns["fake-ip-filter"]) || []);
   [
     "*.lan",
@@ -78,8 +88,8 @@ function main(config) {
     "default-nameserver": ["223.5.5.5", "119.29.29.29"],
     "proxy-server-nameserver": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
     nameserver: [
-      `https://1.1.1.1/dns-query#${defaultOverseasDohTarget}`,
-      `https://8.8.8.8/dns-query#${defaultOverseasDohTarget}`,
+      `https://1.1.1.1/dns-query#${dailyGroupName}`,
+      `https://8.8.8.8/dns-query#${dailyGroupName}`,
     ],
     "nameserver-policy": {
       "geosite:cn,private": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
@@ -112,6 +122,9 @@ function main(config) {
     },
   };
 
+  // 日常分流组严禁混入住宅组，杜绝日常大流量意外回退至 200G 住宅专线
+  const dailyCandidates = [loopbackBridgeName, ...dailyNodes, "DIRECT"];
+
   config["proxy-groups"] = [
     {
       name: aiGroupName,
@@ -124,7 +137,7 @@ function main(config) {
     {
       name: dailyGroupName,
       type: "select",
-      proxies: hasDailyPool ? [...dailyNodes, "DIRECT"] : [aiGroupName, "DIRECT"],
+      proxies: dailyCandidates,
     },
     {
       name: directGroupName,
@@ -134,20 +147,12 @@ function main(config) {
   ];
 
   config.rules = [
-    // 1. 阻断 WebRTC / STUN 端口、入站 QUIC 及 Antigravity / Google Clearcut 后台遥测防偷跑流量
+    // 1. 阻断 WebRTC / STUN 端口与入站 QUIC 防真实 IP 侧漏
     "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
     "DOMAIN-KEYWORD,stun,REJECT",
     "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
     "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
     "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
-    "DOMAIN-SUFFIX,play.googleapis.com,REJECT",
-    "DOMAIN-SUFFIX,firebaselogging-pa.googleapis.com,REJECT",
-    "DOMAIN-SUFFIX,firebaselogging.googleapis.com,REJECT",
-    "DOMAIN-SUFFIX,clientmetrics-pa.googleapis.com,REJECT",
-    "DOMAIN-SUFFIX,crashlyticsreports-pa.googleapis.com,REJECT",
-    "AND,((PROCESS-NAME,Antigravity.exe),(DOMAIN,play.google.com)),REJECT",
-    "AND,((PROCESS-NAME,language_server.exe),(DOMAIN,play.google.com)),REJECT",
-    "AND,((PROCESS-NAME,language_server_windows_x64.exe),(DOMAIN,play.google.com)),REJECT",
 
     // 2. 防代理软件套娃死循环 + 局域网与 Tailscale 直连保护
     "PROCESS-NAME,v2rayN.exe,DIRECT",
@@ -163,7 +168,7 @@ function main(config) {
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
     "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
 
-    // 3. 电脑端偷跑流量重灾区进程强制直连（0 扣 200G 住宅池！）
+    // 3. 国内与大流量进程/域名强制直连（B站、Steam、抖音、豆包、微信 0 扣住宅池）
     `PROCESS-NAME,douyin.exe,${directGroupName}`,
     `PROCESS-NAME,douyin_tray.exe,${directGroupName}`,
     `PROCESS-NAME,Doubao.exe,${directGroupName}`,
@@ -180,25 +185,24 @@ function main(config) {
     `PROCESS-NAME,steamwebhelper.exe,${directGroupName}`,
     `PROCESS-NAME,EpicGamesLauncher.exe,${directGroupName}`,
     `PROCESS-NAME,OneDrive.exe,${directGroupName}`,
-    `PROCESS-NAME,OneDrive.Sync.Service.exe,${directGroupName}`,
-    `PROCESS-NAME,WXWork.exe,${directGroupName}`,
-    `PROCESS-NAME,WXWorkWeb.exe,${directGroupName}`,
     `DOMAIN-SUFFIX,windowsupdate.com,${directGroupName}`,
     `DOMAIN-SUFFIX,delivery.mp.microsoft.com,${directGroupName}`,
     `DOMAIN-SUFFIX,steamcontent.com,${directGroupName}`,
+    `DOMAIN-SUFFIX,steamserver.net,${directGroupName}`,
     `DOMAIN-SUFFIX,byteimg.com,${directGroupName}`,
     `DOMAIN-SUFFIX,bytedance.com,${directGroupName}`,
     `DOMAIN-SUFFIX,douyin.com,${directGroupName}`,
     `DOMAIN-SUFFIX,doubao.com,${directGroupName}`,
     `DOMAIN-SUFFIX,bilibili.com,${directGroupName}`,
     `DOMAIN-SUFFIX,bilivideo.com,${directGroupName}`,
+    `DOMAIN-SUFFIX,hdslb.com,${directGroupName}`,
     `DOMAIN-SUFFIX,qq.com,${directGroupName}`,
     `DOMAIN-SUFFIX,weixin.qq.com,${directGroupName}`,
     `DOMAIN-SUFFIX,taobao.com,${directGroupName}`,
     `DOMAIN-SUFFIX,jd.com,${directGroupName}`,
     `DOMAIN-SUFFIX,baidu.com,${directGroupName}`,
 
-    // 4. YouTube 与 Google 非 AI 大体积下载旁路（防止看 4K 视频把共用 200G 住宅池烧穿！）
+    // 4. YouTube 与 Google 非 AI 大体积下载走日常外网分流（支持按节点切换，0 扣 200G 住宅池）
     `DOMAIN-SUFFIX,googlevideo.com,${dailyGroupName}`,
     `DOMAIN-SUFFIX,youtube.com,${dailyGroupName}`,
     `DOMAIN-SUFFIX,youtu.be,${dailyGroupName}`,
@@ -206,21 +210,14 @@ function main(config) {
     `DOMAIN-SUFFIX,gvt1.com,${dailyGroupName}`,
     `DOMAIN-SUFFIX,gvt2.com,${dailyGroupName}`,
     `DOMAIN-SUFFIX,gvt3.com,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,storage.googleapis.com,${dailyGroupName}`,
 
-    // 4.5 国内域名先于 AI 客户端进程规则直连（防止 Antigravity/Cursor 内嵌浏览器访问国内 CDN 误烧 200G 住宅池）
-    `GEOSITE,cn,${directGroupName}`,
-    `GEOIP,CN,${directGroupName},no-resolve`,
-
-    // 5. 【核心保护】AI 编程工具、AI 对话域名与纯净度检测页走 200GiB 美国纯净住宅专线
+    // 5. 【核心保护】AI 编程工具与 AI 对话域名锁死 200GiB 美国纯净住宅专线
     `PROCESS-NAME,Claude.exe,${aiGroupName}`,
     `PROCESS-NAME,claude.exe,${aiGroupName}`,
     `PROCESS-NAME,ChatGPT.exe,${aiGroupName}`,
     `PROCESS-NAME,Codex.exe,${aiGroupName}`,
     `PROCESS-NAME,Cursor.exe,${aiGroupName}`,
     `PROCESS-NAME,Antigravity.exe,${aiGroupName}`,
-    `PROCESS-NAME,language_server.exe,${aiGroupName}`,
-    `PROCESS-NAME,language_server_windows_x64.exe,${aiGroupName}`,
     `DOMAIN-SUFFIX,anthropic.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,claude.ai,${aiGroupName}`,
     `DOMAIN-SUFFIX,claude.com,${aiGroupName}`,
@@ -237,10 +234,6 @@ function main(config) {
     `DOMAIN-SUFFIX,aistudio.google.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,notebooklm.google.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,generativelanguage.googleapis.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,daily-cloudcode-pa.googleapis.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,cloudcode-pa.googleapis.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,aicode.googleapis.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,jetski-webchannel.googleapis.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,antigravity.google,${aiGroupName}`,
     `DOMAIN-SUFFIX,deepmind.google,${aiGroupName}`,
     `DOMAIN-SUFFIX,accounts.google.com,${aiGroupName}`,
@@ -257,7 +250,9 @@ function main(config) {
     `DOMAIN-SUFFIX,ip-api.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,ippure.com,${aiGroupName}`,
 
-    // 6. 其余未命中流量兜底走日常外网分流（国内域名与 CN IP 已在第 4.5 步直连，no-resolve 根治本地运营商 DNS 抢答泄露！）
+    // 6. 国内直连 + 日常外网兜底（严禁本地运营商 DNS 抢答泄露）
+    `GEOSITE,cn,${directGroupName}`,
+    `GEOIP,CN,${directGroupName},no-resolve`,
     `MATCH,${dailyGroupName}`,
   ];
 

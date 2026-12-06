@@ -19,7 +19,10 @@ private/
 *local*.yaml
 *private*.yaml
 *secret*
+*headless_velocore*
+*daily_selector*
 pc-guard/local_*.json
+pc-guard/local_*.conf
 .env
 __pycache__/
 .DS_Store

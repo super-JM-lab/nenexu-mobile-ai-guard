@@ -23,6 +23,14 @@ namespace NenexuQuotaGuard
         public string LastLane;
     }
 
+    public class DailyNodeOption
+    {
+        public string Id;
+        public string Name;
+        public string Display;
+        public override string ToString() { return Display; }
+    }
+
     public static class Program
     {
         private static string rootDir;
@@ -30,6 +38,7 @@ namespace NenexuQuotaGuard
         private static string configPath;
         private static string patrolScriptPath;
         private static bool isRefreshing = false;
+        private static bool isSwitching = false;
 
         private static TextBlock lblHeaderSub;
         private static TextBlock lblTodayAtt;
@@ -44,6 +53,9 @@ namespace NenexuQuotaGuard
         private static TextBlock lblCoreMode;
         private static TextBlock lblSysProxy;
         private static TextBlock lblConnCount;
+        private static TextBlock lblDailyCurrent;
+        private static ComboBox cmbDailyNodes;
+        private static Button btnSwitchDaily;
         private static StackPanel pnlDailyRows;
         private static StackPanel pnlProcRows;
         private static Button btnRefresh;
@@ -103,7 +115,7 @@ namespace NenexuQuotaGuard
                 long totalAtt = GetLong(d, "total_att_bytes", 0L);
                 long totalSaved = GetLong(d, "total_saved_bytes", 0L);
                 Console.WriteLine(String.Format(
-                    "SELFTEST_OK | updated={0} | mihomo={1} | att={2} | saved={3}",
+                    "SELFTEST_OK_V2_2 | updated={0} | mihomo={1} | att={2} | saved={3}",
                     updated, mihomo, FormatBytes(totalAtt), FormatBytes(totalSaved)));
                 return 0;
             }
@@ -125,11 +137,11 @@ namespace NenexuQuotaGuard
         private static Window BuildMainWindow()
         {
             Window win = new Window();
-            win.Title = "NENEXU 200G 住宅流量管家 · 本机每日额度与自动分流看板 v2.0";
-            win.Width = 1020;
-            win.Height = 700;
-            win.MinWidth = 840;
-            win.MinHeight = 560;
+            win.Title = "NENEXU 200G 住宅流量管家 · 内置日常节点切换与每日对账看板 v2.2";
+            win.Width = 1040;
+            win.Height = 740;
+            win.MinWidth = 860;
+            win.MinHeight = 580;
             win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             win.Background = BrushHex("#0B1220");
             win.FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
@@ -173,13 +185,13 @@ namespace NenexuQuotaGuard
 
             StackPanel titleStack = new StackPanel();
             TextBlock lblTitle = new TextBlock();
-            lblTitle.Text = "NENEXU 电脑流量管家 · 200GiB 美国住宅额度每日对账总览";
+            lblTitle.Text = "NENEXU 电脑流量管家 · 200GiB 住宅对账与日常节点切换总览";
             lblTitle.FontSize = 19;
             lblTitle.FontWeight = FontWeights.Bold;
             lblTitle.Foreground = Brushes.White;
 
             lblHeaderSub = new TextBlock();
-            lblHeaderSub.Text = "界面每 8 秒自动刷新 · 后台计划任务每 3 分钟静默记账 · 正在读取实时账本...";
+            lblHeaderSub.Text = "界面每 8 秒自动刷新 · 后台每 3 分钟静默巡检记账 · 正在读取实时账本...";
             lblHeaderSub.FontSize = 12;
             lblHeaderSub.Foreground = BrushHex("#94A3B8");
             lblHeaderSub.Margin = new Thickness(0, 4, 0, 0);
@@ -205,8 +217,8 @@ namespace NenexuQuotaGuard
             Border c1 = MakeCard("#132238", "#10B981", new Thickness(0, 0, 8, 0));
             StackPanel s1 = new StackPanel();
             s1.Children.Add(MakeLabel("[本机消耗] 今日这台电脑扣 200G 额度", 12.5, FontWeights.Bold, "#34D399"));
-            lblTodayAtt = MakeLabel("0.00 MB", 28, FontWeights.Bold, "#FFFFFF");
-            lblTodayAtt.Margin = new Thickness(0, 8, 0, 8);
+            lblTodayAtt = MakeLabel("0.00 MB", 27, FontWeights.Bold, "#FFFFFF");
+            lblTodayAtt.Margin = new Thickness(0, 7, 0, 7);
             s1.Children.Add(lblTodayAtt);
             lblTotalAtt = MakeLabel("本台电脑累计用掉 200G: 0.00 MB", 12, FontWeights.Normal, "#CBD5E1");
             s1.Children.Add(lblTotalAtt);
@@ -218,18 +230,18 @@ namespace NenexuQuotaGuard
             Border c2 = MakeCard("#132238", "#38BDF8", new Thickness(4, 0, 4, 0));
             StackPanel s2 = new StackPanel();
             s2.Children.Add(MakeLabel("[共用总池] 200GiB 静态住宅剩余额度", 12.5, FontWeights.Bold, "#38BDF8"));
-            lblPoolRem = MakeLabel("读取中...", 26, FontWeights.Bold, "#4ADE80");
-            lblPoolRem.Margin = new Thickness(0, 8, 0, 6);
+            lblPoolRem = MakeLabel("读取中...", 25, FontWeights.Bold, "#4ADE80");
+            lblPoolRem.Margin = new Thickness(0, 7, 0, 6);
             s2.Children.Add(lblPoolRem);
             barPool = new ProgressBar();
-            barPool.Height = 9;
+            barPool.Height = 8;
             barPool.Minimum = 0;
             barPool.Maximum = 100;
             barPool.Value = 0;
             barPool.Foreground = BrushHex("#22C55E");
             barPool.Background = BrushHex("#0B1220");
             barPool.BorderThickness = new Thickness(0);
-            barPool.Margin = new Thickness(0, 0, 0, 8);
+            barPool.Margin = new Thickness(0, 0, 0, 7);
             s2.Children.Add(barPool);
             lblPoolUsed = MakeLabel("总已用: -- GiB | 其他设备/朋友: -- GiB", 12, FontWeights.Normal, "#CBD5E1");
             s2.Children.Add(lblPoolUsed);
@@ -242,23 +254,67 @@ namespace NenexuQuotaGuard
             StackPanel s3 = new StackPanel();
             lblCoreBadge = MakeLabel("[运行状态] 正在连接 Clash / Mihomo 内核", 12.5, FontWeights.Bold, "#34D399");
             s3.Children.Add(lblCoreBadge);
-            lblCoreMode = MakeLabel("--", 14, FontWeights.Bold, "#FFFFFF");
-            lblCoreMode.Margin = new Thickness(0, 10, 0, 6);
+            lblCoreMode = MakeLabel("--", 13.5, FontWeights.Bold, "#FFFFFF");
+            lblCoreMode.Margin = new Thickness(0, 8, 0, 5);
             lblCoreMode.TextWrapping = TextWrapping.Wrap;
             s3.Children.Add(lblCoreMode);
             lblSysProxy = MakeLabel("Windows 系统代理: --", 12, FontWeights.Normal, "#CBD5E1");
             lblSysProxy.TextWrapping = TextWrapping.Wrap;
             s3.Children.Add(lblSysProxy);
-            lblConnCount = MakeLabel("活跃连接: 0 | 抖音/微信/Steam/视频已剥离 0 扣住宅", 11.5, FontWeights.Normal, "#94A3B8");
-            lblConnCount.Margin = new Thickness(0, 6, 0, 0);
+            lblConnCount = MakeLabel("活跃连接: 0 | B站/Steam/抖音强制直连", 11.5, FontWeights.Normal, "#94A3B8");
+            lblConnCount.Margin = new Thickness(0, 5, 0, 0);
             lblConnCount.TextWrapping = TextWrapping.Wrap;
             s3.Children.Add(lblConnCount);
             cardCore.Child = s3;
 
             kpiGrid.Children.Add(c1);
             kpiGrid.Children.Add(c2);
-            kpiGrid.Children.Add(c3_wrap(cardCore));
+            kpiGrid.Children.Add(cardCore);
             bodyStack.Children.Add(kpiGrid);
+
+            // Built-in Daily Node Selector Card
+            Border selectorCard = MakeCard("#16253D", "#0284C7", new Thickness(0, 0, 0, 14));
+            Grid selGrid = new Grid();
+            ColumnDefinition sc0 = new ColumnDefinition(); sc0.Width = new GridLength(1, GridUnitType.Star);
+            ColumnDefinition sc1 = new ColumnDefinition(); sc1.Width = new GridLength(300);
+            ColumnDefinition sc2 = new ColumnDefinition(); sc2.Width = new GridLength(10);
+            ColumnDefinition sc3 = new ColumnDefinition(); sc3.Width = GridLength.Auto;
+            selGrid.ColumnDefinitions.Add(sc0);
+            selGrid.ColumnDefinitions.Add(sc1);
+            selGrid.ColumnDefinitions.Add(sc2);
+            selGrid.ColumnDefinitions.Add(sc3);
+
+            StackPanel selLeft = new StackPanel();
+            selLeft.VerticalAlignment = VerticalAlignment.Center;
+            selLeft.Margin = new Thickness(0, 0, 14, 0);
+            lblDailyCurrent = MakeLabel("当前生效日常节点：正在读取订阅节点列表...", 13.5, FontWeights.Bold, "#38BDF8");
+            lblDailyCurrent.TextTrimming = TextTrimming.CharacterEllipsis;
+            selLeft.Children.Add(lblDailyCurrent);
+            TextBlock lblDailyHint = MakeLabel("仅切换『日常外网分流』组（支持 MASQUE 无界面本机回环自启动）· AI 锁死住宅 · 国内直连不变", 11.5, FontWeights.Normal, "#94A3B8");
+            lblDailyHint.Margin = new Thickness(0, 4, 0, 0);
+            lblDailyHint.TextTrimming = TextTrimming.CharacterEllipsis;
+            selLeft.Children.Add(lblDailyHint);
+            Grid.SetColumn(selLeft, 0);
+            selGrid.Children.Add(selLeft);
+
+            cmbDailyNodes = new ComboBox();
+            cmbDailyNodes.Height = 34;
+            cmbDailyNodes.FontSize = 12.5;
+            cmbDailyNodes.VerticalContentAlignment = VerticalAlignment.Center;
+            cmbDailyNodes.Padding = new Thickness(10, 4, 10, 4);
+            Grid.SetColumn(cmbDailyNodes, 1);
+            selGrid.Children.Add(cmbDailyNodes);
+
+            btnSwitchDaily = MakeButton("切换日常节点并验真", "#0284C7", "#FFFFFF");
+            btnSwitchDaily.Click += delegate(object s, RoutedEventArgs e)
+            {
+                TriggerSwitchDaily(win.Dispatcher);
+            };
+            Grid.SetColumn(btnSwitchDaily, 3);
+            selGrid.Children.Add(btnSwitchDaily);
+
+            selectorCard.Child = selGrid;
+            bodyStack.Children.Add(selectorCard);
 
             Border dailyCard = MakeCard("#132238", "#334155", new Thickness(0, 0, 0, 14));
             StackPanel dailyStack = new StackPanel();
@@ -301,11 +357,6 @@ namespace NenexuQuotaGuard
             return win;
         }
 
-        private static UIElement c3_wrap(Border b)
-        {
-            return b;
-        }
-
         private static Border MakeCard(string bgHex, string borderHex, Thickness margin)
         {
             Border b = new Border();
@@ -313,7 +364,7 @@ namespace NenexuQuotaGuard
             b.BorderBrush = BrushHex(borderHex);
             b.BorderThickness = new Thickness(1);
             b.CornerRadius = new CornerRadius(12);
-            b.Padding = new Thickness(16, 14, 16, 14);
+            b.Padding = new Thickness(16, 13, 16, 13);
             b.Margin = margin;
             return b;
         }
@@ -343,23 +394,91 @@ namespace NenexuQuotaGuard
             return btn;
         }
 
-        private static string FindPythonExe()
+        private static string FindConsolePythonExe()
         {
             Dictionary<string, object> cfg = LoadJsonDict(configPath);
             if (cfg != null)
             {
                 string py = GetStr(cfg, "python_exe", "");
-                if (!String.IsNullOrEmpty(py) && File.Exists(py))
+                if (!String.IsNullOrEmpty(py))
                 {
-                    return py;
+                    string consolePy = py.Replace("pythonw.exe", "python.exe");
+                    if (File.Exists(consolePy)) return consolePy;
+                    if (File.Exists(py)) return py;
                 }
             }
             return "python";
         }
 
+        private static void TriggerSwitchDaily(Dispatcher disp)
+        {
+            DailyNodeOption sel = cmbDailyNodes.SelectedItem as DailyNodeOption;
+            if (sel == null || isSwitching) return;
+            isSwitching = true;
+            btnSwitchDaily.IsEnabled = false;
+            btnSwitchDaily.Content = "切换验真中...";
+            lblDailyCurrent.Text = "正在切换至：" + sel.Display + " 并核验内核与真实出口...";
+
+            string targetId = sel.Id.Replace("\"", "");
+            ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                Dictionary<string, object> res = null;
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = FindConsolePythonExe();
+                    psi.Arguments = "\"" + patrolScriptPath + "\" --switch-daily \"" + targetId + "\"";
+                    psi.WorkingDirectory = rootDir;
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    psi.RedirectStandardOutput = true;
+                    psi.StandardOutputEncoding = Encoding.UTF8;
+                    using (Process p = Process.Start(psi))
+                    {
+                        string raw = p.StandardOutput.ReadToEnd();
+                        p.WaitForExit(14000);
+                        if (!String.IsNullOrEmpty(raw))
+                        {
+                            JavaScriptSerializer ser = new JavaScriptSerializer();
+                            res = ser.Deserialize<Dictionary<string, object>>(raw.Trim());
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    res = new Dictionary<string, object>();
+                    res["ok"] = false;
+                    res["error"] = ex.Message;
+                }
+
+                disp.BeginInvoke(new Action(delegate()
+                {
+                    isSwitching = false;
+                    btnSwitchDaily.IsEnabled = true;
+                    btnSwitchDaily.Content = "切换日常节点并验真";
+                    bool ok = GetBool(res, "ok", false);
+                    if (ok)
+                    {
+                        string nm = GetStr(res, "name", "");
+                        string pr = GetStr(res, "proto", "");
+                        string ip = GetStr(res, "exit_ip", "");
+                        string loc = GetStr(res, "loc", "");
+                        lblDailyCurrent.Text = String.Format("当前生效日常节点：{0} [{1}]   |   实测出口：{2} ({3})", nm, pr, ip, loc);
+                        TriggerBackgroundCollect(disp, false);
+                    }
+                    else
+                    {
+                        string err = GetStr(res, "error", "切换日常节点失败");
+                        MessageBox.Show(err, "日常节点切换拦截提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        TriggerBackgroundCollect(disp, false);
+                    }
+                }));
+            });
+        }
+
         private static void TriggerBackgroundCollect(Dispatcher disp, bool forceQuota)
         {
-            if (isRefreshing) return;
+            if (isRefreshing || isSwitching) return;
             isRefreshing = true;
             if (forceQuota && btnRefresh != null)
             {
@@ -374,14 +493,14 @@ namespace NenexuQuotaGuard
                     if (File.Exists(patrolScriptPath))
                     {
                         ProcessStartInfo psi = new ProcessStartInfo();
-                        psi.FileName = FindPythonExe();
+                        psi.FileName = FindConsolePythonExe();
                         psi.Arguments = "\"" + patrolScriptPath + "\"" + (forceQuota ? " --force-quota" : "");
                         psi.WorkingDirectory = rootDir;
                         psi.CreateNoWindow = true;
                         psi.UseShellExecute = false;
                         using (Process p = Process.Start(psi))
                         {
-                            if (p != null) p.WaitForExit(9000);
+                            if (p != null) p.WaitForExit(10000);
                         }
                     }
                 }
@@ -432,6 +551,56 @@ namespace NenexuQuotaGuard
             lblTotalAtt.Text = "本台电脑累计用掉 200G: " + FormatBytes(totalAtt) + "  |  累计免流省下: " + FormatBytes(totalSaved);
             lblTodaySaved.Text = "今日已为您自动旁路免流省下: " + FormatBytes(todaySaved) + " (0 扣 200G)";
 
+            Dictionary<string, object> ds = GetDict(d, "daily_selector");
+            if (ds != null)
+            {
+                string actId = GetStr(ds, "active_id", "");
+                string actName = GetStr(ds, "active_name", "");
+                string actProto = GetStr(ds, "active_proto", "");
+                string eIp = GetStr(ds, "exit_ip", "--");
+                string eLoc = GetStr(ds, "exit_loc", "");
+                if (!String.IsNullOrEmpty(actName))
+                {
+                    lblDailyCurrent.Text = String.Format("当前生效日常节点：{0}{1}   |   实测出口：{2}{3}",
+                        actName,
+                        String.IsNullOrEmpty(actProto) ? "" : (" [" + actProto + "]"),
+                        eIp,
+                        String.IsNullOrEmpty(eLoc) ? "" : (" (" + eLoc + ")"));
+                }
+                else
+                {
+                    lblDailyCurrent.Text = "当前生效日常节点：请在右侧下拉框按订阅原名选择日常节点";
+                }
+
+                if (!cmbDailyNodes.IsDropDownOpen)
+                {
+                    object rawNodesObj;
+                    if (ds.TryGetValue("nodes", out rawNodesObj))
+                    {
+                        ArrayList arr = rawNodesObj as ArrayList;
+                        if (arr != null && arr.Count > 0)
+                        {
+                            cmbDailyNodes.Items.Clear();
+                            int selIdx = -1;
+                            int idx = 0;
+                            foreach (object itemObj in arr)
+                            {
+                                Dictionary<string, object> nd = itemObj as Dictionary<string, object>;
+                                if (nd == null) continue;
+                                DailyNodeOption opt = new DailyNodeOption();
+                                opt.Id = GetStr(nd, "id", "");
+                                opt.Name = GetStr(nd, "name", "");
+                                opt.Display = GetStr(nd, "display", opt.Name);
+                                cmbDailyNodes.Items.Add(opt);
+                                if (opt.Id == actId || opt.Name == actName) selIdx = idx;
+                                idx++;
+                            }
+                            if (selIdx >= 0) cmbDailyNodes.SelectedIndex = selIdx;
+                        }
+                    }
+                }
+            }
+
             Dictionary<string, object> qc = GetDict(d, "quota_cache");
             if (qc != null)
             {
@@ -455,7 +624,7 @@ namespace NenexuQuotaGuard
                 lblPoolRem.Text = "未绑定订阅链接";
                 barPool.Value = 0;
                 lblPoolUsed.Text = "安装时传入 --quota-url 即可显示 200G 总池与朋友共用拆分";
-                lblPoolExp.Text = "本机分软件统计仍正常实时工作";
+                lblPoolExp.Text = "本机分软件统计与日常选点仍正常实时工作";
             }
 
             bool online = GetBool(d, "mihomo_online", false);
