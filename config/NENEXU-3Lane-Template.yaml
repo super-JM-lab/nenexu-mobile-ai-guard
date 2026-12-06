@@ -257,6 +257,7 @@ rules:
   - "PROCESS-NAME,com.anthropic.claude,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,com.openai.chatgpt,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,com.google.android.apps.bard,🇺🇸 AI 纯净住宅铁锁仓"
+  - "PROCESS-NAME,com.google.android.googlequicksearchbox,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,ai.x.grok,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,ai.perplexity.app.android,🇺🇸 AI 纯净住宅铁锁仓"
 
@@ -355,6 +356,8 @@ rules:
   - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,robin-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,assistant-s3-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,accounts.google.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,oauth2.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,ogs.google.com,🇺🇸 AI 纯净住宅铁锁仓"

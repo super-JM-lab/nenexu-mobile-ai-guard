@@ -51,8 +51,8 @@ public class MainActivity extends Activity {
 
     // Billing cycle anchor: 30 days rolling or cycle start (2026-11-25 00:00 UTC+8 = 1764000000000L / dynamic 30d)
     private static final String[][] AI_APPS = new String[][]{
-            {"com.google.android.apps.bard", "Gemini"},
-            {"com.openai.chatgpt", "ChatGPT"},
+            {"com.google.android.apps.bard|com.google.android.googlequicksearchbox", "Gemini (含Google底座)"},
+            {"com.openai.chatgpt", "ChatGPT / Codex"},
             {"com.anthropic.claude", "Claude"},
             {"ai.x.grok", "Grok"},
             {"ai.perplexity.app.android", "Perplexity"},
@@ -76,6 +76,16 @@ public class MainActivity extends Activity {
     private TextView oemGuideCard;
     private Button refreshQuotaBtn;
     private Handler uiHandler;
+    private final Runnable liveLedgerTick = new Runnable() {
+        @Override
+        public void run() {
+            refreshStatus();
+            refreshAppLedgerAsync();
+            if (uiHandler != null) {
+                uiHandler.postDelayed(this, 6000L);
+            }
+        }
+    };
 
     private static class OemProfile {
         final String brandTitle;
@@ -214,11 +224,13 @@ public class MainActivity extends Activity {
 
     private Map<Integer, Long> queryUidBytesMap(NetworkStatsManager nsm, long startMs, long endMs) {
         Map<Integer, Long> map = new HashMap<>();
+        // Extend endMs by +24h so Android NetworkStatsService includes the currently open in-progress 2h bucket!
+        long queryEnd = endMs + 86_400_000L;
         int[] types = new int[]{ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE};
         for (int netType : types) {
             NetworkStats stats = null;
             try {
-                stats = nsm.querySummary(netType, null, startMs, endMs);
+                stats = nsm.querySummary(netType, null, startMs, queryEnd);
                 NetworkStats.Bucket b = new NetworkStats.Bucket();
                 while (stats != null && stats.hasNextBucket()) {
                     stats.getNextBucket(b);
@@ -265,28 +277,37 @@ public class MainActivity extends Activity {
                 Map<Integer, Long> monthMap = queryUidBytesMap(nsm, cycleStart, now);
                 Map<Integer, Long> todayMap = queryUidBytesMap(nsm, todayStart, now);
 
+                String nowTime = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date());
                 StringBuilder sb = new StringBuilder();
-                sb.append("📱 本机分应用住宅流量账本 (近30天 / 今日)\n");
+                sb.append("📱 本机分应用住宅流量账本 (每6秒自动刷新 · ").append(nowTime).append(")\n");
                 sb.append("────────────────────────\n");
-                sb.append("【🔒 走 200GiB 美国住宅仓的 AI 应用】\n");
+                sb.append("【🔒 100% 走 200GiB 美国住宅仓的 AI 应用】\n");
 
                 long myAiMonthTotal = 0L;
                 long myAiTodayTotal = 0L;
                 int installedAiCount = 0;
 
                 for (String[] item : AI_APPS) {
-                    String pkg = item[0];
+                    String[] pkgGroup = item[0].split("\\|");
                     String label = item[1];
-                    try {
-                        ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                    boolean anyInstalled = false;
+                    long mBytes = 0L;
+                    long tBytes = 0L;
+                    for (String pkg : pkgGroup) {
+                        try {
+                            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                            anyInstalled = true;
+                            mBytes += monthMap.containsKey(ai.uid) ? monthMap.get(ai.uid) : 0L;
+                            tBytes += todayMap.containsKey(ai.uid) ? todayMap.get(ai.uid) : 0L;
+                        } catch (PackageManager.NameNotFoundException ignored) {}
+                    }
+                    if (anyInstalled) {
                         installedAiCount++;
-                        long mBytes = monthMap.containsKey(ai.uid) ? monthMap.get(ai.uid) : 0L;
-                        long tBytes = todayMap.containsKey(ai.uid) ? todayMap.get(ai.uid) : 0L;
                         myAiMonthTotal += mBytes;
                         myAiTodayTotal += tBytes;
                         sb.append("• ").append(label).append("：")
                                 .append(fmtBytes(mBytes)).append(" (今日 ").append(fmtBytes(tBytes)).append(")\n");
-                    } catch (PackageManager.NameNotFoundException ignored) {}
+                    }
                 }
                 if (installedAiCount == 0) {
                     sb.append("• (本机暂未安装独立 AI 客户端，仅浏览器分流)\n");
@@ -362,7 +383,7 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("🛡️ NENEXU 专线守卫 v1.5.0");
+        title.setText("🛡️ NENEXU 专线守卫 v1.5.1");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
@@ -640,7 +661,16 @@ public class MainActivity extends Activity {
         super.onResume();
         refreshStatus();
         fetchQuotaAsync();
-        refreshAppLedgerAsync();
+        uiHandler.removeCallbacks(liveLedgerTick);
+        uiHandler.post(liveLedgerTick);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (uiHandler != null) {
+            uiHandler.removeCallbacks(liveLedgerTick);
+        }
     }
 
     private void fetchQuotaAsync() {
