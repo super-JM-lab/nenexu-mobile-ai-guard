@@ -66,10 +66,18 @@ public class VpnGuardService extends Service {
     private boolean wasEverOnline = false;
     private boolean protectionActive = false;
 
+    private long lastTrafficPollMs = 0L;
+
     private final Runnable pollWatchdog = new Runnable() {
         @Override
         public void run() {
             evaluateVpnState("poll");
+            long now = SystemClock.elapsedRealtime();
+            if (isVpnOnline && now - lastTrafficPollMs >= 2000L) {
+                lastTrafficPollMs = now;
+                final Context appCtx = getApplicationContext();
+                new Thread(() -> MainActivity.pollClashLiveTraffic(appCtx, false)).start();
+            }
             mainHandler.postDelayed(this, 1500);
         }
     };
@@ -423,8 +431,8 @@ public class VpnGuardService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder nb = new Notification.Builder(this, CH_GUARD)
                 .setSmallIcon(online ? android.R.drawable.ic_lock_idle_lock : android.R.drawable.stat_sys_warning)
-                .setContentTitle(online ? "🛡️ NENEXU 专线守卫 v1.3：三车道保护中" : "⚠️ NENEXU 专线守卫：当前未开启 VPN")
-                .setContentText(online ? "断线自动重连 + 系统级防杀后台金身已就绪" : "打开 Claude 前请确保 Clash Meta 运行中")
+                .setContentTitle(online ? "🛡️ NENEXU 专线守卫 v2.0：五车道实时记账中" : "⚠️ NENEXU 专线守卫：当前未开启 VPN")
+                .setContentText(online ? "200G 住宅流量秒级分应用统计 + 防掉后台已就绪" : "打开 Claude 前请确保 Clash Meta 运行中")
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setOngoing(true)
                 .setContentIntent(pi);

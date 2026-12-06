@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.nenexu.vpnguard"
-    android:versionCode="9"
-    android:versionName="1.5.1">
+    android:versionCode="10"
+    android:versionName="2.0.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
@@ -52,6 +52,7 @@
     <application
         android:label="NENEXU 专线守卫"
         android:icon="@android:drawable/ic_lock_lock"
+        android:usesCleartextTraffic="true"
         android:persistent="false"
         android:allowBackup="false">
 

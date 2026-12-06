@@ -1,91 +1,415 @@
 package com.nenexu.vpnguard;
 
 import android.app.Activity;
-import android.app.AppOpsManager;
-import android.app.usage.NetworkStats;
-import android.app.usage.NetworkStatsManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.os.Process;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
-import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
-import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String TAG = "NENEXU_GUARD";
     private static final String PREFS = "nenexu_guard_prefs";
+    private static final String LIVE_PREFS = "nenexu_live_traffic_v2";
     private static final String KEY_SUB_URL = "quota_sub_url";
     private static final String KEY_LAST_QUOTA = "last_quota_summary";
     private static final String KEY_LAST_USED_BYTES = "last_used_bytes";
     private static final String CLASH_PKG = "com.github.metacubex.clash.meta";
+    private static final String CLASH_API_CONNS = "http://" + "127.0.0.1:9090/connections";
 
-    // Billing cycle anchor: 30 days rolling or cycle start (2026-11-25 00:00 UTC+8 = 1764000000000L / dynamic 30d)
-    private static final String[][] AI_APPS = new String[][]{
-            {"com.google.android.apps.bard|com.google.android.googlequicksearchbox", "Gemini (含Google底座)"},
-            {"com.openai.chatgpt", "ChatGPT / Codex"},
-            {"com.anthropic.claude", "Claude"},
-            {"ai.x.grok", "Grok"},
-            {"ai.perplexity.app.android", "Perplexity"},
-            {"com.microsoft.copilot", "Copilot"}
+    private static final String[][] AI_BUCKETS = new String[][]{
+            {"gemini", "Gemini (含Google底座)"},
+            {"claude", "Claude"},
+            {"chatgpt", "ChatGPT / Codex"},
+            {"grok", "Grok"},
+            {"perplexity", "Perplexity"},
+            {"copilot", "Copilot"},
+            {"browser_ai", "浏览器 AI 网页 (Claude/GPT/Gemini)"},
+            {"other_ai", "其他 AI 住宅通道请求"}
     };
 
-    private static final String[][] BYPASS_APPS = new String[][]{
-            {"com.google.android.youtube", "YouTube"},
-            {"com.google.android.apps.photos", "Google 相册"},
-            {"com.android.vending", "Play 商店"},
-            {"org.telegram.messenger", "Telegram"},
-            {"com.binance.dev", "币安 Binance"},
-            {"com.twitter.android", "X (Twitter)"},
-            {"com.instagram.android", "Instagram"}
+    private static final String[][] BYPASS_BUCKETS = new String[][]{
+            {"youtube", "YouTube 视频"},
+            {"photos", "Google 相册备份"},
+            {"play_dl", "Play 商店 / 谷歌底座免流"},
+            {"hk_lock", "币安 / 连登 / 港区家宽仓"},
+            {"direct_cn", "微信 / 音乐 / 国内直连"},
+            {"daily_other", "全球日常网页 / 其他免流"}
     };
+
+    private static final Object TRACKER_LOCK = new Object();
+    private static final Map<String, Long> seenConnBytes = new HashMap<>();
+    private static long lastGlobalClashBytes = -1L;
+    private static long lastPollElapsedMs = 0L;
+    public static volatile boolean clashApiReachable = false;
+    public static volatile int activeConnCount = 0;
+    public static volatile String lastClashPollTime = "--:--:--";
 
     private TextView statusCard;
     private TextView quotaCard;
     private TextView appLedgerCard;
-    private Button usagePermBtn;
     private TextView oemGuideCard;
     private Button refreshQuotaBtn;
     private Handler uiHandler;
+
     private final Runnable liveLedgerTick = new Runnable() {
         @Override
         public void run() {
             refreshStatus();
-            refreshAppLedgerAsync();
+            refreshAppLedgerAsync(false);
             if (uiHandler != null) {
-                uiHandler.postDelayed(this, 6000L);
+                uiHandler.postDelayed(this, 2000L);
             }
         }
     };
+
+    private static String todayKey() {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        return sdf.format(new Date());
+    }
+
+    private static String nowClockStr() {
+        SimpleDateFormat sdf = new SimpleDateFormat("HH:mm:ss", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        return sdf.format(new Date());
+    }
+
+    private static String classifyAiBucket(String pkg, String host) {
+        String p = pkg == null ? "" : pkg.toLowerCase(Locale.US);
+        String h = host == null ? "" : host.toLowerCase(Locale.US);
+        if (p.contains("bard") || p.contains("googlequicksearchbox")) return "gemini";
+        if (p.contains("claude") || p.contains("anthropic")) return "claude";
+        if (p.contains("chatgpt") || p.contains("openai")) return "chatgpt";
+        if (p.contains("grok")) return "grok";
+        if (p.contains("perplexity")) return "perplexity";
+        if (p.contains("copilot")) return "copilot";
+        if (p.contains("chrome") || p.contains("emmx") || p.contains("browser") || p.contains("firefox") || p.contains("via")) {
+            return "browser_ai";
+        }
+        if (h.contains("gemini.google") || h.contains("robin-pa.googleapis") || h.contains("aistudio.google")) return "gemini";
+        if (h.contains("claude.ai") || h.contains("anthropic.com")) return "claude";
+        if (h.contains("chatgpt.com") || h.contains("openai.com") || h.contains("oaistatic.com")) return "chatgpt";
+        if (h.contains("grok.com") || h.contains("x.ai")) return "grok";
+        if (h.contains("perplexity.ai")) return "perplexity";
+        return "other_ai";
+    }
+
+    private static String classifyBypassBucket(String pkg, String host, String chainsStr) {
+        String p = pkg == null ? "" : pkg.toLowerCase(Locale.US);
+        String h = host == null ? "" : host.toLowerCase(Locale.US);
+        if (chainsStr.contains("加密与港区")) return "hk_lock";
+        if (p.contains("youtube") || h.contains("googlevideo") || h.contains("youtube")) return "youtube";
+        if (p.contains("apps.photos") || h.contains("photos.googleapis")) return "photos";
+        if (p.contains("vending") || p.contains("gms") || h.contains("gvt1.com") || h.contains("googleapis.com")) return "play_dl";
+        if (chainsStr.contains("本地与国内") || chainsStr.contains("DIRECT")) return "direct_cn";
+        return "daily_other";
+    }
+
+    public static void pollClashLiveTraffic(Context ctx, boolean force) {
+        synchronized (TRACKER_LOCK) {
+            long nowEl = SystemClock.elapsedRealtime();
+            if (!force && lastPollElapsedMs > 0L && (nowEl - lastPollElapsedMs) < 500L) {
+                return;
+            }
+            lastPollElapsedMs = nowEl;
+
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(CLASH_API_CONNS).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(1200);
+                conn.setReadTimeout(1500);
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    clashApiReachable = false;
+                    return;
+                }
+                InputStream is = conn.getInputStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    bos.write(buf, 0, n);
+                }
+                is.close();
+                String raw = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+
+                JSONObject root = new JSONObject(raw);
+                long dlTotal = root.optLong("downloadTotal", 0L);
+                long ulTotal = root.optLong("uploadTotal", 0L);
+                long sumGlobal = dlTotal + ulTotal;
+
+                SharedPreferences lp = ctx.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE);
+                String today = todayKey();
+                String savedDay = lp.getString("day_key", "");
+                SharedPreferences.Editor ed = lp.edit();
+
+                if (!today.equals(savedDay)) {
+                    for (String k : lp.getAll().keySet()) {
+                        if (k.startsWith("today_")) {
+                            ed.remove(k);
+                        }
+                    }
+                    ed.putString("day_key", today);
+                }
+
+                long globalDelta = 0L;
+                if (lastGlobalClashBytes >= 0L && sumGlobal >= lastGlobalClashBytes) {
+                    globalDelta = sumGlobal - lastGlobalClashBytes;
+                } else if (lastGlobalClashBytes > sumGlobal) {
+                    seenConnBytes.clear();
+                }
+                lastGlobalClashBytes = sumGlobal;
+
+                if (globalDelta > 0L) {
+                    long prevTG = lp.getLong("today_clash_global", 0L);
+                    long prevCG = lp.getLong("cumul_clash_global", 0L);
+                    ed.putLong("today_clash_global", prevTG + globalDelta);
+                    ed.putLong("cumul_clash_global", prevCG + globalDelta);
+                }
+
+                JSONArray conns = root.optJSONArray("connections");
+                Set<String> currentIds = new HashSet<>();
+                Map<String, Long> addToday = new HashMap<>();
+                Map<String, Long> addCumul = new HashMap<>();
+                PackageManager pm = ctx.getPackageManager();
+
+                if (conns != null) {
+                    activeConnCount = conns.length();
+                    for (int i = 0; i < conns.length(); i++) {
+                        JSONObject c = conns.optJSONObject(i);
+                        if (c == null) continue;
+                        String id = c.optString("id", "");
+                        if (id.isEmpty()) continue;
+                        currentIds.add(id);
+
+                        long up = c.optLong("upload", 0L);
+                        long down = c.optLong("download", 0L);
+                        long curBytes = up + down;
+                        Long prevObj = seenConnBytes.get(id);
+                        long delta = (prevObj == null) ? curBytes : Math.max(0L, curBytes - prevObj);
+                        seenConnBytes.put(id, curBytes);
+                        if (delta <= 0L) continue;
+
+                        JSONArray chains = c.optJSONArray("chains");
+                        String chainsStr = chains != null ? chains.toString() : "";
+                        JSONObject meta = c.optJSONObject("metadata");
+                        String proc = meta != null ? meta.optString("process", "") : "";
+                        String host = meta != null ? meta.optString("host", "") : "";
+                        if (host.isEmpty() && meta != null) {
+                            host = meta.optString("sniffHost", "");
+                        }
+                        int uid = meta != null ? meta.optInt("uid", 0) : 0;
+                        if (proc.isEmpty() && uid > 1000) {
+                            try {
+                                String[] pkgs = pm.getPackagesForUid(uid);
+                                if (pkgs != null && pkgs.length > 0) proc = pkgs[0];
+                            } catch (Throwable ignored) {}
+                        }
+
+                        boolean isAiLane = chainsStr.contains("AI 纯净住宅")
+                                || chainsStr.contains("AT&T")
+                                || chainsStr.contains("RESIP");
+
+                        if (isAiLane) {
+                            String b = classifyAiBucket(proc, host);
+                            acc(addToday, "today_ai_total", delta);
+                            acc(addCumul, "cumul_ai_total", delta);
+                            acc(addToday, "today_ai_" + b, delta);
+                            acc(addCumul, "cumul_ai_" + b, delta);
+                        } else {
+                            String b = classifyBypassBucket(proc, host, chainsStr);
+                            acc(addToday, "today_bypass_total", delta);
+                            acc(addCumul, "cumul_bypass_total", delta);
+                            acc(addToday, "today_bp_" + b, delta);
+                            acc(addCumul, "cumul_bp_" + b, delta);
+                        }
+                    }
+                } else {
+                    activeConnCount = 0;
+                }
+
+                // Prune closed connections so map never grows unbounded
+                Iterator<String> it = seenConnBytes.keySet().iterator();
+                while (it.hasNext()) {
+                    if (!currentIds.contains(it.next())) {
+                        it.remove();
+                    }
+                }
+
+                for (Map.Entry<String, Long> e : addToday.entrySet()) {
+                    long base = savedDay.equals(today) ? lp.getLong(e.getKey(), 0L) : 0L;
+                    ed.putLong(e.getKey(), base + e.getValue());
+                }
+                for (Map.Entry<String, Long> e : addCumul.entrySet()) {
+                    ed.putLong(e.getKey(), lp.getLong(e.getKey(), 0L) + e.getValue());
+                }
+                ed.apply();
+
+                clashApiReachable = true;
+                lastClashPollTime = nowClockStr();
+            } catch (Throwable t) {
+                clashApiReachable = false;
+                Log.w(TAG, "pollClashLiveTraffic err: " + t.getMessage());
+            } finally {
+                if (conn != null) {
+                    try { conn.disconnect(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+    }
+
+    private static void acc(Map<String, Long> m, String k, long v) {
+        Long p = m.get(k);
+        m.put(k, (p == null ? 0L : p) + v);
+    }
+
+    private static String fmtBytesLive(long bytes) {
+        if (bytes >= 1024L * 1024L * 1024L) {
+            return String.format(Locale.CHINA, "%.2f GiB", bytes / (1024.0 * 1024.0 * 1024.0));
+        } else if (bytes >= 1024L * 1024L) {
+            return String.format(Locale.CHINA, "%.2f MB", bytes / (1024.0 * 1024.0));
+        } else if (bytes >= 1024L) {
+            return String.format(Locale.CHINA, "%.1f KB", bytes / 1024.0);
+        }
+        return bytes + " B";
+    }
+
+    private void refreshAppLedgerAsync(final boolean force) {
+        final Context appCtx = getApplicationContext();
+        new Thread(() -> {
+            pollClashLiveTraffic(appCtx, force);
+            String text = buildLedgerReportText(appCtx);
+            uiHandler.post(() -> appLedgerCard.setText(text));
+        }).start();
+    }
+
+    private String buildLedgerReportText(Context ctx) {
+        SharedPreferences lp = ctx.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE);
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        PackageManager pm = ctx.getPackageManager();
+
+        long todayAiTotal = lp.getLong("today_ai_total", 0L);
+        long cumulAiTotal = lp.getLong("cumul_ai_total", 0L);
+        long todayBypassTotal = lp.getLong("today_bypass_total", 0L);
+        long cumulBypassTotal = lp.getLong("cumul_bypass_total", 0L);
+        long subUsedBytes = sp.getLong(KEY_LAST_USED_BYTES, 0L);
+
+        StringBuilder sb = new StringBuilder();
+        if (clashApiReachable) {
+            sb.append("⚡ 实时内核级账本 (每2秒自动刷新 · ").append(lastClashPollTime)
+                    .append(" · 活跃连接 ").append(activeConnCount).append(")\n");
+        } else {
+            sb.append("⚠️ 尚未接通 Clash Meta 实时内核端口 (127.0.0.1:9090)\n")
+                    .append("请确认 Clash Meta 已启动，且『设置 → 覆写 → External Controller』填有 127.0.0.1:9090\n");
+        }
+        sb.append("────────────────────────\n");
+        sb.append("🎯 今日这台设备消耗 200G 住宅额度：").append(fmtBytesLive(todayAiTotal))
+                .append("  (本机累计 ").append(fmtBytesLive(cumulAiTotal)).append(")\n");
+        sb.append("🛡️ 今日已旁路免流省下额度：").append(fmtBytesLive(todayBypassTotal))
+                .append("  (0 扣 200G，累计省 ").append(fmtBytesLive(cumulBypassTotal)).append(")\n\n");
+
+        sb.append("【🔒 移动端 100% 走 200G 美国住宅专线的 AI 明细】\n");
+        sb.append("(注：手机/平板上 Gemini、Claude、ChatGPT/Codex 全走美国纯净住宅 IP)\n");
+
+        for (String[] item : AI_BUCKETS) {
+            String key = item[0];
+            String label = item[1];
+            long tVal = lp.getLong("today_ai_" + key, 0L);
+            long cVal = lp.getLong("cumul_ai_" + key, 0L);
+            boolean show = cVal > 0L || tVal > 0L || isCoreAiInstalled(pm, key);
+            if (show) {
+                sb.append("• ").append(label).append("：今日 ")
+                        .append(fmtBytesLive(tVal))
+                        .append("  |  累计 ").append(fmtBytesLive(cVal)).append("\n");
+            }
+        }
+
+        sb.append("\n【⚖️ 200G 共用总池归属对账】\n");
+        sb.append("• 本台设备累计用掉 200G 额度：").append(fmtBytesLive(cumulAiTotal)).append("\n");
+        if (subUsedBytes > 0L) {
+            long otherBytes = Math.max(0L, subUsedBytes - cumulAiTotal);
+            sb.append("• 其他设备 / 朋友共用消耗：").append(fmtBytesLive(otherBytes)).append("\n");
+        }
+
+        sb.append("\n【🌐 已自动分流免流项目 (实证 0 消耗 200G 住宅池)】\n");
+        int shownBp = 0;
+        for (String[] item : BYPASS_BUCKETS) {
+            String key = item[0];
+            String label = item[1];
+            long tVal = lp.getLong("today_bp_" + key, 0L);
+            long cVal = lp.getLong("cumul_bp_" + key, 0L);
+            if (cVal > 0L || tVal > 0L || shownBp < 3) {
+                sb.append("• ").append(label).append("：今日 ")
+                        .append(fmtBytesLive(tVal)).append(" → 0耗住宅\n");
+                shownBp++;
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private boolean isCoreAiInstalled(PackageManager pm, String bucketKey) {
+        String[] pkgs;
+        if ("gemini".equals(bucketKey)) {
+            pkgs = new String[]{"com.google.android.apps.bard", "com.google.android.googlequicksearchbox"};
+        } else if ("claude".equals(bucketKey)) {
+            pkgs = new String[]{"com.anthropic.claude"};
+        } else if ("chatgpt".equals(bucketKey)) {
+            pkgs = new String[]{"com.openai.chatgpt"};
+        } else if ("grok".equals(bucketKey)) {
+            pkgs = new String[]{"ai.x.grok"};
+        } else if ("perplexity".equals(bucketKey)) {
+            pkgs = new String[]{"ai.perplexity.app.android"};
+        } else if ("browser_ai".equals(bucketKey)) {
+            pkgs = new String[]{"com.android.chrome"};
+        } else {
+            return false;
+        }
+        for (String p : pkgs) {
+            try {
+                pm.getApplicationInfo(p, 0);
+                return true;
+            } catch (PackageManager.NameNotFoundException ignored) {}
+        }
+        return false;
+    }
 
     private static class OemProfile {
         final String brandTitle;
@@ -200,164 +524,6 @@ public class MainActivity extends Activity {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 
-    private boolean hasUsageStatsPermission() {
-        try {
-            AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
-            if (appOps == null) return false;
-            int mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName());
-            return mode == AppOpsManager.MODE_ALLOWED;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private static String fmtBytes(long bytes) {
-        if (bytes >= 1024L * 1024L * 1024L) {
-            return String.format(Locale.CHINA, "%.2f GiB", bytes / (1024.0 * 1024.0 * 1024.0));
-        } else if (bytes >= 1024L * 1024L) {
-            return String.format(Locale.CHINA, "%.1f MB", bytes / (1024.0 * 1024.0));
-        } else if (bytes >= 1024L) {
-            return String.format(Locale.CHINA, "%.0f KB", bytes / 1024.0);
-        }
-        return bytes + " B";
-    }
-
-    private Map<Integer, Long> queryUidBytesMap(NetworkStatsManager nsm, long startMs, long endMs) {
-        Map<Integer, Long> map = new HashMap<>();
-        // Extend endMs by +24h so Android NetworkStatsService includes the currently open in-progress 2h bucket!
-        long queryEnd = endMs + 86_400_000L;
-        int[] types = new int[]{ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE};
-        for (int netType : types) {
-            NetworkStats stats = null;
-            try {
-                stats = nsm.querySummary(netType, null, startMs, queryEnd);
-                NetworkStats.Bucket b = new NetworkStats.Bucket();
-                while (stats != null && stats.hasNextBucket()) {
-                    stats.getNextBucket(b);
-                    int uid = b.getUid();
-                    long sum = b.getRxBytes() + b.getTxBytes();
-                    if (sum > 0) {
-                        Long prev = map.get(uid);
-                        map.put(uid, (prev == null ? 0L : prev) + sum);
-                    }
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (stats != null) {
-                    try { stats.close(); } catch (Throwable ignored) {}
-                }
-            }
-        }
-        return map;
-    }
-
-    private void refreshAppLedgerAsync() {
-        if (!hasUsageStatsPermission()) {
-            usagePermBtn.setVisibility(View.VISIBLE);
-            appLedgerCard.setText("📱 本机分应用流量账本（防渗水与共用对账）\n\n"
-                    + "⚠️ 尚未开启『使用情况访问』权限，暂无法读取各 AI 应用流量明细。\n"
-                    + "请点击下方紫色按钮开启权限（USB 自动装机将自动授权）。");
-            return;
-        }
-        usagePermBtn.setVisibility(View.GONE);
-        new Thread(() -> {
-            String text;
-            try {
-                NetworkStatsManager nsm = (NetworkStatsManager) getSystemService(Context.NETWORK_STATS_SERVICE);
-                PackageManager pm = getPackageManager();
-                long now = System.currentTimeMillis();
-                long cycleStart = now - 30L * 86_400_000L; // Past 30 days billing window
-                Calendar cal = Calendar.getInstance();
-                cal.set(Calendar.HOUR_OF_DAY, 0);
-                cal.set(Calendar.MINUTE, 0);
-                cal.set(Calendar.SECOND, 0);
-                cal.set(Calendar.MILLISECOND, 0);
-                long todayStart = cal.getTimeInMillis();
-
-                Map<Integer, Long> monthMap = queryUidBytesMap(nsm, cycleStart, now);
-                Map<Integer, Long> todayMap = queryUidBytesMap(nsm, todayStart, now);
-
-                String nowTime = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date());
-                StringBuilder sb = new StringBuilder();
-                sb.append("📱 本机分应用住宅流量账本 (每6秒自动刷新 · ").append(nowTime).append(")\n");
-                sb.append("────────────────────────\n");
-                sb.append("【🔒 100% 走 200GiB 美国住宅仓的 AI 应用】\n");
-
-                long myAiMonthTotal = 0L;
-                long myAiTodayTotal = 0L;
-                int installedAiCount = 0;
-
-                for (String[] item : AI_APPS) {
-                    String[] pkgGroup = item[0].split("\\|");
-                    String label = item[1];
-                    boolean anyInstalled = false;
-                    long mBytes = 0L;
-                    long tBytes = 0L;
-                    for (String pkg : pkgGroup) {
-                        try {
-                            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                            anyInstalled = true;
-                            mBytes += monthMap.containsKey(ai.uid) ? monthMap.get(ai.uid) : 0L;
-                            tBytes += todayMap.containsKey(ai.uid) ? todayMap.get(ai.uid) : 0L;
-                        } catch (PackageManager.NameNotFoundException ignored) {}
-                    }
-                    if (anyInstalled) {
-                        installedAiCount++;
-                        myAiMonthTotal += mBytes;
-                        myAiTodayTotal += tBytes;
-                        sb.append("• ").append(label).append("：")
-                                .append(fmtBytes(mBytes)).append(" (今日 ").append(fmtBytes(tBytes)).append(")\n");
-                    }
-                }
-                if (installedAiCount == 0) {
-                    sb.append("• (本机暂未安装独立 AI 客户端，仅浏览器分流)\n");
-                }
-
-                long clashMonth = 0L;
-                long clashToday = 0L;
-                try {
-                    ApplicationInfo cai = pm.getApplicationInfo(CLASH_PKG, 0);
-                    clashMonth = monthMap.containsKey(cai.uid) ? monthMap.get(cai.uid) : 0L;
-                    clashToday = todayMap.containsKey(cai.uid) ? todayMap.get(cai.uid) : 0L;
-                } catch (Throwable ignored) {}
-
-                SharedPreferences sp = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                long subUsedBytes = sp.getLong(KEY_LAST_USED_BYTES, 0L);
-
-                sb.append("\n【⚖️ 共用套餐归属对账】\n");
-                sb.append("• 本机 AI 客户端合计：").append(fmtBytes(myAiMonthTotal))
-                        .append(" (今日 ").append(fmtBytes(myAiTodayTotal)).append(")\n");
-                sb.append("• 本机 Clash 全车道总计：").append(fmtBytes(clashMonth))
-                        .append(" (含香港家宽/直连，今日 ").append(fmtBytes(clashToday)).append(")\n");
-                if (subUsedBytes > 0) {
-                    long otherDevicesBytes = Math.max(0L, subUsedBytes - myAiMonthTotal);
-                    sb.append("• 其他设备 / 朋友共用消耗：").append(fmtBytes(otherDevicesBytes)).append("\n");
-                }
-
-                sb.append("\n【🛡️ 已旁路大流量应用 (0 耗住宅配额验证)】\n");
-                int shownBypass = 0;
-                for (String[] item : BYPASS_APPS) {
-                    try {
-                        ApplicationInfo bi = pm.getApplicationInfo(item[0], 0);
-                        long mBytes = monthMap.containsKey(bi.uid) ? monthMap.get(bi.uid) : 0L;
-                        if (mBytes > 1024L * 1024L || shownBypass < 3) {
-                            sb.append("• ").append(item[1]).append("：").append(fmtBytes(mBytes))
-                                    .append(" → 旁路 0耗住宅\n");
-                            shownBypass++;
-                        }
-                    } catch (PackageManager.NameNotFoundException ignored) {}
-                }
-                text = sb.toString().trim();
-                Log.i(TAG, "LEDGER_REPORT:\n" + text);
-            } catch (Throwable t) {
-                Log.e(TAG, "LEDGER_ERR", t);
-                text = "📱 本机分应用流量账本\n读取系统流量统计出错：" + t.getMessage();
-            }
-            final String finalText = text;
-            uiHandler.post(() -> appLedgerCard.setText(finalText));
-        }).start();
-    }
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -383,14 +549,14 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("🛡️ NENEXU 专线守卫 v1.5.1");
+        title.setText("🛡️ NENEXU 专线守卫 v2.0.0");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("V5.1 全球双卡五车道隔离 · 分应用住宅流量对账 · 全品牌防杀常驻");
+        sub.setText("V5.1 五车道隔离 · Mihomo 9090 内核级 2 秒实时分应用对账");
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setTextColor(Color.parseColor("#94A3B8"));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -424,37 +590,14 @@ public class MainActivity extends Activity {
         lBg.setStroke(dp(1), Color.parseColor("#10B981"));
         lBg.setCornerRadius(dp(16));
         appLedgerCard.setBackground(lBg);
-        appLedgerCard.setText("📱 正在核算本机各 AI 应用流量明细…");
+        appLedgerCard.setText("⚡ 正在连接 Clash Meta (127.0.0.1:9090) 实时分应用账本…");
         LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lLp.bottomMargin = dp(12);
         root.addView(appLedgerCard, lLp);
 
-        usagePermBtn = new Button(this);
-        usagePermBtn.setText("📊 开启『使用情况访问』查看每个 AI 应用流量明细");
-        usagePermBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        usagePermBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        usagePermBtn.setTextColor(Color.WHITE);
-        GradientDrawable uBg = new GradientDrawable();
-        uBg.setColor(Color.parseColor("#7C3AED"));
-        uBg.setCornerRadius(dp(12));
-        usagePermBtn.setBackground(uBg);
-        usagePermBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
-        usagePermBtn.setVisibility(View.GONE);
-        usagePermBtn.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:" + getPackageName())));
-            } catch (Throwable t) {
-                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
-            }
-        });
-        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        uLp.bottomMargin = dp(12);
-        root.addView(usagePermBtn, uLp);
-
         refreshQuotaBtn = new Button(this);
-        refreshQuotaBtn.setText("🔄 立即刷新总剩余流量与分应用账本");
+        refreshQuotaBtn.setText("🔄 立即刷新 200G 总池与本机实时分应用账本");
         refreshQuotaBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         refreshQuotaBtn.setTypeface(Typeface.DEFAULT_BOLD);
         refreshQuotaBtn.setTextColor(Color.WHITE);
@@ -465,7 +608,7 @@ public class MainActivity extends Activity {
         refreshQuotaBtn.setPadding(dp(16), dp(13), dp(16), dp(13));
         refreshQuotaBtn.setOnClickListener(v -> {
             fetchQuotaAsync();
-            refreshAppLedgerAsync();
+            refreshAppLedgerAsync(true);
         });
         LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -533,27 +676,6 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         bcLp.bottomMargin = dp(10);
         root.addView(clashPermBtn, bcLp);
-
-        Button sysSearchBtn = new Button(this);
-        sysSearchBtn.setText("🔍 打开系统『设置』首页（顶部搜『自启动』开启）");
-        sysSearchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        sysSearchBtn.setTextColor(Color.parseColor("#E2E8F0"));
-        GradientDrawable bSys = new GradientDrawable();
-        bSys.setColor(Color.parseColor("#1E293B"));
-        bSys.setCornerRadius(dp(12));
-        bSys.setStroke(dp(1), Color.parseColor("#475569"));
-        sysSearchBtn.setBackground(bSys);
-        sysSearchBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
-        sysSearchBtn.setOnClickListener(v -> {
-            try {
-                Toast.makeText(this, "请在设置最顶部搜索框输入『自启动』，打开专线守卫与 Clash Meta！", Toast.LENGTH_LONG).show();
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
-            } catch (Throwable ignored) {}
-        });
-        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bsLp.bottomMargin = dp(10);
-        root.addView(sysSearchBtn, bsLp);
 
         Button testBtn = new Button(this);
         testBtn.setText("🔔 演习测试：模拟 VPN 断线防误触红盾");
@@ -681,7 +803,7 @@ public class MainActivity extends Activity {
             return;
         }
         refreshQuotaBtn.setEnabled(false);
-        refreshQuotaBtn.setText("⏳ 正在实时同步总剩余流量与分应用账本…");
+        refreshQuotaBtn.setText("⏳ 正在同步 200G 总池与本机实时分应用账本…");
 
         new Thread(() -> {
             String summary;
@@ -712,21 +834,20 @@ public class MainActivity extends Activity {
                     StringBuilder bar = new StringBuilder();
                     for (int i = 0; i < 10; i++) bar.append(i < filled ? "🟩" : "⬛");
 
-                    String expStr = exp > 0
-                            ? new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date(exp * 1000L))
-                            : "长期";
+                    SimpleDateFormat expFmt = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
+                    expFmt.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+                    String expStr = exp > 0 ? expFmt.format(new Date(exp * 1000L)) : "长期";
                     long daysLeft = exp > 0 ? Math.max(0L, (exp * 1000L - System.currentTimeMillis()) / 86_400_000L) : 0L;
                     double dailySafe = daysLeft > 0 ? remGiB / daysLeft : remGiB;
 
-                    String nowStr = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date());
                     summary = String.format(Locale.CHINA,
-                            "📊 美国静态住宅 AI 专线总池\n\n"
+                            "📊 美国静态住宅 AI 专线总池 (运营商每5~15分钟结算)\n\n"
                                     + "剩余流量：%.2f GiB  (剩余 %.1f%%)\n"
                                     + "%s\n"
                                     + "总已用 / 总额：%.2f GiB / %.0f GiB\n"
                                     + "到期时间：%s（剩 %d 天，日均可用 %.1f GiB）\n"
                                     + "最后同步：%s",
-                            remGiB, pctRem, bar.toString(), usedGiB, totalGiB, expStr, daysLeft, dailySafe, nowStr);
+                            remGiB, pctRem, bar.toString(), usedGiB, totalGiB, expStr, daysLeft, dailySafe, nowClockStr());
                 } else {
                     summary = "📊 套餐流量面板\nHTTP " + code + "（服务端未返回流量头）";
                 }
@@ -742,8 +863,8 @@ public class MainActivity extends Activity {
             uiHandler.post(() -> {
                 quotaCard.setText(finalSummary);
                 refreshQuotaBtn.setEnabled(true);
-                refreshQuotaBtn.setText("🔄 立即刷新总剩余流量与分应用账本");
-                refreshAppLedgerAsync();
+                refreshQuotaBtn.setText("🔄 立即刷新 200G 总池与本机实时分应用账本");
+                refreshAppLedgerAsync(true);
             });
         }).start();
     }
@@ -765,9 +886,9 @@ public class MainActivity extends Activity {
         bg.setCornerRadius(dp(16));
         if (vpnOk && overlayOk) {
             bg.setColor(Color.parseColor("#065F46"));
-            statusCard.setText("✅ V5.1 五车道隔离 + 防掉后台护盾生效中\n"
+            statusCard.setText("✅ V5.1 五车道隔离 + 9090 内核秒级记账生效中\n"
                     + "• 当前识别设备：" + oem.brandTitle + "\n"
-                    + "• 车道1 (AI 住宅仓)：100% 死锁美国纯净住宅 IP\n"
+                    + "• 车道1 (AI 住宅仓)：Gemini/Claude/ChatGPT 死锁美国住宅 IP\n"
                     + "• 车道2 (港区家宽仓)：币安/连登锁死香港千兆家宽\n"
                     + "• 车道3 (全球日常仓)：YouTube/相册/Play下载 0 耗住宅配额\n"
                     + "• 车道4/5 (内网与直连)：免 App 通 NAS + 微信银行本地直连\n"
