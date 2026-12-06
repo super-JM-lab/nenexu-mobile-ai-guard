@@ -1,19 +1,25 @@
-# Local private credentials, signing keystore & personal live configs (NEVER commit!)
-private/
+# Build outputs & signing keys
 build/
 vpnguard-build/
+pc-guard/build/
+private/
 *.apk
 *.idsig
 *.jks
 *.keystore
 *.dex
 *.class
+*.exe
+*.ico
+*.lnk
 
+# Private user node configs & local runtime ledgers (NEVER commit real credentials!)
 *Mobile.yaml
 *Strict.yaml
 *local*.yaml
 *private*.yaml
 *secret*
+pc-guard/local_*.json
 .env
 __pycache__/
 .DS_Store

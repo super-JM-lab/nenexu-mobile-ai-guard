@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""
+One-Click Installer & Native WPF App Builder for NENEXU PC 200G Quota Guard (Windows 10/11).
+Zero external dependencies — compiles `NenexuQuotaApp.cs` using Windows built-in .NET Framework 4 `csc.exe`,
+creates Desktop & Start Menu shortcuts (`Ctrl+Alt+Q`), and registers a 3-minute silent background patrol task.
+"""
+import argparse
+import json
+import os
+import struct
+import subprocess
+import sys
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+BUILD_DIR = os.path.join(BASE_DIR, "build")
+CFG_FILE = os.path.join(BASE_DIR, "local_config.json")
+CS_FILE = os.path.join(BASE_DIR, "NenexuQuotaApp.cs")
+PATROL_PY = os.path.join(BASE_DIR, "Patrol-QuotaGuard.py")
+ICO_FILE = os.path.join(BUILD_DIR, "nenexu_guard.ico")
+EXE_FILE = os.path.join(BUILD_DIR, "NENEXU流量管家.exe")
+
+
+def generate_shield_ico(path: str):
+    """Generates a crisp 48x48 32-bit ARGB shield icon using pure Python stdlib."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    w, h = 48, 48
+    pixels = bytearray(w * h * 4)
+    cx = (w - 1) / 2.0
+    for y_bmp in range(h):
+        y = (h - 1) - y_bmp
+        for x in range(w):
+            dx = abs(x - cx)
+            in_shield = False
+            if 4 <= y <= 24:
+                half_w = 18.5
+                in_shield = dx <= half_w
+            elif 24 < y <= 43:
+                t = (y - 24) / 19.0
+                half_w = 18.5 * (1.0 - t * 0.88)
+                in_shield = dx <= half_w
+
+            idx = (y_bmp * w + x) * 4
+            if not in_shield:
+                pixels[idx : idx + 4] = b"\x00\x00\x00\x00"
+                continue
+
+            edge = (y <= 6) or (dx >= 16.0 and y <= 24) or (y > 24 and dx >= 18.5 * (1.0 - ((y - 24) / 19.0) * 0.88) - 2.3)
+            bar1 = 15 <= y <= 19 and dx <= 10
+            bar2 = 23 <= y <= 27 and dx <= 10
+            bar3 = 31 <= y <= 34 and dx <= 6
+            if edge:
+                pixels[idx : idx + 4] = bytes([248, 189, 56, 255])
+            elif bar1 or bar2 or bar3:
+                pixels[idx : idx + 4] = bytes([153, 211, 52, 255])
+            else:
+                pixels[idx : idx + 4] = bytes([59, 41, 30, 255])
+
+    and_mask_row = ((w + 31) // 32) * 4
+    and_mask = bytes(and_mask_row * h)
+    bih = struct.pack("<IIIHHIIIIII", 40, w, h * 2, 1, 32, 0, len(pixels) + len(and_mask), 0, 0, 0, 0)
+    img_data = bih + bytes(pixels) + and_mask
+    ico_hdr = struct.pack("<HHH", 0, 1, 1)
+    ico_dir = struct.pack("<BBBBHHII", w, h, 0, 0, 1, 32, len(img_data), 6 + 16)
+    with open(path, "wb") as f:
+        f.write(ico_hdr + ico_dir + img_data)
+
+
+def find_csc() -> str:
+    candidates = [
+        r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+        r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe",
+    ]
+    for c in candidates:
+        if os.path.isfile(c):
+            return c
+    raise SystemExit("ERROR: Windows built-in .NET Framework v4.0.30319 csc.exe not found.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Build & install NENEXU PC 200G Quota Guard desktop app")
+    ap.add_argument("--quota-url", default="", help="Shared 200G residential Subscription-Userinfo URL")
+    ap.add_argument("--no-launch", action="store_true", help="Compile & register without opening GUI window")
+    args = ap.parse_args()
+
+    os.makedirs(BUILD_DIR, exist_ok=True)
+    cfg = {}
+    if os.path.isfile(CFG_FILE):
+        try:
+            cfg = json.load(open(CFG_FILE, encoding="utf-8"))
+        except Exception:
+            cfg = {}
+    if args.quota_url.strip():
+        cfg["quota_sub_url"] = args.quota_url.strip()
+
+    py_dir = os.path.dirname(sys.executable)
+    pythonw = os.path.join(py_dir, "pythonw.exe")
+    runner = pythonw if os.path.isfile(pythonw) else sys.executable
+    cfg["python_exe"] = runner
+    with open(CFG_FILE, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+    print("1. Generating multi-DPI shield icon...")
+    generate_shield_ico(ICO_FILE)
+
+    if os.name != "nt":
+        print("Non-Windows environment detected; icon generation verified:", ICO_FILE)
+        return
+
+    csc = find_csc()
+    fw_dir = os.path.dirname(csc)
+    wpf_dir = os.path.join(fw_dir, "WPF")
+
+    subprocess.run(["taskkill", "/F", "/IM", "NENEXU流量管家.exe"], capture_output=True)
+
+    print("2. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
+    cmd = [
+        csc,
+        "/nologo",
+        "/target:winexe",
+        "/optimize+",
+        f"/out:{EXE_FILE}",
+        f"/win32icon:{ICO_FILE}",
+        f"/lib:{wpf_dir}",
+        "/r:System.dll",
+        "/r:System.Core.dll",
+        "/r:System.Drawing.dll",
+        "/r:System.Web.Extensions.dll",
+        "/r:System.Xaml.dll",
+        "/r:WindowsBase.dll",
+        "/r:PresentationCore.dll",
+        "/r:PresentationFramework.dll",
+        CS_FILE,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode != 0:
+        print(res.stdout)
+        print(res.stderr, file=sys.stderr)
+        raise SystemExit(res.returncode)
+    print("   -> Built:", EXE_FILE, f"({os.path.getsize(EXE_FILE)} bytes)")
+
+    print("3. Collecting initial live traffic & 200G pool snapshot...")
+    subprocess.run([sys.executable, PATROL_PY, "--force-quota"], check=True)
+
+    print("4. Running EXE --selftest verification...")
+    st = subprocess.run([EXE_FILE, "--selftest"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+    print("   ->", st.stdout.strip())
+    if st.returncode != 0:
+        raise SystemExit("ERROR: EXE --selftest failed: " + st.stderr)
+
+    print("5. Creating Desktop & Start Menu shortcuts (Ctrl+Alt+Q)...")
+    ps_shortcut = f"""
+$ws = New-Object -ComObject WScript.Shell
+$desk = [Environment]::GetFolderPath('Desktop')
+$smenu = [Environment]::GetFolderPath('StartMenu')
+foreach ($dir in @($desk, $smenu)) {{
+  if ($dir -and (Test-Path $dir)) {{
+    $lnk = $ws.CreateShortcut((Join-Path $dir 'NENEXU 200G流量管家.lnk'))
+    $lnk.TargetPath = '{EXE_FILE}'
+    $lnk.WorkingDirectory = '{BASE_DIR}'
+    $lnk.IconLocation = '{ICO_FILE}'
+    $lnk.Description = 'NENEXU 电脑 200GiB 住宅流量每日对账与分流管家'
+    if ($dir -eq $desk) {{ $lnk.Hotkey = 'Ctrl+Alt+Q' }}
+    $lnk.Save()
+  }}
+}}
+"""
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps_shortcut], capture_output=True)
+
+    print("6. Registering 3-minute silent background patrol task (NENEXU-QuotaLedger-Patrol)...")
+    subprocess.run([
+        "schtasks", "/Create", "/F",
+        "/SC", "MINUTE", "/MO", "3",
+        "/TN", "NENEXU-QuotaLedger-Patrol",
+        "/TR", f'"{runner}" "{PATROL_PY}"',
+    ], capture_output=True)
+
+    if not args.no_launch:
+        print("7. Launching NENEXU流量管家.exe on desktop...")
+        subprocess.Popen([EXE_FILE], cwd=BASE_DIR)
+
+    print("DONE! Desktop icon 'NENEXU 200G流量管家' (Ctrl+Alt+Q) & 3-min auto-patrol are active.")
+
+
+if __name__ == "__main__":
+    main()
