@@ -141,6 +141,10 @@ function main(config) {
     "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
     "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
     "DOMAIN-SUFFIX,play.googleapis.com,REJECT",
+    "DOMAIN-SUFFIX,firebaselogging-pa.googleapis.com,REJECT",
+    "DOMAIN-SUFFIX,firebaselogging.googleapis.com,REJECT",
+    "DOMAIN-SUFFIX,clientmetrics-pa.googleapis.com,REJECT",
+    "DOMAIN-SUFFIX,crashlyticsreports-pa.googleapis.com,REJECT",
     "AND,((PROCESS-NAME,Antigravity.exe),(DOMAIN,play.google.com)),REJECT",
     "AND,((PROCESS-NAME,language_server.exe),(DOMAIN,play.google.com)),REJECT",
     "AND,((PROCESS-NAME,language_server_windows_x64.exe),(DOMAIN,play.google.com)),REJECT",
@@ -176,6 +180,9 @@ function main(config) {
     `PROCESS-NAME,steamwebhelper.exe,${directGroupName}`,
     `PROCESS-NAME,EpicGamesLauncher.exe,${directGroupName}`,
     `PROCESS-NAME,OneDrive.exe,${directGroupName}`,
+    `PROCESS-NAME,OneDrive.Sync.Service.exe,${directGroupName}`,
+    `PROCESS-NAME,WXWork.exe,${directGroupName}`,
+    `PROCESS-NAME,WXWorkWeb.exe,${directGroupName}`,
     `DOMAIN-SUFFIX,windowsupdate.com,${directGroupName}`,
     `DOMAIN-SUFFIX,delivery.mp.microsoft.com,${directGroupName}`,
     `DOMAIN-SUFFIX,steamcontent.com,${directGroupName}`,
@@ -199,6 +206,11 @@ function main(config) {
     `DOMAIN-SUFFIX,gvt1.com,${dailyGroupName}`,
     `DOMAIN-SUFFIX,gvt2.com,${dailyGroupName}`,
     `DOMAIN-SUFFIX,gvt3.com,${dailyGroupName}`,
+    `DOMAIN-SUFFIX,storage.googleapis.com,${dailyGroupName}`,
+
+    // 4.5 国内域名先于 AI 客户端进程规则直连（防止 Antigravity/Cursor 内嵌浏览器访问国内 CDN 误烧 200G 住宅池）
+    `GEOSITE,cn,${directGroupName}`,
+    `GEOIP,CN,${directGroupName},no-resolve`,
 
     // 5. 【核心保护】AI 编程工具、AI 对话域名与纯净度检测页走 200GiB 美国纯净住宅专线
     `PROCESS-NAME,Claude.exe,${aiGroupName}`,
@@ -207,6 +219,8 @@ function main(config) {
     `PROCESS-NAME,Codex.exe,${aiGroupName}`,
     `PROCESS-NAME,Cursor.exe,${aiGroupName}`,
     `PROCESS-NAME,Antigravity.exe,${aiGroupName}`,
+    `PROCESS-NAME,language_server.exe,${aiGroupName}`,
+    `PROCESS-NAME,language_server_windows_x64.exe,${aiGroupName}`,
     `DOMAIN-SUFFIX,anthropic.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,claude.ai,${aiGroupName}`,
     `DOMAIN-SUFFIX,claude.com,${aiGroupName}`,
@@ -223,6 +237,10 @@ function main(config) {
     `DOMAIN-SUFFIX,aistudio.google.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,notebooklm.google.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,generativelanguage.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,daily-cloudcode-pa.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,cloudcode-pa.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,aicode.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,jetski-webchannel.googleapis.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,antigravity.google,${aiGroupName}`,
     `DOMAIN-SUFFIX,deepmind.google,${aiGroupName}`,
     `DOMAIN-SUFFIX,accounts.google.com,${aiGroupName}`,
@@ -239,9 +257,7 @@ function main(config) {
     `DOMAIN-SUFFIX,ip-api.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,ippure.com,${aiGroupName}`,
 
-    // 6. 国内域名库直连 + GEOIP 严禁本地解析 (no-resolve 根治本地运营商 DNS 抢答泄露！)
-    `GEOSITE,cn,${directGroupName}`,
-    `GEOIP,CN,${directGroupName},no-resolve`,
+    // 6. 其余未命中流量兜底走日常外网分流（国内域名与 CN IP 已在第 4.5 步直连，no-resolve 根治本地运营商 DNS 抢答泄露！）
     `MATCH,${dailyGroupName}`,
   ];
 
