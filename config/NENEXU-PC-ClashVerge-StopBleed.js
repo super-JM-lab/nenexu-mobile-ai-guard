@@ -1,12 +1,15 @@
 /**
- * NENEXU PC 端 200GiB 美国静态住宅专线「零渗水止血 + 零 DNS 泄露 + 日常节点独立切换版 v2.2」全局扩展脚本
+ * NENEXU PC 端 200GiB 美国静态住宅专线「零渗水止血 + 零 DNS 泄露 + 安全 TUN 接管 + 日常节点独立切换版 v2.3」全局扩展脚本
  * (Clash Verge Rev / Mihomo Party / FlClash 通用)
  * ---------------------------------------------------------------------------------------------------------
  * 核心能力：
- *   1. 内置本机原生内核回环桥接 (`🔗 本机原生内核回环 (MASQUE)` -> 127.0.0.1:30808)：
+ *   1. 安全开启 Mihomo TUN (`stack: mixed`) + 原生内核 DNS 路由豁免 (`223.5.5.5/32`, `119.29.29.29/32`)：
+ *      - 彻底接管不读 Windows 系统代理的 Go/Rust 进程（如 Antigravity `language_server.exe`），根绝香港/内地真实 IP 裸连风控与回内地断连；
+ *      - 豁免 Tailscale (`100.64.0.0/10`)、局域网与原生内核 DNS，杜绝 `MASQUE` 回环与 TUN `Fake-IP` 互咬死循环。
+ *   2. 内置本机原生内核回环桥接 (`🔗 本机原生内核回环 (MASQUE)` -> 127.0.0.1:30808)：
  *      - 标准协议日常节点直接由 Mihomo 承载；
  *      - `MASQUE flow` 等专有协议节点通过本机 127.0.0.1:30808 回环接入无界面原生内核 (`velocore.exe`)，支持在 `NENEXU流量管家` 面板内按订阅原名一键切换并核验真实出口！
- *   2. 严格三车道隔离（绝不串流、绝不冒充、绝不回退住宅线）：
+ *   3. 严格三车道隔离（绝不串流、绝不冒充、绝不回退住宅线）：
  *      - `🇺🇸 AI 纯净住宅 (200G专供)`：Claude / ChatGPT / Codex / Gemini / Cursor / Antigravity 锁死住宅主备组；
  *      - `🌏 日常外网分流 (0耗住宅)`：仅包含日常节点与本机 MASQUE 回环桥，**严禁包含住宅组**（彻底杜绝日常流量回退烧穿 200G 住宅线）；
  *      - `🏠 国内与大流量直连`：B站、Steam、抖音、豆包、微信、Windows 更新与 `GEOSITE,cn` / `GEOIP,CN,no-resolve` 强制直连。
@@ -49,14 +52,25 @@ function main(config) {
   config["tcp-concurrent"] = true;
   config["ipv6"] = false;
 
-  const curTunEnable = Boolean(config.tun && config.tun.enable);
+  // 默认启用安全 TUN 模式（通过 Clash Verge Service 运行），全面接管不读系统代理的 Go/Rust 后端（如 Antigravity language_server.exe）
+  // 排除 Tailscale (100.64.0.0/10)、局域网及原生内核 DNS (223.5.5.5/32, 119.29.29.29/32)，杜绝 Fake-IP 回环死锁
+  const curTunEnable = config.tun && typeof config.tun.enable === "boolean" ? config.tun.enable : true;
   config.tun = Object.assign({}, config.tun || {}, {
     enable: curTunEnable,
     stack: "mixed",
     "auto-route": true,
+    "strict-route": false,
     "auto-detect-interface": true,
     "dns-hijack": ["any:53", "tcp://any:53"],
-    "route-exclude-address": ["100.64.0.0/10"],
+    "route-exclude-address": [
+      "100.64.0.0/10",
+      "192.168.0.0/16",
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "223.5.5.5/32",
+      "119.29.29.29/32",
+    ],
   });
 
   const fakeIpFilter = new Set((config.dns && config.dns["fake-ip-filter"]) || []);
@@ -64,6 +78,8 @@ function main(config) {
     "*.lan",
     "*.local",
     "*.ts.net",
+    "+.cybergalaxy.me",
+    "+.younai-ytl.shop",
     "+.pool.ntp.org",
     "time.*.com",
     "ntp.*.com",
@@ -147,26 +163,31 @@ function main(config) {
   ];
 
   config.rules = [
-    // 1. 阻断 WebRTC / STUN 端口与入站 QUIC 防真实 IP 侧漏
-    "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
-    "DOMAIN-KEYWORD,stun,REJECT",
-    "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
-    "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
-    "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
-
-    // 2. 防代理软件套娃死循环 + 局域网与 Tailscale 直连保护
+    // 1. 最高优先级：防代理内核套娃死循环 + 局域网与 Tailscale 直连保护（必须置于 UDP 443 REJECT 之上，确保 TUN 开启时 velocore MASQUE HTTP/3 不被误杀！）
+    "PROCESS-NAME,velocore.exe,DIRECT",
     "PROCESS-NAME,v2rayN.exe,DIRECT",
     "PROCESS-NAME,xray.exe,DIRECT",
-    "PROCESS-NAME,velocore.exe,DIRECT",
     "PROCESS-NAME,sing-box.exe,DIRECT",
     "PROCESS-NAME,tailscaled.exe,DIRECT",
     "PROCESS-NAME,tailscale.exe,DIRECT",
+    "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
     "DOMAIN-SUFFIX,ts.net,DIRECT",
     "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
     "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+
+    // 2. 阻断浏览器/应用 QUIC、WebRTC STUN 侧漏与 Google 高频遥测上报
+    "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
+    "DOMAIN-KEYWORD,stun,REJECT",
+    "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
+    "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
+    "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
+    "DOMAIN,play.googleapis.com,REJECT",
+    "DOMAIN,firebaselogging-pa.googleapis.com,REJECT",
+    "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
+    "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
 
     // 3. 国内与大流量进程/域名强制直连（B站、Steam、抖音、豆包、微信 0 扣住宅池）
     `PROCESS-NAME,douyin.exe,${directGroupName}`,
@@ -211,13 +232,15 @@ function main(config) {
     `DOMAIN-SUFFIX,gvt2.com,${dailyGroupName}`,
     `DOMAIN-SUFFIX,gvt3.com,${dailyGroupName}`,
 
-    // 5. 【核心保护】AI 编程工具与 AI 对话域名锁死 200GiB 美国纯净住宅专线
+    // 5. 【核心保护】AI 编程工具与 AI 对话域名锁死 200GiB 美国纯净住宅专线（含 Antigravity Go 后端 language_server.exe）
     `PROCESS-NAME,Claude.exe,${aiGroupName}`,
     `PROCESS-NAME,claude.exe,${aiGroupName}`,
     `PROCESS-NAME,ChatGPT.exe,${aiGroupName}`,
     `PROCESS-NAME,Codex.exe,${aiGroupName}`,
     `PROCESS-NAME,Cursor.exe,${aiGroupName}`,
     `PROCESS-NAME,Antigravity.exe,${aiGroupName}`,
+    `PROCESS-NAME,language_server.exe,${dailyGroupName}`,
+    `PROCESS-NAME,language_server_windows_x64.exe,${dailyGroupName}`,
     `DOMAIN-SUFFIX,anthropic.com,${aiGroupName}`,
     `DOMAIN-SUFFIX,claude.ai,${aiGroupName}`,
     `DOMAIN-SUFFIX,claude.com,${aiGroupName}`,
