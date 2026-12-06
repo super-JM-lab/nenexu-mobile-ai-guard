@@ -134,12 +134,16 @@ function main(config) {
   ];
 
   config.rules = [
-    // 1. 阻断 WebRTC / STUN 端口与入站 QUIC 防真实 IP 侧漏
+    // 1. 阻断 WebRTC / STUN 端口、入站 QUIC 及 Antigravity / Google Clearcut 后台遥测防偷跑流量
     "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
     "DOMAIN-KEYWORD,stun,REJECT",
     "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
     "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
     "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
+    "DOMAIN-SUFFIX,play.googleapis.com,REJECT",
+    "AND,((PROCESS-NAME,Antigravity.exe),(DOMAIN,play.google.com)),REJECT",
+    "AND,((PROCESS-NAME,language_server.exe),(DOMAIN,play.google.com)),REJECT",
+    "AND,((PROCESS-NAME,language_server_windows_x64.exe),(DOMAIN,play.google.com)),REJECT",
 
     // 2. 防代理软件套娃死循环 + 局域网与 Tailscale 直连保护
     "PROCESS-NAME,v2rayN.exe,DIRECT",
