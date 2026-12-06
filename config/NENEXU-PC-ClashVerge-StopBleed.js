@@ -1,11 +1,11 @@
 /**
- * NENEXU PC 端 200GiB 美国静态住宅专线「零渗水止血 + 零 DNS 泄露 + 安全 TUN 接管 + 日常节点独立切换版 v2.3」全局扩展脚本
- * (Clash Verge Rev / Mihomo Party / FlClash 通用)
+ * NENEXU PC 端 200GiB 美国静态住宅专线「零渗水止血 + 零 DNS 泄露 + 安全 TUN 接管 + 日常节点独立切换版 v2.4」全局扩展脚本
+ * (Clash Verge Rev / Mihomo Party / FlClash 通用 · 100% 通用零私密信息公开版)
  * ---------------------------------------------------------------------------------------------------------
  * 核心能力：
  *   1. 安全开启 Mihomo TUN (`stack: mixed`) + 原生内核 DNS 路由豁免 (`223.5.5.5/32`, `119.29.29.29/32`)：
  *      - 彻底接管不读 Windows 系统代理的 Go/Rust 进程（如 Antigravity `language_server.exe`），根绝香港/内地真实 IP 裸连风控与回内地断连；
- *      - 豁免 Tailscale (`100.64.0.0/10`)、局域网与原生内核 DNS，杜绝 `MASQUE` 回环与 TUN `Fake-IP` 互咬死循环。
+ *      - 豁免 Tailscale (`100.64.0.0/10`)、局域网与原生内核 DNS，杜绝 `MASQUE` 回环与 TUN `Fake-IP` 互咬死循环（严禁在 `nameserver-policy` 中裸配 `100.100.100.100` 以防物理网卡路由黑洞）。
  *   2. 内置本机原生内核回环桥接 (`🔗 本机原生内核回环 (MASQUE)` -> 127.0.0.1:30808)：
  *      - 标准协议日常节点直接由 Mihomo 承载；
  *      - `MASQUE flow` 等专有协议节点通过本机 127.0.0.1:30808 回环接入无界面原生内核 (`velocore.exe`)，支持在 `NENEXU流量管家` 面板内按订阅原名一键切换并核验真实出口！
@@ -147,7 +147,7 @@ function main(config) {
       type: "fallback",
       url: "https://www.gstatic.com/generate_204",
       interval: 120,
-      lazy: true,
+      lazy: false,
       proxies: resiNodes,
     },
     {
@@ -171,6 +171,9 @@ function main(config) {
     "PROCESS-NAME,tailscaled.exe,DIRECT",
     "PROCESS-NAME,tailscale.exe,DIRECT",
     "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+    "PROCESS-NAME,parsecd.exe,DIRECT",
+    "PROCESS-NAME,pservice.exe,DIRECT",
+    "PROCESS-NAME,GameViewer.exe,DIRECT",
     "DOMAIN-SUFFIX,ts.net,DIRECT",
     "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
@@ -196,6 +199,9 @@ function main(config) {
     `PROCESS-NAME,WeChat.exe,${directGroupName}`,
     `PROCESS-NAME,WeChatAppEx.exe,${directGroupName}`,
     `PROCESS-NAME,Weixin.exe,${directGroupName}`,
+    `PROCESS-NAME,WXWork.exe,${directGroupName}`,
+    `PROCESS-NAME,WXWorkWeb.exe,${directGroupName}`,
+    `PROCESS-NAME,JianyingPro.exe,${directGroupName}`,
     `PROCESS-NAME,QQ.exe,${directGroupName}`,
     `PROCESS-NAME,quark.exe,${directGroupName}`,
     `PROCESS-NAME,BaiduNetdisk.exe,${directGroupName}`,

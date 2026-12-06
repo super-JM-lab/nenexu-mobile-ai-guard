@@ -256,16 +256,18 @@ def ensure_velocore_headless():
         return False
 
     try:
+        v2_dir = os.path.abspath(os.path.join(os.path.dirname(v_exe), "..", ".."))
         raw_conf = open(v_conf, encoding="utf-8", errors="replace").read()
         raw_conf = re.sub(r"(?m)^mixed-listen\s*=.*$", "mixed-listen = 127.0.0.1:30808", raw_conf)
         raw_conf = re.sub(r"(?m)^api-listen\s*=.*$", "api-listen = 127.0.0.1:30813", raw_conf)
+        raw_conf = re.sub(r"(?m)^ruleset-update-interval\s*=.*$", "ruleset-update-interval = 14400", raw_conf)
         raw_conf = re.sub(r"(?ms)(\[Tun\][^\[]*?enable\s*=\s*)true", r"\1false", raw_conf)
         with open(HEADLESS_CONF, "w", encoding="utf-8") as f:
             f.write(raw_conf)
 
         subprocess.Popen(
             [v_exe, "-c", HEADLESS_CONF],
-            cwd=os.path.dirname(v_exe),
+            cwd=v2_dir,
             creationflags=CREATE_NO_WINDOW,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -355,13 +357,24 @@ def probe_daily_exit_ip():
     _, _, mixed_port = discover_mihomo_http_endpoints()
     px = urllib.request.ProxyHandler({"http": f"http://127.0.0.1:{mixed_port}", "https": f"http://127.0.0.1:{mixed_port}"})
     op = urllib.request.build_opener(px)
-    raw = op.open(urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"}), timeout=6.0).read().decode("utf-8", errors="replace")
-    kv = {}
-    for line in raw.splitlines():
-        if "=" in line:
-            k, v = line.split("=", 1)
-            kv[k.strip()] = v.strip()
-    return kv.get("ip", ""), kv.get("loc", ""), kv.get("colo", "")
+    last_err = None
+    for attempt in range(2):
+        try:
+            if attempt > 0:
+                time.sleep(0.7)
+            raw = op.open(urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"}), timeout=6.0).read().decode("utf-8", errors="replace")
+            kv = {}
+            for line in raw.splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    kv[k.strip()] = v.strip()
+            if kv.get("ip"):
+                return kv.get("ip", ""), kv.get("loc", ""), kv.get("colo", "")
+        except Exception as e:
+            last_err = e
+    if last_err:
+        raise last_err
+    return "", "", ""
 
 
 def switch_daily_node(target_query: str):
@@ -461,6 +474,59 @@ def restore_saved_daily_node():
         switch_daily_node(saved_id)
         info = list_daily_nodes()
     return info
+
+
+def ensure_sysproxy_locked():
+    """Restores Windows System Proxy to Mihomo mixed-port if exiting v2rayN cleared it."""
+    if os.name != "nt":
+        return False
+    _, _, mixed_port = discover_mihomo_http_endpoints()
+    target = f"127.0.0.1:{mixed_port}"
+    try:
+        import socket, winreg
+        with socket.create_connection(("127.0.0.1", mixed_port), timeout=0.6):
+            pass
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
+            en, _ = winreg.QueryValueEx(k, "ProxyEnable")
+            srv, _ = winreg.QueryValueEx(k, "ProxyServer")
+            if en != 1 or str(srv) != target:
+                winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, 1)
+                winreg.SetValueEx(k, "ProxyServer", 0, winreg.REG_SZ, target)
+                ctypes.windll.wininet.InternetSetOptionW(0, 39, 0, 0)
+                ctypes.windll.wininet.InternetSetOptionW(0, 37, 0, 0)
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def ensure_local_overrides(ledger: dict, cfg: dict):
+    """Optional gitignored local hooks (auto_tray_exes / auto_mount_shares) for private homelab devices."""
+    if os.name != "nt":
+        return
+    now_ts = time.time()
+    if now_ts - float(ledger.get("local_hook_ts", 0)) < 90:
+        return
+    ledger["local_hook_ts"] = now_ts
+
+    for exe_path in cfg.get("auto_tray_exes") or []:
+        if exe_path and os.path.isfile(exe_path):
+            exe_name = os.path.basename(exe_path)
+            try:
+                tl = subprocess.check_output(["tasklist", "/FI", f"IMAGENAME eq {exe_name}", "/NH"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW)
+                if exe_name.lower() not in tl.lower():
+                    subprocess.Popen(["explorer.exe", exe_path], creationflags=CREATE_NO_WINDOW)
+            except Exception:
+                pass
+
+    for mount in cfg.get("auto_mount_shares") or []:
+        drv = str(mount.get("drive", "")).strip()
+        share = str(mount.get("share", "")).strip()
+        if drv and share and not os.path.isdir(drv + "\\"):
+            try:
+                subprocess.run(["net", "use", drv, share, "/persistent:yes"], creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=5)
+            except Exception:
+                pass
 
 
 def get_windows_sys_proxy() -> str:
@@ -581,6 +647,9 @@ def collect_once(force_quota=False):
         if fresh_q:
             ledger["quota_cache"] = fresh_q
 
+    if os.name == "nt":
+        ensure_sysproxy_locked()
+        ensure_local_overrides(ledger, cfg)
     daily_info = restore_saved_daily_node() if os.name == "nt" else {"active_id": "", "active_name": "", "nodes": []}
     cfg = load_json(CFG_FILE, {})
     ledger["daily_selector"] = {
@@ -600,8 +669,30 @@ def collect_once(force_quota=False):
     return ledger
 
 
+def run_background_daemon():
+    """Singleton silent boot & runtime watchdog (guards headless MASQUE + system proxy every 12s)."""
+    if os.name != "nt":
+        return
+    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NENEXU_PCGuard_Daemon_v2")
+    if ctypes.windll.kernel32.GetLastError() == 183:
+        return
+    for _ in range(15):
+        d, _, _ = mihomo_request("GET", "/proxies")
+        if d:
+            break
+        time.sleep(2.0)
+    while True:
+        try:
+            collect_once(force_quota=False)
+        except Exception:
+            pass
+        time.sleep(12.0)
+
+
 if __name__ == "__main__":
-    if "--list-daily" in sys.argv:
+    if "--daemon" in sys.argv:
+        run_background_daemon()
+    elif "--list-daily" in sys.argv:
         print(json.dumps(list_daily_nodes(), ensure_ascii=False, indent=2))
     elif "--switch-daily" in sys.argv:
         idx = sys.argv.index("--switch-daily")

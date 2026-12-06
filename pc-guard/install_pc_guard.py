@@ -169,13 +169,24 @@ foreach ($dir in @($desk, $smenu)) {{
 """
     subprocess.run(["powershell", "-NoProfile", "-Command", ps_shortcut], capture_output=True)
 
-    print("6. Registering 3-minute silent background patrol task (NENEXU-QuotaLedger-Patrol)...")
-    subprocess.run([
-        "schtasks", "/Create", "/F",
-        "/SC", "MINUTE", "/MO", "3",
-        "/TN", "NENEXU-QuotaLedger-Patrol",
-        "/TR", f'"{runner}" "{PATROL_PY}"',
-    ], capture_output=True)
+    print("6. Registering AtLogOn + 3-min silent patrol task & HKCU Run BootGuard daemon...")
+    ps_task = f"""
+$act = New-ScheduledTaskAction -Execute '{runner}' -Argument '"{PATROL_PY}"' -WorkingDirectory '{BASE_DIR}'
+$trLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$trRep = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 3) -RepetitionDuration (New-TimeSpan -Days 3650)
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName 'NENEXU-QuotaLedger-Patrol' -Action $act -Trigger @($trLogon, $trRep) -Settings $settings -Force | Out-Null
+"""
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps_task], capture_output=True)
+
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, f'"{runner}" "{PATROL_PY}" --daemon')
+            winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{EXE_FILE}"')
+        subprocess.Popen([runner, PATROL_PY, "--daemon"], cwd=BASE_DIR, creationflags=0x08000000)
+    except Exception:
+        pass
 
     if not args.no_launch:
         print("7. Launching NENEXU流量管家.exe on desktop...")
