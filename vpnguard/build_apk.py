@@ -89,19 +89,23 @@ with zipfile.ZipFile(unaligned_apk, "a", compression=zipfile.ZIP_DEFLATED) as zf
 aligned_apk = os.path.join(OUT, "aligned.apk")
 run([os.path.join(BT, f"zipalign{EXE}"), "-f", "4", unaligned_apk, aligned_apk])
 
-ks = os.path.join(OUT, "local-release.jks")
-run([
-    KEYTOOL, "-genkeypair", "-v", "-keystore", ks, "-alias", "vpnguard",
-    "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
-    "-storepass", "androidguard", "-keypass", "androidguard",
-    "-dname", "CN=NENEXU Mobile AI Guard, O=OpenSource, C=US",
-])
+priv_dir = os.path.join(os.path.dirname(ROOT), "private")
+os.makedirs(priv_dir, exist_ok=True)
+ks = os.environ.get("ANDROID_SIGNING_KS") or os.path.join(priv_dir, "release-signing.jks")
+ks_pass = os.environ.get("ANDROID_SIGNING_PASS") or "androidguard"
+if not os.path.isfile(ks):
+    run([
+        KEYTOOL, "-genkeypair", "-v", "-keystore", ks, "-alias", "vpnguard",
+        "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+        "-storepass", ks_pass, "-keypass", ks_pass,
+        "-dname", "CN=NENEXU Mobile AI Guard, O=OpenSource, C=US",
+    ])
 
 versioned_apk = os.path.join(OUT, f"NENEXU-VPN-Guard-{VER_NAME}.apk")
 latest_apk = os.path.join(OUT, "NENEXU-VPN-Guard-latest.apk")
 run([
     os.path.join(BT, f"apksigner{BAT}"), "sign",
-    "--ks", ks, "--ks-pass", "pass:androidguard", "--key-pass", "pass:androidguard",
+    "--ks", ks, "--ks-pass", f"pass:{ks_pass}", "--key-pass", f"pass:{ks_pass}",
     "--out", versioned_apk, aligned_apk,
 ])
 shutil.copy2(versioned_apk, latest_apk)

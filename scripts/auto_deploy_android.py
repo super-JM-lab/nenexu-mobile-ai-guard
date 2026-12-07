@@ -10,6 +10,7 @@ Designed for local AI coding agents (Claude Code / Codex / Cursor / Gemini):
   6. Injects optional Subscription-Userinfo URL (`--quota-url`) and runs live closed-loop verification
 """
 import argparse
+import base64
 import http.server
 import os
 import re
@@ -226,10 +227,16 @@ def main():
         timeout=15,
     )
 
+    tailnet_json_path = os.path.join(ROOT, "private", "tailnet_devices.json")
+    tailnet_arg = ""
+    if os.path.isfile(tailnet_json_path):
+        b64_str = base64.b64encode(open(tailnet_json_path, "rb").read()).decode("ascii")
+        tailnet_arg = f" --es tailnet_b64 '{b64_str}'"
+
     if args.quota_url:
-        sh(f"am start -n com.nenexu.vpnguard/.MainActivity --es quota_sub_url '{args.quota_url}' >/dev/null 2>&1")
+        sh(f"am start -n com.nenexu.vpnguard/.MainActivity --es quota_sub_url '{args.quota_url}'{tailnet_arg} >/dev/null 2>&1")
     else:
-        sh("am start -n com.nenexu.vpnguard/.MainActivity >/dev/null 2>&1")
+        sh(f"am start -n com.nenexu.vpnguard/.MainActivity{tailnet_arg} >/dev/null 2>&1")
 
     print("\n7. Running closed-loop live verification...")
     sh("nohup sh -c 'curl -sS --limit-rate 45k https://gemini.google.com/ -o /dev/null; curl -sS --limit-rate 45k https://claude.ai/login -o /dev/null' >/dev/null 2>&1 &")

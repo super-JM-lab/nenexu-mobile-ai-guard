@@ -1,6 +1,9 @@
 package com.nenexu.vpnguard;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -17,9 +20,12 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -27,17 +33,27 @@ import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -50,6 +66,8 @@ public class MainActivity extends Activity {
     private static final String KEY_SUB_URL = "quota_sub_url";
     private static final String KEY_LAST_QUOTA = "last_quota_summary";
     private static final String KEY_LAST_USED_BYTES = "last_used_bytes";
+    private static final String KEY_TAILNET_TEXT = "tailnet_devices_text";
+    private static final long IP_RADAR_INTERVAL_MS = 30_000L;
     private static final String CLASH_PKG = "com.github.metacubex.clash.meta";
     private static final String CLASH_API_CONNS = "http://" + "127.0.0.1:9090/connections";
 
@@ -85,8 +103,24 @@ public class MainActivity extends Activity {
     private TextView quotaCard;
     private TextView appLedgerCard;
     private TextView oemGuideCard;
+    private TextView ipRadarHeaderView;
+    private LinearLayout ipRadarRowsLayout;
+    private Button ipRadarRefreshBtn;
+    private LinearLayout tailnetRowsLayout;
     private Button refreshQuotaBtn;
     private Handler uiHandler;
+    private volatile boolean ipRadarRunning = false;
+
+    private final Runnable ipRadarTick = new Runnable() {
+        @Override
+        public void run() {
+            refreshMultiSourceIpRadarAsync();
+            renderTailnetDirectoryCard();
+            if (uiHandler != null) {
+                uiHandler.postDelayed(this, IP_RADAR_INTERVAL_MS);
+            }
+        }
+    };
 
     private final Runnable liveLedgerTick = new Runnable() {
         @Override
@@ -549,14 +583,14 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("🛡️ NENEXU 专线守卫 v2.0.0");
+        title.setText("🛡️ NENEXU 专线守卫 v2.1.0");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("V5.1 五车道隔离 · Mihomo 9090 内核级 2 秒实时分应用对账");
+        sub.setText("V5.1 五车道隔离 · 9090 秒级对账 · 多源出口定时雷达 · 组网 IP 速查");
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setTextColor(Color.parseColor("#94A3B8"));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -614,6 +648,117 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rbLp.bottomMargin = dp(16);
         root.addView(refreshQuotaBtn, rbLp);
+
+        // --- NEW CARD 1: Multi-Source Public Exit & Anti-DNS-Failure Auto-Refresh Radar ---
+        LinearLayout radarBox = new LinearLayout(this);
+        radarBox.setOrientation(LinearLayout.VERTICAL);
+        radarBox.setPadding(dp(16), dp(15), dp(16), dp(15));
+        GradientDrawable radarBg = new GradientDrawable();
+        radarBg.setColor(Color.parseColor("#172554"));
+        radarBg.setStroke(dp(1), Color.parseColor("#60A5FA"));
+        radarBg.setCornerRadius(dp(16));
+        radarBox.setBackground(radarBg);
+
+        ipRadarHeaderView = new TextView(this);
+        ipRadarHeaderView.setText("🌐 多源出口与防 DNS 故障定时雷达 (每30秒自动刷新 · 点行复制 IP)");
+        ipRadarHeaderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        ipRadarHeaderView.setTypeface(Typeface.DEFAULT_BOLD);
+        ipRadarHeaderView.setTextColor(Color.parseColor("#93C5FD"));
+        radarBox.addView(ipRadarHeaderView);
+
+        ipRadarRowsLayout = new LinearLayout(this);
+        ipRadarRowsLayout.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams rrLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rrLp.topMargin = dp(8);
+        rrLp.bottomMargin = dp(8);
+        radarBox.addView(ipRadarRowsLayout, rrLp);
+
+        ipRadarRefreshBtn = new Button(this);
+        ipRadarRefreshBtn.setText("⚡ 立即并发校对 5 大独立测速源 (含免 DNS 纯 IP 探针)");
+        ipRadarRefreshBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        ipRadarRefreshBtn.setTextColor(Color.WHITE);
+        GradientDrawable rBtnBg = new GradientDrawable();
+        rBtnBg.setColor(Color.parseColor("#1D4ED8"));
+        rBtnBg.setCornerRadius(dp(10));
+        ipRadarRefreshBtn.setBackground(rBtnBg);
+        ipRadarRefreshBtn.setPadding(dp(12), dp(9), dp(12), dp(9));
+        ipRadarRefreshBtn.setOnClickListener(v -> refreshMultiSourceIpRadarAsync());
+        radarBox.addView(ipRadarRefreshBtn);
+
+        LinearLayout.LayoutParams radarBoxLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        radarBoxLp.bottomMargin = dp(14);
+        root.addView(radarBox, radarBoxLp);
+
+        // --- NEW CARD 2: Tailscale / Private Mesh Fixed IP Quick-Copy Directory ---
+        LinearLayout tsBox = new LinearLayout(this);
+        tsBox.setOrientation(LinearLayout.VERTICAL);
+        tsBox.setPadding(dp(16), dp(15), dp(16), dp(15));
+        GradientDrawable tsBg = new GradientDrawable();
+        tsBg.setColor(Color.parseColor("#1E293B"));
+        tsBg.setStroke(dp(1), Color.parseColor("#A78BFA"));
+        tsBg.setCornerRadius(dp(16));
+        tsBox.setBackground(tsBg);
+
+        TextView tsTitle = new TextView(this);
+        tsTitle.setText("🔗 全设备固定 Tailscale / 内网 IP 速查卡 (点任意设备即复制)");
+        tsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tsTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tsTitle.setTextColor(Color.parseColor("#DDD6FE"));
+        tsBox.addView(tsTitle);
+
+        TextView tsHint = new TextView(this);
+        tsHint.setText("手机严禁开启 Tailscale App！Clash 已内置组网，以下固定 100.x IP 永不刷新改变：");
+        tsHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tsHint.setTextColor(Color.parseColor("#94A3B8"));
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        thLp.topMargin = dp(4);
+        thLp.bottomMargin = dp(8);
+        tsBox.addView(tsHint, thLp);
+
+        tailnetRowsLayout = new LinearLayout(this);
+        tailnetRowsLayout.setOrientation(LinearLayout.VERTICAL);
+        tsBox.addView(tailnetRowsLayout);
+
+        LinearLayout tsBtnRow = new LinearLayout(this);
+        tsBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tbrLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tbrLp.topMargin = dp(8);
+
+        Button pasteTsBtn = new Button(this);
+        pasteTsBtn.setText("📋 粘贴导入设备表");
+        pasteTsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        pasteTsBtn.setTextColor(Color.WHITE);
+        GradientDrawable pbBg = new GradientDrawable();
+        pbBg.setColor(Color.parseColor("#6D28D9"));
+        pbBg.setCornerRadius(dp(10));
+        pasteTsBtn.setBackground(pbBg);
+        pasteTsBtn.setOnClickListener(v -> importTailnetFromClipboard());
+        LinearLayout.LayoutParams halfLp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        halfLp1.rightMargin = dp(6);
+        tsBtnRow.addView(pasteTsBtn, halfLp1);
+
+        Button editTsBtn = new Button(this);
+        editTsBtn.setText("✏️ 手动编辑/新增");
+        editTsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        editTsBtn.setTextColor(Color.parseColor("#E2E8F0"));
+        GradientDrawable ebBg = new GradientDrawable();
+        ebBg.setColor(Color.parseColor("#334155"));
+        ebBg.setCornerRadius(dp(10));
+        editTsBtn.setBackground(ebBg);
+        editTsBtn.setOnClickListener(v -> showEditTailnetDialog());
+        LinearLayout.LayoutParams halfLp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        tsBtnRow.addView(editTsBtn, halfLp2);
+
+        tsBox.addView(tsBtnRow, tbrLp);
+        LinearLayout.LayoutParams tsBoxLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tsBoxLp.bottomMargin = dp(14);
+        root.addView(tsBox, tsBoxLp);
+        renderTailnetDirectoryCard();
 
         statusCard = new TextView(this);
         statusCard.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -769,12 +914,29 @@ public class MainActivity extends Activity {
 
     private void handleProvisionIntent(Intent intent) {
         if (intent == null) return;
+        SharedPreferences.Editor ed = getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        boolean changed = false;
         String subUrl = intent.getStringExtra("quota_sub_url");
         if (subUrl != null && subUrl.startsWith("https://")) {
-            getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_SUB_URL, subUrl.trim())
-                    .apply();
+            ed.putString(KEY_SUB_URL, subUrl.trim());
+            changed = true;
+        }
+        String tailnetB64 = intent.getStringExtra("tailnet_b64");
+        if (tailnetB64 != null && !tailnetB64.isEmpty()) {
+            try {
+                String decoded = new String(Base64.decode(tailnetB64, Base64.DEFAULT), StandardCharsets.UTF_8);
+                String normalized = parseAnyTailnetInput(decoded);
+                if (!normalized.isEmpty()) {
+                    ed.putString(KEY_TAILNET_TEXT, normalized);
+                    changed = true;
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (changed) {
+            ed.apply();
+            if (tailnetRowsLayout != null) {
+                renderTailnetDirectoryCard();
+            }
         }
     }
 
@@ -785,6 +947,8 @@ public class MainActivity extends Activity {
         fetchQuotaAsync();
         uiHandler.removeCallbacks(liveLedgerTick);
         uiHandler.post(liveLedgerTick);
+        uiHandler.removeCallbacks(ipRadarTick);
+        uiHandler.post(ipRadarTick);
     }
 
     @Override
@@ -792,7 +956,433 @@ public class MainActivity extends Activity {
         super.onPause();
         if (uiHandler != null) {
             uiHandler.removeCallbacks(liveLedgerTick);
+            uiHandler.removeCallbacks(ipRadarTick);
         }
+    }
+
+    private void copyToClipboard(String label, String val) {
+        if (val == null || val.isEmpty() || val.startsWith("超时") || val.startsWith("检测中")) {
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, val));
+            Toast.makeText(this, "✅ 已复制 " + label + "：" + val, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static String httpGetQuick(String urlStr, int timeoutMs) throws Exception {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(urlStr).openConnection();
+            c.setRequestMethod("GET");
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android 16; Mobile)");
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 400) {
+                throw new RuntimeException("HTTP " + code);
+            }
+            InputStream is = c.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            is.close();
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            if (c != null) {
+                try { c.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static String[] parseCfTrace(String raw) {
+        String ip = "";
+        String loc = "";
+        String colo = "";
+        for (String line : raw.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0) {
+                String k = line.substring(0, eq).trim();
+                String v = line.substring(eq + 1).trim();
+                if ("ip".equals(k)) ip = v;
+                else if ("loc".equals(k)) loc = v;
+                else if ("colo".equals(k)) colo = v;
+            }
+        }
+        String meta = (loc + (colo.isEmpty() ? "" : "/" + colo)).trim();
+        return new String[]{ip, meta};
+    }
+
+    private static class ProbeItem {
+        final String title;
+        String ip = "";
+        String detail = "检测中…";
+        boolean ok = false;
+
+        ProbeItem(String title) {
+            this.title = title;
+        }
+    }
+
+    private void refreshMultiSourceIpRadarAsync() {
+        if (ipRadarRunning) return;
+        ipRadarRunning = true;
+        if (ipRadarRefreshBtn != null) {
+            ipRadarRefreshBtn.setEnabled(false);
+            ipRadarRefreshBtn.setText("⏳ 正在并发探测 5 大独立源 (防 DNS 误报)…");
+        }
+
+        new Thread(() -> {
+            final ProbeItem pClaude = new ProbeItem("🇺🇸 Claude 专线源 (claude.ai)");
+            final ProbeItem pChatgpt = new ProbeItem("🤖 ChatGPT 源 (chatgpt.com)");
+            final ProbeItem pGlobal = new ProbeItem("🌏 海外通用源 (cloudflare/ipify)");
+            final ProbeItem pRawIp = new ProbeItem("🔍 免 DNS 纯 IP 源 (1.0.0.1 直探)");
+            final ProbeItem pCnDirect = new ProbeItem("🇨🇳 国内/本地直连源 (B站/IPIP)");
+
+            ExecutorService pool = Executors.newFixedThreadPool(5);
+            CountDownLatch latch = new CountDownLatch(5);
+
+            pool.execute(() -> {
+                long t0 = SystemClock.elapsedRealtime();
+                try {
+                    String[] r = parseCfTrace(httpGetQuick("https://claude.ai/cdn-cgi/trace", 4800));
+                    long ms = SystemClock.elapsedRealtime() - t0;
+                    if (!r[0].isEmpty()) {
+                        pClaude.ip = r[0];
+                        pClaude.detail = r[0] + " (" + r[1] + " · " + ms + "ms)";
+                        pClaude.ok = true;
+                    }
+                } catch (Throwable e) {
+                    pClaude.detail = "超时/受限 (" + e.getClass().getSimpleName() + ")";
+                } finally {
+                    latch.countDown();
+                }
+            });
+
+            pool.execute(() -> {
+                long t0 = SystemClock.elapsedRealtime();
+                try {
+                    String[] r = parseCfTrace(httpGetQuick("https://chatgpt.com/cdn-cgi/trace", 4800));
+                    long ms = SystemClock.elapsedRealtime() - t0;
+                    if (!r[0].isEmpty()) {
+                        pChatgpt.ip = r[0];
+                        pChatgpt.detail = r[0] + " (" + r[1] + " · " + ms + "ms)";
+                        pChatgpt.ok = true;
+                    }
+                } catch (Throwable e) {
+                    pChatgpt.detail = "超时/不可达";
+                } finally {
+                    latch.countDown();
+                }
+            });
+
+            pool.execute(() -> {
+                long t0 = SystemClock.elapsedRealtime();
+                try {
+                    String[] r = parseCfTrace(httpGetQuick("https://www.cloudflare.com/cdn-cgi/trace", 4200));
+                    long ms = SystemClock.elapsedRealtime() - t0;
+                    if (!r[0].isEmpty()) {
+                        pGlobal.ip = r[0];
+                        pGlobal.detail = r[0] + " (" + r[1] + " · " + ms + "ms)";
+                        pGlobal.ok = true;
+                        return;
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (!pGlobal.ok) {
+                        try {
+                            String ip2 = httpGetQuick("https://api.ipify.org", 3800).trim();
+                            long ms2 = SystemClock.elapsedRealtime() - t0;
+                            if (!ip2.isEmpty()) {
+                                pGlobal.ip = ip2;
+                                pGlobal.detail = ip2 + " (ipify备源 · " + ms2 + "ms)";
+                                pGlobal.ok = true;
+                            }
+                        } catch (Throwable e2) {
+                            pGlobal.detail = "双源均超时";
+                        }
+                    }
+                    latch.countDown();
+                }
+            });
+
+            pool.execute(() -> {
+                long t0 = SystemClock.elapsedRealtime();
+                try {
+                    String[] r = parseCfTrace(httpGetQuick("https://1.0.0.1/cdn-cgi/trace", 4200));
+                    long ms = SystemClock.elapsedRealtime() - t0;
+                    if (!r[0].isEmpty()) {
+                        pRawIp.ip = r[0];
+                        pRawIp.detail = r[0] + " (免DNS纯IP · " + r[1] + " · " + ms + "ms)";
+                        pRawIp.ok = true;
+                        return;
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (!pRawIp.ok) {
+                        try {
+                            String[] r2 = parseCfTrace(httpGetQuick("https://1.1.1.1/cdn-cgi/trace", 3800));
+                            long ms2 = SystemClock.elapsedRealtime() - t0;
+                            if (!r2[0].isEmpty()) {
+                                pRawIp.ip = r2[0];
+                                pRawIp.detail = r2[0] + " (1.1.1.1纯IP · " + ms2 + "ms)";
+                                pRawIp.ok = true;
+                            }
+                        } catch (Throwable e2) {
+                            pRawIp.detail = "纯 IP 探针不可达";
+                        }
+                    }
+                    latch.countDown();
+                }
+            });
+
+            pool.execute(() -> {
+                long t0 = SystemClock.elapsedRealtime();
+                try {
+                    String raw = httpGetQuick("https://api.bilibili.com/x/web-interface/zone", 4200);
+                    JSONObject d = new JSONObject(raw).optJSONObject("data");
+                    long ms = SystemClock.elapsedRealtime() - t0;
+                    if (d != null && !d.optString("addr", "").isEmpty()) {
+                        String ip = d.optString("addr", "");
+                        String geo = (d.optString("country", "") + d.optString("province", "") + d.optString("isp", "")).trim();
+                        pCnDirect.ip = ip;
+                        pCnDirect.detail = ip + " (" + geo + " · " + ms + "ms)";
+                        pCnDirect.ok = true;
+                        return;
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (!pCnDirect.ok) {
+                        try {
+                            String txt = httpGetQuick("https://myip.ipip.net", 3800).trim();
+                            Matcher m = Pattern.compile("(\\d+\\.\\d+\\.\\d+\\.\\d+)").matcher(txt);
+                            if (m.find()) {
+                                pCnDirect.ip = m.group(1);
+                                pCnDirect.detail = txt.replace("当前 IP：", "").trim();
+                                pCnDirect.ok = true;
+                            }
+                        } catch (Throwable e2) {
+                            pCnDirect.detail = "国内源超时";
+                        }
+                    }
+                    latch.countDown();
+                }
+            });
+
+            try {
+                latch.await(5800, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ignored) {}
+            pool.shutdownNow();
+
+            final ProbeItem[] all = new ProbeItem[]{pClaude, pChatgpt, pGlobal, pRawIp, pCnDirect};
+            final boolean dnsAnomaly = pRawIp.ok && !pGlobal.ok && !pClaude.ok;
+            final String hdrText = "🌐 多源出口与防 DNS 故障定时雷达 (每30秒刷新 · " + nowClockStr()
+                    + (dnsAnomaly ? " · ⚠️疑似DNS解析故障!" : " · ✅DNS正常") + ")";
+
+            uiHandler.post(() -> {
+                ipRadarRunning = false;
+                if (ipRadarHeaderView != null) {
+                    ipRadarHeaderView.setText(hdrText);
+                    ipRadarHeaderView.setTextColor(Color.parseColor(dnsAnomaly ? "#FCA5A5" : "#93C5FD"));
+                }
+                if (ipRadarRefreshBtn != null) {
+                    ipRadarRefreshBtn.setEnabled(true);
+                    ipRadarRefreshBtn.setText("⚡ 立即并发校对 5 大独立测速源 (含免 DNS 纯 IP 探针)");
+                }
+                if (ipRadarRowsLayout != null) {
+                    ipRadarRowsLayout.removeAllViews();
+                    for (final ProbeItem item : all) {
+                        LinearLayout row = new LinearLayout(MainActivity.this);
+                        row.setOrientation(LinearLayout.VERTICAL);
+                        row.setPadding(dp(10), dp(7), dp(10), dp(7));
+                        GradientDrawable rBg = new GradientDrawable();
+                        rBg.setColor(Color.parseColor("#0F172A"));
+                        rBg.setCornerRadius(dp(8));
+                        row.setBackground(rBg);
+
+                        TextView tvLabel = new TextView(MainActivity.this);
+                        tvLabel.setText(item.title);
+                        tvLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                        tvLabel.setTextColor(Color.parseColor("#94A3B8"));
+                        row.addView(tvLabel);
+
+                        TextView tvVal = new TextView(MainActivity.this);
+                        tvVal.setText(item.detail);
+                        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        tvVal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                        tvVal.setTextColor(Color.parseColor(item.ok ? "#38BDF8" : "#F87171"));
+                        row.addView(tvVal);
+
+                        row.setOnClickListener(v -> copyToClipboard(item.title, item.ip));
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        lp.bottomMargin = dp(6);
+                        ipRadarRowsLayout.addView(row, lp);
+                    }
+                }
+            });
+        }).start();
+    }
+
+    private List<String[]> collectLocalInterfaceIps() {
+        List<String[]> out = new ArrayList<>();
+        try {
+            Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+            while (en != null && en.hasMoreElements()) {
+                NetworkInterface nif = en.nextElement();
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                String name = nif.getName();
+                Enumeration<InetAddress> addrs = nif.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
+                        String label = name.startsWith("tun") ? ("本机 VPN 虚拟网卡 (" + name + ")")
+                                : (name.startsWith("wlan") ? ("本机 Wi-Fi 局域网 (" + name + ")") : ("本机移动网卡 (" + name + ")"));
+                        out.add(new String[]{label, a.getHostAddress()});
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static String parseAnyTailnetInput(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        StringBuilder sb = new StringBuilder();
+        if (trimmed.startsWith("[")) {
+            try {
+                JSONArray arr = new JSONArray(trimmed);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null) {
+                        String n = o.optString("name", "").trim();
+                        String ip = o.optString("ip", "").trim();
+                        if (!n.isEmpty() && !ip.isEmpty()) {
+                            sb.append(n).append("=").append(ip).append("\n");
+                        }
+                    }
+                }
+                return sb.toString().trim();
+            } catch (Throwable ignored) {}
+        }
+        for (String line : trimmed.split("\n")) {
+            String l = line.trim();
+            if (l.isEmpty() || l.startsWith("#")) continue;
+            Matcher m = Pattern.compile("^(.+?)[=:：\\s]+(100\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|10\\.\\d+\\.\\d+\\.\\d+)").matcher(l);
+            if (m.find()) {
+                String n = m.group(1).replaceAll("[|=:：]+$", "").trim();
+                String ip = m.group(2).trim();
+                sb.append(n).append("=").append(ip).append("\n");
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private void renderTailnetDirectoryCard() {
+        if (tailnetRowsLayout == null) return;
+        tailnetRowsLayout.removeAllViews();
+
+        // 1. Live local interface IPs
+        for (final String[] kv : collectLocalInterfaceIps()) {
+            addCopyableIpRow(tailnetRowsLayout, "📡 " + kv[0], kv[1], "#34D399");
+        }
+
+        // 2. Saved fixed Tailscale mesh IPs
+        SharedPreferences sp = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String saved = sp.getString(KEY_TAILNET_TEXT, "");
+        if (saved == null || saved.trim().isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("尚未导入组网设备清单。可复制设备 IP 列表后点下方『📋 粘贴导入设备表』一键永久保存（点任意行即复制 IP）。");
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            empty.setTextColor(Color.parseColor("#CBD5E1"));
+            empty.setPadding(dp(8), dp(6), dp(8), dp(6));
+            tailnetRowsLayout.addView(empty);
+        } else {
+            for (String line : saved.split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq > 0) {
+                    String name = line.substring(0, eq).trim();
+                    String ip = line.substring(eq + 1).trim();
+                    addCopyableIpRow(tailnetRowsLayout, "🔹 " + name, ip, "#C4B5FD");
+                }
+            }
+        }
+    }
+
+    private void addCopyableIpRow(LinearLayout parent, final String name, final String ip, String ipHexColor) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#0F172A"));
+        bg.setCornerRadius(dp(8));
+        row.setBackground(bg);
+
+        TextView tvName = new TextView(this);
+        tvName.setText(name);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvName.setTextColor(Color.parseColor("#E2E8F0"));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        row.addView(tvName, nlp);
+
+        TextView tvIp = new TextView(this);
+        tvIp.setText(ip + " 📋");
+        tvIp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvIp.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvIp.setTextColor(Color.parseColor(ipHexColor));
+        row.addView(tvIp);
+
+        row.setOnClickListener(v -> copyToClipboard(name, ip));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(5);
+        parent.addView(row, rlp);
+    }
+
+    private void importTailnetFromClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) {
+            Toast.makeText(this, "剪贴板为空，请先复制设备 IP 列表", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+        String parsed = parseAnyTailnetInput(cs == null ? "" : cs.toString());
+        if (parsed.isEmpty()) {
+            Toast.makeText(this, "未在剪贴板识别到『设备名=100.x.x.x』格式内容", Toast.LENGTH_LONG).show();
+            return;
+        }
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TAILNET_TEXT, parsed).apply();
+        renderTailnetDirectoryCard();
+        Toast.makeText(this, "✅ 已永久导入组网设备 IP 速查表！", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showEditTailnetDialog() {
+        final SharedPreferences sp = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        final EditText et = new EditText(this);
+        et.setHint("每行一台设备，格式：\n主力手机=100.xx.xx.xx\n家里NAS=100.xx.xx.xx");
+        et.setText(sp.getString(KEY_TAILNET_TEXT, ""));
+        et.setMinLines(6);
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.GRAY);
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("编辑固定 Tailscale / 内网设备表")
+                .setView(et)
+                .setPositiveButton("保存", (d, w) -> {
+                    String parsed = parseAnyTailnetInput(et.getText().toString());
+                    sp.edit().putString(KEY_TAILNET_TEXT, parsed).apply();
+                    renderTailnetDirectoryCard();
+                    Toast.makeText(MainActivity.this, "✅ 已保存设备速查表", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void fetchQuotaAsync() {
