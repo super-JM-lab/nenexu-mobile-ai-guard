@@ -15,8 +15,10 @@
 ## 二、仓库目录结构
 
 ```text
-├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.2（含日常节点切换器）
+├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.3
 │   ├── NenexuQuotaApp.cs                   # 高分屏自适应 WPF 看板源码（含节点选择下拉框、8秒自动刷新）
+│   ├── QuotaRouteControls.cs               # 临时 200G 模式和恢复日常分流的操作入口
+│   ├── quota_route.py                     # 向本机 Clash 切换模式并核验住宅出口
 │   ├── Patrol-QuotaGuard.py                # 流量采集 + 日常节点切换 (--list-daily / --switch-daily) + 无界面 velocore 自愈
 │   └── install_pc_guard.py                 # 一键编译生成 NENEXU流量管家.exe + 桌面图标(Ctrl+Alt+Q) + 3分钟后台巡检任务
 ├── config/
@@ -28,6 +30,8 @@
 ```
 
 ## 三、电脑端安装与命令行切换验收示例
+
+看板中的 **临时全走 200G** 会让 Clash 接管的公网 TCP 流量使用共用住宅额度。局域网和现有远程连接沿用原规则，住宅线不支持的公网 UDP 会被拦截。核验住宅出口失败时，看板会尝试恢复日常分流并显示结果。用完请点击 **恢复日常分流**，关闭看板不会恢复。
 
 1. 将 `config/NENEXU-PC-ClashVerge-StopBleed.js` 更新至 Clash Verge 扩展脚本并重载；
 2. 重新编译并更新桌面看板：

@@ -18,6 +18,7 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 BUILD_DIR = os.path.join(BASE_DIR, "build")
 CFG_FILE = os.path.join(BASE_DIR, "local_config.json")
 CS_FILE = os.path.join(BASE_DIR, "NenexuQuotaApp.cs")
+ROUTE_CS_FILE = os.path.join(BASE_DIR, "QuotaRouteControls.cs")
 PATROL_PY = os.path.join(BASE_DIR, "Patrol-QuotaGuard.py")
 ICO_FILE = os.path.join(BUILD_DIR, "nenexu_guard.ico")
 EXE_FILE = os.path.join(BUILD_DIR, "NENEXU流量管家.exe")
@@ -121,6 +122,7 @@ def main():
         "/nologo",
         "/target:winexe",
         "/optimize+",
+        "/codepage:65001",
         f"/out:{EXE_FILE}",
         f"/win32icon:{ICO_FILE}",
         f"/lib:{wpf_dir}",
@@ -133,6 +135,7 @@ def main():
         "/r:PresentationCore.dll",
         "/r:PresentationFramework.dll",
         CS_FILE,
+        ROUTE_CS_FILE,
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:

@@ -285,6 +285,8 @@ def ensure_velocore_headless():
 
 
 def list_daily_nodes():
+    from quota_route import MODE, OVERRIDE
+
     ensure_velocore_headless()
     m_data, _, _ = mihomo_request("GET", "/proxies")
     px_map = (m_data or {}).get("proxies") or {}
@@ -349,6 +351,7 @@ def list_daily_nodes():
         "velo_now": velo_now,
         "active_name": active_name,
         "active_id": active_id,
+        "paid_override": px_map.get(MODE, {}).get("now") == OVERRIDE,
         "nodes": items,
     }
 
@@ -379,6 +382,8 @@ def probe_daily_exit_ip():
 
 def switch_daily_node(target_query: str):
     info = list_daily_nodes()
+    if info["paid_override"]:
+        return {"ok": False, "error": "请先恢复日常分流，再切换日常节点。"}
     daily_group = info["daily_group"]
     bridge_name = info["bridge_name"]
     if not daily_group:

@@ -22,6 +22,7 @@ function main(config) {
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox/i;
   const origProxies = [...config.proxies];
   let resiNodes = origProxies.filter((p) => p && resiRegex.test(p.name)).map((p) => p.name);
+  const hasResidentialOverride = resiNodes.length > 0;
   let dailyNodes = origProxies
     .filter((p) => p && !resiRegex.test(p.name) && p.name !== "🔗 本机原生内核回环 (MASQUE)")
     .map((p) => p.name);
@@ -288,6 +289,25 @@ function main(config) {
     `GEOIP,CN,${directGroupName},no-resolve`,
     `MATCH,${dailyGroupName}`,
   ];
+
+  if (hasResidentialOverride) {
+    config.proxies.push({
+      name: "NENEXU-Residential-Mode", type: "rematch",
+      "target-rematch-name": "nenexu-quota", "target-sub-rule": "nenexu-quota-residential",
+    });
+    config["proxy-groups"].push(
+      { name: "NENEXU-Quota-Mode", type: "select", proxies: ["PASS", "NENEXU-Residential-Mode"] },
+      { name: "NENEXU-Quota-Residential", type: "select", proxies: [aiGroupName] },
+    );
+    config["sub-rules"] = Object.assign({}, config["sub-rules"], {
+      "nenexu-quota-residential": ["NETWORK,udp,REJECT", "MATCH,NENEXU-Quota-Residential"],
+    });
+    const beforePublicTraffic = config.rules.indexOf(`PROCESS-NAME,douyin.exe,${directGroupName}`);
+    config.rules.splice(beforePublicTraffic, 0,
+      "DOMAIN,localhost,DIRECT", "DOMAIN-SUFFIX,lan,DIRECT", "DOMAIN-SUFFIX,local,DIRECT",
+      "MATCH,NENEXU-Quota-Mode",
+    );
+  }
 
   return config;
 }

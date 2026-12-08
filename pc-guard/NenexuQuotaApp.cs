@@ -39,6 +39,8 @@ namespace NenexuQuotaGuard
         private static string patrolScriptPath;
         private static bool isRefreshing = false;
         private static bool isSwitching = false;
+        private static QuotaRouteControls routeControls;
+        private static string dailyNodeLabel = "正在读取日常节点…";
 
         private static TextBlock lblHeaderSub;
         private static TextBlock lblTodayAtt;
@@ -137,7 +139,7 @@ namespace NenexuQuotaGuard
         private static Window BuildMainWindow()
         {
             Window win = new Window();
-            win.Title = "NENEXU 200G 住宅流量管家 · 内置日常节点切换与每日对账看板 v2.2";
+            win.Title = "NENEXU 200G 住宅流量管家 · 日常分流切换与每日对账看板 v2.3";
             win.Width = 1040;
             win.Height = 740;
             win.MinWidth = 860;
@@ -171,7 +173,11 @@ namespace NenexuQuotaGuard
 
             btnRefresh = MakeButton("立即刷新总池与本机账单", "#0284C7", "#FFFFFF");
             btnRefresh.Margin = new Thickness(0, 0, 10, 0);
-            btnRefresh.Click += delegate(object s, RoutedEventArgs e) { TriggerBackgroundCollect(win.Dispatcher, true); };
+            btnRefresh.Click += delegate(object s, RoutedEventArgs e)
+            {
+                routeControls.Refresh();
+                TriggerBackgroundCollect(win.Dispatcher, true);
+            };
 
             Button btnOpenDir = MakeButton("打开账单目录", "#1E293B", "#E2E8F0");
             btnOpenDir.Click += delegate(object s, RoutedEventArgs e)
@@ -290,7 +296,7 @@ namespace NenexuQuotaGuard
             lblDailyCurrent = MakeLabel("当前生效日常节点：正在读取订阅节点列表...", 13.5, FontWeights.Bold, "#38BDF8");
             lblDailyCurrent.TextTrimming = TextTrimming.CharacterEllipsis;
             selLeft.Children.Add(lblDailyCurrent);
-            TextBlock lblDailyHint = MakeLabel("仅切换『日常外网分流』组（支持 MASQUE 无界面本机回环自启动）· AI 锁死住宅 · 国内直连不变", 11.5, FontWeights.Normal, "#94A3B8");
+            TextBlock lblDailyHint = MakeLabel("日常模式下，Claude 相关流量走 200G，其余外网按规则分流。", 11.5, FontWeights.Normal, "#94A3B8");
             lblDailyHint.Margin = new Thickness(0, 4, 0, 0);
             lblDailyHint.TextTrimming = TextTrimming.CharacterEllipsis;
             selLeft.Children.Add(lblDailyHint);
@@ -315,11 +321,15 @@ namespace NenexuQuotaGuard
 
             selectorCard.Child = selGrid;
             bodyStack.Children.Add(selectorCard);
+            routeControls = new QuotaRouteControls(win, rootDir, FindConsolePythonExe);
+            routeControls.Updated += UpdateDailyControls;
+            routeControls.RouteChanged += delegate { TriggerBackgroundCollect(win.Dispatcher, false); };
+            bodyStack.Children.Insert(0, routeControls.View);
 
             Border dailyCard = MakeCard("#132238", "#334155", new Thickness(0, 0, 0, 14));
             StackPanel dailyStack = new StackPanel();
             dailyStack.Children.Add(MakeLabel("本台电脑【每日】消耗 200G 住宅额度 vs 自动旁路免流额度 (近 7 天可视化账单)", 14, FontWeights.Bold, "#FFFFFF"));
-            TextBlock dailySub = MakeLabel("■ 绿色条 = 真正扣 200G 住宅池的 AI 流量     ■ 蓝色条 = 自动旁路免流省下的流量 (0 扣 200G)", 11.5, FontWeights.Normal, "#94A3B8");
+            TextBlock dailySub = MakeLabel("■ 绿色条 = 本机估算的 200G 住宅流量     ■ 蓝色条 = 自动旁路免流省下的流量 (0 扣 200G)", 11.5, FontWeights.Normal, "#94A3B8");
             dailySub.Margin = new Thickness(0, 4, 0, 10);
             dailyStack.Children.Add(dailySub);
             pnlDailyRows = new StackPanel();
@@ -329,8 +339,8 @@ namespace NenexuQuotaGuard
 
             Border procCard = MakeCard("#132238", "#334155", new Thickness(0, 0, 0, 0));
             StackPanel procStack = new StackPanel();
-            procStack.Children.Add(MakeLabel("本机各软件流量去向明细 (实证哪些软件扣 200G、哪些软件 0 扣额度)", 14, FontWeights.Bold, "#FFFFFF"));
-            TextBlock procSub = MakeLabel("按软件总流量排序展示前 14 项；关闭窗口后后台每 3 分钟自动持续汇总", 11.5, FontWeights.Normal, "#94A3B8");
+            procStack.Children.Add(MakeLabel("本机各软件流量去向（估算）", 14, FontWeights.Bold, "#FFFFFF"));
+            TextBlock procSub = MakeLabel("按软件总流量排序展示前 14 项；按连接采样，代理进程的流量可能与应用明细重叠", 11.5, FontWeights.Normal, "#94A3B8");
             procSub.Margin = new Thickness(0, 4, 0, 10);
             procStack.Children.Add(procSub);
             pnlProcRows = new StackPanel();
@@ -348,11 +358,15 @@ namespace NenexuQuotaGuard
 
             DispatcherTimer timer = new DispatcherTimer();
             timer.Interval = TimeSpan.FromSeconds(8);
-            timer.Tick += delegate(object s, EventArgs e)
+            EventHandler collectTick = delegate { TriggerBackgroundCollect(win.Dispatcher, false); };
+            timer.Tick += collectTick;
+            win.Closed += delegate
             {
-                TriggerBackgroundCollect(win.Dispatcher, false);
+                timer.Stop();
+                timer.Tick -= collectTick;
             };
             timer.Start();
+            routeControls.Start();
 
             return win;
         }
@@ -410,12 +424,21 @@ namespace NenexuQuotaGuard
             return "python";
         }
 
+        private static void UpdateDailyControls()
+        {
+            cmbDailyNodes.IsEnabled = routeControls.DailyEnabled;
+            btnSwitchDaily.IsEnabled = routeControls.DailyEnabled;
+            if (!isSwitching)
+                lblDailyCurrent.Text = (routeControls.RequiresRestore ? "日常节点（备用）："
+                    : routeControls.DailyEnabled ? "当前日常节点：" : "已配置日常节点：") + dailyNodeLabel;
+        }
+
         private static void TriggerSwitchDaily(Dispatcher disp)
         {
             DailyNodeOption sel = cmbDailyNodes.SelectedItem as DailyNodeOption;
-            if (sel == null || isSwitching) return;
+            if (sel == null || !routeControls.DailyEnabled) return;
             isSwitching = true;
-            btnSwitchDaily.IsEnabled = false;
+            routeControls.SetDailyOperationActive(true);
             btnSwitchDaily.Content = "切换验真中...";
             lblDailyCurrent.Text = "正在切换至：" + sel.Display + " 并核验内核与真实出口...";
 
@@ -454,7 +477,7 @@ namespace NenexuQuotaGuard
                 disp.BeginInvoke(new Action(delegate()
                 {
                     isSwitching = false;
-                    btnSwitchDaily.IsEnabled = true;
+                    routeControls.SetDailyOperationActive(false);
                     btnSwitchDaily.Content = "切换日常节点并验真";
                     bool ok = GetBool(res, "ok", false);
                     if (ok)
@@ -463,7 +486,8 @@ namespace NenexuQuotaGuard
                         string pr = GetStr(res, "proto", "");
                         string ip = GetStr(res, "exit_ip", "");
                         string loc = GetStr(res, "loc", "");
-                        lblDailyCurrent.Text = String.Format("当前生效日常节点：{0} [{1}]   |   实测出口：{2} ({3})", nm, pr, ip, loc);
+                        dailyNodeLabel = String.Format("{0} [{1}]   |   上次核验：{2} ({3})", nm, pr, ip, loc);
+                        UpdateDailyControls();
                         TriggerBackgroundCollect(disp, false);
                     }
                     else
@@ -478,7 +502,7 @@ namespace NenexuQuotaGuard
 
         private static void TriggerBackgroundCollect(Dispatcher disp, bool forceQuota)
         {
-            if (isRefreshing || isSwitching) return;
+            if (isRefreshing || isSwitching || routeControls.IsChanging) return;
             isRefreshing = true;
             if (forceQuota && btnRefresh != null)
             {
@@ -561,7 +585,7 @@ namespace NenexuQuotaGuard
                 string eLoc = GetStr(ds, "exit_loc", "");
                 if (!String.IsNullOrEmpty(actName))
                 {
-                    lblDailyCurrent.Text = String.Format("当前生效日常节点：{0}{1}   |   实测出口：{2}{3}",
+                    dailyNodeLabel = String.Format("{0}{1}   |   上次核验：{2}{3}",
                         actName,
                         String.IsNullOrEmpty(actProto) ? "" : (" [" + actProto + "]"),
                         eIp,
@@ -569,9 +593,10 @@ namespace NenexuQuotaGuard
                 }
                 else
                 {
-                    lblDailyCurrent.Text = "当前生效日常节点：请在右侧下拉框按订阅原名选择日常节点";
+                    dailyNodeLabel = "请选择日常节点";
                 }
 
+                UpdateDailyControls();
                 if (!cmbDailyNodes.IsDropDownOpen)
                 {
                     object rawNodesObj;
@@ -623,8 +648,8 @@ namespace NenexuQuotaGuard
             {
                 lblPoolRem.Text = "未绑定订阅链接";
                 barPool.Value = 0;
-                lblPoolUsed.Text = "安装时传入 --quota-url 即可显示 200G 总池与朋友共用拆分";
-                lblPoolExp.Text = "本机分软件统计与日常选点仍正常实时工作";
+                lblPoolUsed.Text = "暂时无法读取运营商的总池余额";
+                lblPoolExp.Text = "本机明细按连接采样估算";
             }
 
             bool online = GetBool(d, "mihomo_online", false);
@@ -634,10 +659,10 @@ namespace NenexuQuotaGuard
 
             cardCore.BorderBrush = BrushHex(online ? "#10B981" : "#EF4444");
             lblCoreBadge.Foreground = BrushHex(online ? "#34D399" : "#F87171");
-            lblCoreBadge.Text = online ? "[运行正常] 已接通本机 Clash / Mihomo 内核" : "[待检查] 未检测到运行中的 Clash / Mihomo";
+            lblCoreBadge.Text = online ? "已连接 Clash 内核" : "待检查 · 未检测到 Clash 内核";
             lblCoreMode.Text = "控制通道: " + mStatus;
             lblSysProxy.Text = "系统代理: " + sysProxy;
-            lblConnCount.Text = String.Format("当前活跃连接: {0} 个  |  防偷跑规则保护中", connCnt);
+            lblConnCount.Text = String.Format("当前活跃连接 {0} 个", connCnt);
 
             pnlDailyRows.Children.Clear();
             if (daily != null && daily.Count > 0)
