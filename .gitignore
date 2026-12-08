@@ -2,7 +2,10 @@
 build/
 vpnguard-build/
 pc-guard/build/
+pc-guard/claude-isolated-profile/
 private/
+.nenexu/
+AGENTS.md
 *.apk
 *.idsig
 *.jks
@@ -22,7 +25,10 @@ private/
 *headless_velocore*
 *daily_selector*
 pc-guard/local_*.json
+!pc-guard/*.example.json
 pc-guard/local_*.conf
+pc-guard/us_workhorse_nodes.json
+pc-guard/pc_lane_ledger.json
 .env
 __pycache__/
 .DS_Store

@@ -1,63 +1,77 @@
 /**
- * NENEXU PC 端 200GiB 美国静态住宅专线「零渗水止血 + 零 DNS 泄露 + 安全 TUN 接管 + 日常节点独立切换版 v2.4」全局扩展脚本
- * (Clash Verge Rev / Mihomo Party / FlClash 通用 · 100% 通用零私密信息公开版)
+ * NENEXU PC 端 200GiB 美国静态住宅专线「三车道顶层防漏 + 美区 1x 智能推荐容灾池 v2.4.1」全局扩展脚本
+ * (Clash Verge Rev / Mihomo Party / FlClash 通用 · 100% 脱敏零私密信息公开版)
  * ---------------------------------------------------------------------------------------------------------
- * 核心能力：
- *   1. 安全开启 Mihomo TUN (`stack: mixed`) + 原生内核 DNS 路由豁免 (`223.5.5.5/32`, `119.29.29.29/32`)：
- *      - 彻底接管不读 Windows 系统代理的 Go/Rust 进程（如 Antigravity `language_server.exe`），根绝香港/内地真实 IP 裸连风控与回内地断连；
- *      - 豁免 Tailscale (`100.64.0.0/10`)、局域网与原生内核 DNS，杜绝 `MASQUE` 回环与 TUN `Fake-IP` 互咬死循环（严禁在 `nameserver-policy` 中裸配 `100.100.100.100` 以防物理网卡路由黑洞）。
- *   2. 内置本机原生内核回环桥接 (`🔗 本机原生内核回环 (MASQUE)` -> 127.0.0.1:30808)：
- *      - 标准协议日常节点直接由 Mihomo 承载；
- *      - `MASQUE flow` 等专有协议节点通过本机 127.0.0.1:30808 回环接入无界面原生内核 (`velocore.exe`)，支持在 `NENEXU流量管家` 面板内按订阅原名一键切换并核验真实出口！
- *   3. 严格三车道隔离（绝不串流、绝不冒充、绝不回退住宅线）：
- *      - `🇺🇸 AI 纯净住宅 (200G专供)`：Claude / ChatGPT / Codex / Gemini / Cursor / Antigravity 锁死住宅主备组；
- *      - `🌏 日常外网分流 (0耗住宅)`：仅包含日常节点与本机 MASQUE 回环桥，**严禁包含住宅组**（彻底杜绝日常流量回退烧穿 200G 住宅线）；
- *      - `🏠 国内与大流量直连`：B站、Steam、抖音、豆包、微信、Windows 更新与 `GEOSITE,cn` / `GEOIP,CN,no-resolve` 强制直连。
+ * 核心安全保障（LLM Council 10-Agent 终审版）：
+ *   1. 永久废除危险的全局「临时全走 200G」劫持组与全局 UDP 黑洞，杜绝忘记关开关烧穿共用 200GiB 住宅池；
+ *   2. 端口 :7898 与 Claude 独立进程置顶焊死在所有国内/网易/应用规则之上，确保 Claude Web 专窗与 Claude Code 100% 锁定美国纯净静态住宅；
+ *   3. 安全 Meta TUN (`stack: mixed`, `strict-route: false`) 接管 Go/Rust 底层进程（如 Antigravity `language_server.exe`），
+ *      豁免 Tailscale (`100.64.0.0/10`)、标准局域网 (`192.168.0.0/16`) 与原生内核 DNS (`223.5.5.5/32`, `119.29.29.29/32`)；
+ *   4. 统一接管 IP 检测站子探针 (`ip138.com` / `ipip.net` / `net.coffee` / `ping0.cc`) 至美区日常池，消除双栈探测虚惊；
+ *   5. 日常车道 (`US-Workhorse`) 仅收纳非住宅 1x 美区节点与本机原生回环桥 (`127.0.0.1:30808`)，物理级杜绝回退烧穿 200G 住宅池。
  */
 function main(config) {
-  if (!config || !Array.isArray(config.proxies) || config.proxies.length === 0) {
+  if (!config || !Array.isArray(config.proxies)) {
     return config;
   }
 
-  const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox/i;
-  const origProxies = [...config.proxies];
-  let resiNodes = origProxies.filter((p) => p && resiRegex.test(p.name)).map((p) => p.name);
-  const hasResidentialOverride = resiNodes.length > 0;
-  let dailyNodes = origProxies
-    .filter((p) => p && !resiRegex.test(p.name) && p.name !== "🔗 本机原生内核回环 (MASQUE)")
-    .map((p) => p.name);
+  const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
+  const badMultRegex = /(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)/i;
+  const nonUsRegex = /(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)/i;
+  const usRegex = /(美国|\bUS\b|United States)/i;
 
-  if (resiNodes.length === 0) {
-    resiNodes = origProxies.map((p) => p.name);
-    dailyNodes = [];
+  const origProxies = config.proxies.filter(
+    (p) => p && p.name && !p.name.startsWith("NENEXU-Residential") && !p.name.startsWith("NENEXU-Quota")
+  );
+
+  let attNodes = origProxies.filter((p) => resiRegex.test(p.name)).map((p) => p.name);
+  if (attNodes.length === 0 && origProxies.length > 0) {
+    attNodes = origProxies.map((p) => p.name);
   }
 
-  const loopbackBridgeName = "🔗 本机原生内核回环 (MASQUE)";
-  if (!origProxies.some((p) => p && p.name === loopbackBridgeName)) {
+  const bridgeName = "US-VeloCore-Bridge";
+  if (!origProxies.some((p) => p.name === bridgeName)) {
     origProxies.push({
-      name: loopbackBridgeName,
+      name: bridgeName,
       type: "socks5",
       server: "127.0.0.1",
       port: 30808,
       udp: false,
     });
   }
-  config.proxies = origProxies;
 
-  const aiGroupName = "🇺🇸 AI 纯净住宅 (200G专供)";
-  const dailyGroupName = "🌏 日常外网分流 (0耗住宅)";
-  const directGroupName = "🏠 国内与大流量直连";
+  const extraUsDaily = origProxies
+    .filter(
+      (p) =>
+        p.name !== bridgeName &&
+        !resiRegex.test(p.name) &&
+        usRegex.test(p.name) &&
+        !nonUsRegex.test(p.name) &&
+        !badMultRegex.test(p.name)
+    )
+    .map((p) => p.name);
+
+  const whNames = [bridgeName, ...extraUsDaily];
+  config.proxies = origProxies;
+  delete config["sub-rules"];
+
+  config.listeners = [
+    {
+      name: "claude-att-7898",
+      type: "mixed",
+      port: 7898,
+      listen: "127.0.0.1",
+      udp: false,
+    },
+  ];
 
   config["find-process-mode"] = "always";
   config["unified-delay"] = true;
   config["tcp-concurrent"] = true;
   config["ipv6"] = false;
 
-  // 默认启用安全 TUN 模式（通过 Clash Verge Service 运行），全面接管不读系统代理的 Go/Rust 后端（如 Antigravity language_server.exe）
-  // 排除 Tailscale (100.64.0.0/10)、局域网及原生内核 DNS (223.5.5.5/32, 119.29.29.29/32)，杜绝 Fake-IP 回环死锁
-  const curTunEnable = config.tun && typeof config.tun.enable === "boolean" ? config.tun.enable : true;
   config.tun = Object.assign({}, config.tun || {}, {
-    enable: curTunEnable,
+    enable: true,
     stack: "mixed",
     "auto-route": true,
     "strict-route": false,
@@ -74,97 +88,74 @@ function main(config) {
     ],
   });
 
-  const fakeIpFilter = new Set((config.dns && config.dns["fake-ip-filter"]) || []);
+  const fif = new Set((config.dns && config.dns["fake-ip-filter"]) || []);
   [
     "*.lan",
     "*.local",
     "*.ts.net",
-    "+.cybergalaxy.me",
-    "+.younai-ytl.shop",
+    "+.ts.net",
+    "*.docker.internal",
     "+.pool.ntp.org",
     "time.*.com",
     "ntp.*.com",
     "msftconnecttest.com",
     "msftncsi.com",
     "localhost.ptlogin2.qq.com",
-  ].forEach((d) => fakeIpFilter.add(d));
+  ].forEach((d) => fif.add(d));
 
-  const aiDohList = [
-    `https://1.1.1.1/dns-query#${aiGroupName}`,
-    `https://8.8.8.8/dns-query#${aiGroupName}`,
-  ];
-
-  config.dns = {
+  config.dns = Object.assign({}, config.dns || {}, {
     enable: true,
+    "use-hosts": true,
     listen: "0.0.0.0:1053",
     ipv6: false,
     "enhanced-mode": "fake-ip",
     "fake-ip-range": "198.18.0.1/16",
-    "fake-ip-filter": Array.from(fakeIpFilter),
-    "respect-rules": true,
+    "fake-ip-filter": Array.from(fif),
+    "respect-rules": false,
     "default-nameserver": ["223.5.5.5", "119.29.29.29"],
-    "proxy-server-nameserver": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
-    nameserver: [
-      `https://1.1.1.1/dns-query#${dailyGroupName}`,
-      `https://8.8.8.8/dns-query#${dailyGroupName}`,
-    ],
-    "nameserver-policy": {
-      "geosite:cn,private": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
-      "+.anthropic.com": aiDohList,
-      "+.claude.ai": aiDohList,
-      "+.claude.com": aiDohList,
-      "+.claudeusercontent.com": aiDohList,
-      "+.openai.com": aiDohList,
-      "+.chatgpt.com": aiDohList,
-      "+.oaistatic.com": aiDohList,
-      "+.oaiusercontent.com": aiDohList,
-      "+.auth0.com": aiDohList,
-      "+.arkoselabs.com": aiDohList,
-      "+.gemini.google.com": aiDohList,
-      "+.aistudio.google.com": aiDohList,
-      "+.notebooklm.google.com": aiDohList,
-      "+.generativelanguage.googleapis.com": aiDohList,
-      "+.deepmind.google": aiDohList,
-      "+.x.ai": aiDohList,
-      "+.grok.com": aiDohList,
-      "+.perplexity.ai": aiDohList,
-      "+.ipinfo.io": aiDohList,
-      "+.ipleak.net": aiDohList,
-      "+.browserleaks.com": aiDohList,
-      "+.dnsleaktest.com": aiDohList,
-      "+.bash.ws": aiDohList,
-      "+.ip-api.com": aiDohList,
-      "+.ippure.com": aiDohList,
-      "+.ping0.cc": aiDohList,
-    },
-  };
-
-  // 日常分流组严禁混入住宅组，杜绝日常大流量意外回退至 200G 住宅专线
-  const dailyCandidates = [loopbackBridgeName, ...dailyNodes, "DIRECT"];
+    nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
+    "proxy-server-nameserver": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
+    "nameserver-policy": Object.assign({}, (config.dns && config.dns["nameserver-policy"]) || {}, {
+      "geosite:cn,private": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
+    }),
+  });
 
   config["proxy-groups"] = [
     {
-      name: aiGroupName,
+      name: "Proxy",
+      type: "select",
+      proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"],
+    },
+    {
+      name: "ATT-Residential",
       type: "fallback",
       url: "https://www.gstatic.com/generate_204",
       interval: 120,
       lazy: false,
-      proxies: resiNodes,
+      proxies: attNodes,
     },
     {
-      name: dailyGroupName,
+      name: "US-Workhorse",
       type: "select",
-      proxies: dailyCandidates,
+      proxies: ["US-Workhorse-Auto", ...whNames],
     },
     {
-      name: directGroupName,
+      name: "US-Workhorse-Auto",
+      type: "fallback",
+      url: "https://cloudcode-pa.googleapis.com",
+      interval: 90,
+      lazy: false,
+      proxies: whNames,
+    },
+    {
+      name: "CN-Domestic",
       type: "select",
       proxies: ["DIRECT"],
     },
   ];
 
   config.rules = [
-    // 1. 最高优先级：防代理内核套娃死循环 + 局域网与 Tailscale 直连保护（必须置于 UDP 443 REJECT 之上，确保 TUN 开启时 velocore MASQUE HTTP/3 不被误杀！）
+    // 1. Core Proxy/Mesh Anti-Loop & Standard RFC1918/Tailscale Direct Protection
     "PROCESS-NAME,velocore.exe,DIRECT",
     "PROCESS-NAME,v2rayN.exe,DIRECT",
     "PROCESS-NAME,xray.exe,DIRECT",
@@ -172,9 +163,9 @@ function main(config) {
     "PROCESS-NAME,tailscaled.exe,DIRECT",
     "PROCESS-NAME,tailscale.exe,DIRECT",
     "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
-    "PROCESS-NAME,parsecd.exe,DIRECT",
-    "PROCESS-NAME,pservice.exe,DIRECT",
-    "PROCESS-NAME,GameViewer.exe,DIRECT",
+    "DOMAIN,localhost,DIRECT",
+    "DOMAIN-SUFFIX,lan,DIRECT",
+    "DOMAIN-SUFFIX,local,DIRECT",
     "DOMAIN-SUFFIX,ts.net,DIRECT",
     "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
@@ -182,7 +173,24 @@ function main(config) {
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
     "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
 
-    // 2. 阻断浏览器/应用 QUIC、WebRTC STUN 侧漏与 Google 高频遥测上报
+    // 2. Lane 1 TOP-PRIORITY HERMETIC CAGE: Port 7898 & Standalone Claude -> ATT-Residential
+    "IN-PORT,7898,ATT-Residential",
+    "PROCESS-NAME,Claude.exe,ATT-Residential",
+    "PROCESS-NAME,claude.exe,ATT-Residential",
+
+    // 3. Remote Desktop Streaming Direct / Domestic Bypass
+    "PROCESS-NAME,parsecd.exe,DIRECT",
+    "PROCESS-NAME,pservice.exe,DIRECT",
+    "PROCESS-NAME,ToDesk.exe,DIRECT",
+    "DOMAIN-SUFFIX,todesk.com,DIRECT",
+    "PROCESS-NAME,GameViewer.exe,CN-Domestic",
+    "PROCESS-NAME,GameViewerService.exe,CN-Domestic",
+    "PROCESS-NAME,GameViewerServer.exe,CN-Domestic",
+    "PROCESS-NAME,GameViewerLauncher.exe,CN-Domestic",
+    "PROCESS-NAME,GameViewerHealthd.exe,CN-Domestic",
+    "DOMAIN-SUFFIX,uuremote.com,CN-Domestic",
+
+    // 4. Anti-QUIC, Anti-WebRTC STUN & Google Telemetry Hard-Block
     "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
     "DOMAIN-KEYWORD,stun,REJECT",
     "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
@@ -193,121 +201,92 @@ function main(config) {
     "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
     "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
 
-    // 3. 国内与大流量进程/域名强制直连（B站、Steam、抖音、豆包、微信 0 扣住宅池）
-    `PROCESS-NAME,douyin.exe,${directGroupName}`,
-    `PROCESS-NAME,douyin_tray.exe,${directGroupName}`,
-    `PROCESS-NAME,Doubao.exe,${directGroupName}`,
-    `PROCESS-NAME,WeChat.exe,${directGroupName}`,
-    `PROCESS-NAME,WeChatAppEx.exe,${directGroupName}`,
-    `PROCESS-NAME,Weixin.exe,${directGroupName}`,
-    `PROCESS-NAME,WXWork.exe,${directGroupName}`,
-    `PROCESS-NAME,WXWorkWeb.exe,${directGroupName}`,
-    `PROCESS-NAME,Feishu.exe,${directGroupName}`,
-    `PROCESS-NAME,JianyingPro.exe,${directGroupName}`,
-    `PROCESS-NAME,QQ.exe,${directGroupName}`,
-    `PROCESS-NAME,quark.exe,${directGroupName}`,
-    `PROCESS-NAME,BaiduNetdisk.exe,${directGroupName}`,
-    `PROCESS-NAME,BaiduNetdiskHost.exe,${directGroupName}`,
-    `PROCESS-NAME,aDrive.exe,${directGroupName}`,
-    `PROCESS-NAME,Thunder.exe,${directGroupName}`,
-    `PROCESS-NAME,steam.exe,${directGroupName}`,
-    `PROCESS-NAME,steamwebhelper.exe,${directGroupName}`,
-    `PROCESS-NAME,EpicGamesLauncher.exe,${directGroupName}`,
-    `PROCESS-NAME,OneDrive.exe,${directGroupName}`,
-    `DOMAIN-SUFFIX,windowsupdate.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,delivery.mp.microsoft.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,steamcontent.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,steamserver.net,${directGroupName}`,
-    `DOMAIN-SUFFIX,byteimg.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,bytedance.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,douyin.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,doubao.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,bilibili.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,bilivideo.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,hdslb.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,qq.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,weixin.qq.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,feishu.cn,${directGroupName}`,
-    `DOMAIN-SUFFIX,larksuite.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,taobao.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,jd.com,${directGroupName}`,
-    `DOMAIN-SUFFIX,baidu.com,${directGroupName}`,
+    // 5. Antigravity Go Backend & Claude Residential Domains
+    "PROCESS-NAME,language_server.exe,US-Workhorse",
+    "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
+    "DOMAIN-SUFFIX,anthropic.com,ATT-Residential",
+    "DOMAIN-SUFFIX,claude.ai,ATT-Residential",
+    "DOMAIN-SUFFIX,claude.com,ATT-Residential",
+    "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
+    "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
+    "DOMAIN,challenges.cloudflare.com,ATT-Residential",
+    "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
 
-    // 4. YouTube 与 Google 非 AI 大体积下载走日常外网分流（支持按节点切换，0 扣 200G 住宅池）
-    `DOMAIN-SUFFIX,googlevideo.com,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,youtube.com,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,youtu.be,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,ytimg.com,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,gvt1.com,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,gvt2.com,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,gvt3.com,${dailyGroupName}`,
+    // 6. IP Diagnostic Sub-Probes -> US-Workhorse (prevents split-probe false alarms on ip.net.coffee)
+    "DOMAIN-SUFFIX,ip138.com,US-Workhorse",
+    "DOMAIN-SUFFIX,ipip.net,US-Workhorse",
+    "DOMAIN-SUFFIX,cip.cc,US-Workhorse",
+    "DOMAIN-SUFFIX,ping0.cc,US-Workhorse",
+    "DOMAIN-SUFFIX,net.coffee,US-Workhorse",
+    "DOMAIN-SUFFIX,cleanip.io,US-Workhorse",
 
-    // 5. 【核心保护】AI 编程工具与 AI 对话域名锁死 200GiB 美国纯净住宅专线（含 Antigravity Go 后端 language_server.exe）
-    `PROCESS-NAME,Claude.exe,${aiGroupName}`,
-    `PROCESS-NAME,claude.exe,${aiGroupName}`,
-    `PROCESS-NAME,ChatGPT.exe,${aiGroupName}`,
-    `PROCESS-NAME,Codex.exe,${aiGroupName}`,
-    `PROCESS-NAME,Cursor.exe,${aiGroupName}`,
-    `PROCESS-NAME,Antigravity.exe,${dailyGroupName}`,
-    `PROCESS-NAME,language_server.exe,${dailyGroupName}`,
-    `PROCESS-NAME,language_server_windows_x64.exe,${dailyGroupName}`,
-    `PROCESS-NAME,Telegram.exe,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,anthropic.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,claude.ai,${aiGroupName}`,
-    `DOMAIN-SUFFIX,claude.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,claudeusercontent.com,${aiGroupName}`,
-    `IP-CIDR,160.79.104.0/21,${aiGroupName},no-resolve`,
-    `DOMAIN-SUFFIX,openai.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,chatgpt.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,oaistatic.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,oaiusercontent.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,auth0.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,arkoselabs.com,${aiGroupName}`,
-    `DOMAIN,challenges.cloudflare.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,gemini.google.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,aistudio.google.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,notebooklm.google.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,generativelanguage.googleapis.com,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,antigravity.google,${dailyGroupName}`,
-    `DOMAIN-SUFFIX,deepmind.google,${aiGroupName}`,
-    `DOMAIN-SUFFIX,accounts.google.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,x.ai,${aiGroupName}`,
-    `DOMAIN-SUFFIX,grok.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,perplexity.ai,${aiGroupName}`,
-    `DOMAIN-SUFFIX,cursor.sh,${aiGroupName}`,
-    `DOMAIN-SUFFIX,cursor-cdn.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,ipinfo.io,${aiGroupName}`,
-    `DOMAIN-SUFFIX,ipleak.net,${aiGroupName}`,
-    `DOMAIN-SUFFIX,browserleaks.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,dnsleaktest.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,bash.ws,${aiGroupName}`,
-    `DOMAIN-SUFFIX,ip-api.com,${aiGroupName}`,
-    `DOMAIN-SUFFIX,ippure.com,${aiGroupName}`,
+    // 7. Lane 2: Domestic & High-Bandwidth Downloads -> CN-Domestic / DIRECT (0 residential quota)
+    "PROCESS-NAME,douyin.exe,CN-Domestic",
+    "PROCESS-NAME,douyin_tray.exe,CN-Domestic",
+    "PROCESS-NAME,Doubao.exe,CN-Domestic",
+    "PROCESS-NAME,BaiduNetdisk.exe,CN-Domestic",
+    "PROCESS-NAME,BaiduNetdiskHost.exe,CN-Domestic",
+    "PROCESS-NAME,WeChat.exe,CN-Domestic",
+    "PROCESS-NAME,WeChatAppEx.exe,CN-Domestic",
+    "PROCESS-NAME,Weixin.exe,CN-Domestic",
+    "PROCESS-NAME,WXWork.exe,CN-Domestic",
+    "PROCESS-NAME,WXWorkWeb.exe,CN-Domestic",
+    "PROCESS-NAME,JianyingPro.exe,CN-Domestic",
+    "PROCESS-NAME,quark.exe,CN-Domestic",
+    "PROCESS-NAME,Thunder.exe,CN-Domestic",
+    "PROCESS-NAME,OneDrive.exe,DIRECT",
+    "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
+    "PROCESS-NAME,steam.exe,DIRECT",
+    "PROCESS-NAME,steamwebhelper.exe,DIRECT",
+    "DOMAIN-SUFFIX,bilibili.com,CN-Domestic",
+    "DOMAIN-SUFFIX,bilivideo.com,CN-Domestic",
+    "DOMAIN-SUFFIX,hdslb.com,CN-Domestic",
+    "DOMAIN-SUFFIX,cn,CN-Domestic",
+    "DOMAIN-SUFFIX,steamcontent.com,DIRECT",
+    "DOMAIN-SUFFIX,windowsupdate.com,DIRECT",
+    "DOMAIN-SUFFIX,delivery.mp.microsoft.com,DIRECT",
+    "DOMAIN-SUFFIX,binance.com,DIRECT",
+    "DOMAIN-SUFFIX,okx.com,DIRECT",
+    "DOMAIN-SUFFIX,lihkg.com,DIRECT",
+    "GEOSITE,cn,CN-Domestic",
+    "GEOIP,CN,CN-Domestic,no-resolve",
 
-    // 6. 国内直连 + 日常外网兜底（严禁本地运营商 DNS 抢答泄露）
-    `GEOSITE,cn,${directGroupName}`,
-    `GEOIP,CN,${directGroupName},no-resolve`,
-    `MATCH,${dailyGroupName}`,
+    // 8. Lane 3: Daily Overseas, YouTube, OpenAI/ChatGPT/Codex, Gemini/Antigravity -> US-Workhorse (0 residential quota)
+    "DOMAIN-SUFFIX,youtube.com,US-Workhorse",
+    "DOMAIN-SUFFIX,googlevideo.com,US-Workhorse",
+    "DOMAIN-SUFFIX,ytimg.com,US-Workhorse",
+    "DOMAIN-SUFFIX,youtu.be,US-Workhorse",
+    "DOMAIN-SUFFIX,gvt1.com,US-Workhorse",
+    "DOMAIN-SUFFIX,gvt2.com,US-Workhorse",
+    "DOMAIN-SUFFIX,gvt3.com,US-Workhorse",
+    "DOMAIN-SUFFIX,ggpht.com,US-Workhorse",
+    "DOMAIN-SUFFIX,openai.com,US-Workhorse",
+    "DOMAIN-SUFFIX,chatgpt.com,US-Workhorse",
+    "DOMAIN-SUFFIX,oaistatic.com,US-Workhorse",
+    "DOMAIN-SUFFIX,oaiusercontent.com,US-Workhorse",
+    "DOMAIN-SUFFIX,sora.com,US-Workhorse",
+    "DOMAIN-SUFFIX,auth0.com,US-Workhorse",
+    "DOMAIN-SUFFIX,arkoselabs.com,US-Workhorse",
+    "DOMAIN-KEYWORD,arkose,US-Workhorse",
+    "DOMAIN-SUFFIX,gemini.google.com,US-Workhorse",
+    "DOMAIN-SUFFIX,aistudio.google.com,US-Workhorse",
+    "DOMAIN-SUFFIX,notebooklm.google.com,US-Workhorse",
+    "DOMAIN-SUFFIX,antigravity.google,US-Workhorse",
+    "DOMAIN-SUFFIX,generativelanguage.googleapis.com,US-Workhorse",
+    "DOMAIN-SUFFIX,google.com,US-Workhorse",
+    "DOMAIN-SUFFIX,googleapis.com,US-Workhorse",
+    "DOMAIN-SUFFIX,gstatic.com,US-Workhorse",
+    "DOMAIN-SUFFIX,googleusercontent.com,US-Workhorse",
+    "DOMAIN-SUFFIX,github.com,US-Workhorse",
+    "DOMAIN-SUFFIX,githubusercontent.com,US-Workhorse",
+    "DOMAIN-SUFFIX,npmjs.org,US-Workhorse",
+    "DOMAIN-SUFFIX,pypi.org,US-Workhorse",
+    "DOMAIN-SUFFIX,pythonhosted.org,US-Workhorse",
+    "DOMAIN-SUFFIX,x.ai,US-Workhorse",
+    "DOMAIN-SUFFIX,grok.com,US-Workhorse",
+    "DOMAIN-SUFFIX,perplexity.ai,US-Workhorse",
+    "MATCH,US-Workhorse",
   ];
-
-  if (hasResidentialOverride) {
-    config.proxies.push({
-      name: "NENEXU-Residential-Mode", type: "rematch",
-      "target-rematch-name": "nenexu-quota", "target-sub-rule": "nenexu-quota-residential",
-    });
-    config["proxy-groups"].push(
-      { name: "NENEXU-Quota-Mode", type: "select", proxies: ["PASS", "NENEXU-Residential-Mode"] },
-      { name: "NENEXU-Quota-Residential", type: "select", proxies: [aiGroupName] },
-    );
-    config["sub-rules"] = Object.assign({}, config["sub-rules"], {
-      "nenexu-quota-residential": ["NETWORK,udp,REJECT", "MATCH,NENEXU-Quota-Residential"],
-    });
-    const beforePublicTraffic = config.rules.indexOf(`PROCESS-NAME,douyin.exe,${directGroupName}`);
-    config.rules.splice(beforePublicTraffic, 0,
-      "DOMAIN,localhost,DIRECT", "DOMAIN-SUFFIX,lan,DIRECT", "DOMAIN-SUFFIX,local,DIRECT",
-      "MATCH,NENEXU-Quota-Mode",
-    );
-  }
 
   return config;
 }

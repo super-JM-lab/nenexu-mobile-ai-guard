@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """
-One-Click Installer & Native WPF App Builder for NENEXU PC 200G Quota Guard (Windows 10/11).
-Zero external dependencies — compiles `NenexuQuotaApp.cs` using Windows built-in .NET Framework 4 `csc.exe`,
-creates Desktop & Start Menu shortcuts (`Ctrl+Alt+Q`), and registers a 3-minute silent background patrol task.
+One-Click Zero-CLI Installer & Native WPF App Builder for NENEXU PC 200G Quota Guard (Windows 10/11).
+- Automatically deploys the 3-Lane SSOT Clash Verge guard (`stage2_deploy_and_cutover.py`),
+- Auto-discovers the shared 200G residential subscription URL from Clash Verge (`profiles.yaml`),
+- Compiles `NenexuQuotaApp.cs` using Windows built-in .NET Framework 4 `csc.exe` (zero external dependencies),
+- Creates Desktop & Start Menu shortcuts (`Ctrl+Alt+Q`), registers silent boot patrol, and opens the dashboard.
 """
 import argparse
 import json
@@ -18,7 +20,7 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 BUILD_DIR = os.path.join(BASE_DIR, "build")
 CFG_FILE = os.path.join(BASE_DIR, "local_config.json")
 CS_FILE = os.path.join(BASE_DIR, "NenexuQuotaApp.cs")
-ROUTE_CS_FILE = os.path.join(BASE_DIR, "QuotaRouteControls.cs")
+STAGE2_PY = os.path.join(BASE_DIR, "stage2_deploy_and_cutover.py")
 PATROL_PY = os.path.join(BASE_DIR, "Patrol-QuotaGuard.py")
 ICO_FILE = os.path.join(BUILD_DIR, "nenexu_guard.ico")
 EXE_FILE = os.path.join(BUILD_DIR, "NENEXU流量管家.exe")
@@ -82,8 +84,9 @@ def find_csc() -> str:
 
 def main():
     ap = argparse.ArgumentParser(description="Build & install NENEXU PC 200G Quota Guard desktop app")
-    ap.add_argument("--quota-url", default="", help="Shared 200G residential Subscription-Userinfo URL")
+    ap.add_argument("--quota-url", default="", help="Optional shared 200G residential Subscription URL (auto-discovered from Clash Verge if omitted)")
     ap.add_argument("--no-launch", action="store_true", help="Compile & register without opening GUI window")
+    ap.add_argument("--skip-stage2", action="store_true", help="Skip initial Clash Verge 3-lane rule deployment")
     args = ap.parse_args()
 
     os.makedirs(BUILD_DIR, exist_ok=True)
@@ -110,13 +113,17 @@ def main():
         print("Non-Windows environment detected; icon generation verified:", ICO_FILE)
         return
 
+    if (not args.skip_stage2) and os.path.isfile(STAGE2_PY):
+        print("2. Deploying 3-Lane Claude :7898 Top-Lock & US-AI Auto-Failover rules to Clash Verge...")
+        subprocess.run([sys.executable, STAGE2_PY], cwd=BASE_DIR, check=False)
+
     csc = find_csc()
     fw_dir = os.path.dirname(csc)
     wpf_dir = os.path.join(fw_dir, "WPF")
 
     subprocess.run(["taskkill", "/F", "/IM", "NENEXU流量管家.exe"], capture_output=True)
 
-    print("2. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
+    print("3. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
     cmd = [
         csc,
         "/nologo",
@@ -135,7 +142,6 @@ def main():
         "/r:PresentationCore.dll",
         "/r:PresentationFramework.dll",
         CS_FILE,
-        ROUTE_CS_FILE,
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
@@ -144,16 +150,16 @@ def main():
         raise SystemExit(res.returncode)
     print("   -> Built:", EXE_FILE, f"({os.path.getsize(EXE_FILE)} bytes)")
 
-    print("3. Collecting initial live traffic & 200G pool snapshot...")
+    print("4. Collecting initial live traffic & 200G pool snapshot...")
     subprocess.run([sys.executable, PATROL_PY, "--force-quota"], check=True)
 
-    print("4. Running EXE --selftest verification...")
+    print("5. Running EXE --selftest verification...")
     st = subprocess.run([EXE_FILE, "--selftest"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
     print("   ->", st.stdout.strip())
     if st.returncode != 0:
         raise SystemExit("ERROR: EXE --selftest failed: " + st.stderr)
 
-    print("5. Creating Desktop & Start Menu shortcuts (Ctrl+Alt+Q)...")
+    print("6. Creating Desktop & Start Menu shortcuts (Ctrl+Alt+Q)...")
     ps_shortcut = f"""
 $ws = New-Object -ComObject WScript.Shell
 $desk = [Environment]::GetFolderPath('Desktop')
@@ -164,7 +170,7 @@ foreach ($dir in @($desk, $smenu)) {{
     $lnk.TargetPath = '{EXE_FILE}'
     $lnk.WorkingDirectory = '{BASE_DIR}'
     $lnk.IconLocation = '{ICO_FILE}'
-    $lnk.Description = 'NENEXU 电脑 200GiB 住宅流量每日对账与分流管家'
+    $lnk.Description = 'NENEXU 电脑 200GiB 住宅流量每日对账与美区智能容灾管家'
     if ($dir -eq $desk) {{ $lnk.Hotkey = 'Ctrl+Alt+Q' }}
     $lnk.Save()
   }}
@@ -172,7 +178,7 @@ foreach ($dir in @($desk, $smenu)) {{
 """
     subprocess.run(["powershell", "-NoProfile", "-Command", ps_shortcut], capture_output=True)
 
-    print("6. Registering AtLogOn + 3-min silent patrol task & HKCU Run BootGuard daemon...")
+    print("7. Registering AtLogOn + 3-min silent patrol task & HKCU Run BootGuard daemon...")
     ps_task = f"""
 $act = New-ScheduledTaskAction -Execute '{runner}' -Argument '"{PATROL_PY}"' -WorkingDirectory '{BASE_DIR}'
 $trLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
@@ -192,7 +198,7 @@ Register-ScheduledTask -TaskName 'NENEXU-QuotaLedger-Patrol' -Action $act -Trigg
         pass
 
     if not args.no_launch:
-        print("7. Launching NENEXU流量管家.exe on desktop...")
+        print("8. Launching NENEXU流量管家.exe on desktop...")
         subprocess.Popen([EXE_FILE], cwd=BASE_DIR)
 
     print("DONE! Desktop icon 'NENEXU 200G流量管家' (Ctrl+Alt+Q) & 3-min auto-patrol are active.")

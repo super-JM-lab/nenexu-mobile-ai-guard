@@ -1,0 +1,4 @@
+{
+  "enable_cn_homelab": false,
+  "comment": "Optional local-only homelab extension (rename to local_homelab.json if you run a private Tailscale mainland gateway / SMB NAS). Ignored by Git."
+}

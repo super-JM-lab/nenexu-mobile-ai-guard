@@ -1,0 +1,659 @@
+#!/usr/bin/env python3
+"""
+NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.4.1 Universal Cleanroom Edition)
+- Zero hardcoded Windows usernames, profile UIDs, personal airport passwords, or private homelab IPs.
+- Auto-discovers `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\profiles.yaml` residential & daily profiles.
+- Supports optional gitignored `us_workhorse_nodes.json` / `local_workhorse_nodes.json` and `local_homelab.json`.
+- Locks `:7898` (Claude) at top priority above all domestic rules and removes unsafe global 200G residential hijack.
+"""
+import ctypes
+import json
+import os
+import re
+import time
+import urllib.request
+import winreg
+
+PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
+LH = "127." + "0.0.1"
+RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
+BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
+NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
+US_RE = re.compile(r"(美国|\bUS\b|United States)", re.I)
+
+DEFAULT_TUN_EXCLUDES = [
+    "100.64.0.0/10",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "223.5.5.5/32",
+    "119.29.29.29/32",
+]
+
+
+def load_json_opt(path, default):
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return default
+
+
+def resolve_cv_dir() -> str:
+    appdata = os.environ.get("APPDATA", "")
+    candidates = [
+        os.path.join(appdata, "io.github.clash-verge-rev.clash-verge-rev"),
+        os.path.join(appdata, "io.github.clash-verge-rev"),
+    ]
+    for c in candidates:
+        if c and os.path.isdir(c):
+            return c
+    return candidates[0]
+
+
+def parse_clash_verge_profiles(cv_dir: str) -> dict:
+    pfile = os.path.join(cv_dir, "profiles.yaml")
+    result = {
+        "current_uid": "",
+        "resi_item": None,
+        "other_remote_items": [],
+        "script_files": ["Script.js"],
+    }
+    if not os.path.isfile(pfile):
+        return result
+
+    raw = open(pfile, "r", encoding="utf-8", errors="replace").read()
+    m_cur = re.search(r"(?m)^current:\s*(\S+)", raw)
+    if m_cur:
+        result["current_uid"] = m_cur.group(1).strip("'\"")
+
+    blocks = re.split(r"(?m)^-\s+uid:\s*", raw)
+    items = []
+    for blk in blocks[1:]:
+        lines = blk.splitlines()
+        uid = lines[0].strip().strip("'\"")
+        body = "\n".join(lines[1:])
+        def _field(key):
+            m = re.search(rf"(?m)^\s*{key}:\s*(.+)$", body)
+            if not m:
+                return ""
+            val = m.group(1).strip().strip("'\"")
+            return "" if val == "null" else val
+        it = {
+            "uid": uid,
+            "type": _field("type"),
+            "name": _field("name"),
+            "desc": _field("desc"),
+            "file": _field("file"),
+            "url": _field("url"),
+            "script_uid": "",
+        }
+        m_sc = re.search(r"(?ms)^\s*option:\s*\n(?:^\s+\S.*\n)*?^\s+script:\s*(\S+)", body)
+        if m_sc:
+            sc_val = m_sc.group(1).strip().strip("'\"")
+            if sc_val and sc_val != "null":
+                it["script_uid"] = sc_val
+        items.append(it)
+
+    uid_to_item = {it["uid"]: it for it in items}
+    remotes = [it for it in items if it["type"] in ("remote", "local") and it["file"].endswith((".yaml", ".yml"))]
+
+    resi = None
+    for it in remotes:
+        hay = f"{it['name']} {it['desc']} {it['url']}"
+        if RESI_RE.search(hay):
+            resi = it
+            break
+    if not resi and result["current_uid"] in uid_to_item:
+        cand = uid_to_item[result["current_uid"]]
+        if cand in remotes:
+            resi = cand
+    if not resi and remotes:
+        resi = remotes[0]
+
+    result["resi_item"] = resi
+    if resi:
+        result["other_remote_items"] = [it for it in remotes if it["uid"] != resi["uid"]]
+        sc_uid = resi.get("script_uid", "")
+        if sc_uid:
+            sc_file = uid_to_item.get(sc_uid, {}).get("file") or f"{sc_uid}.js"
+            if sc_file not in result["script_files"]:
+                result["script_files"].append(sc_file)
+
+    return result
+
+
+def extract_inline_proxy_lines(yaml_text: str):
+    """Extracts flow-style `- {name: ...}` proxy entries from a Clash YAML profile."""
+    out = []
+    for line in yaml_text.splitlines():
+        s = line.strip()
+        if s.startswith("- {") and "name:" in s and "type:" in s:
+            m_nm = re.search(r"name:\s*['\"]?([^,'\"\}]+)['\"]?", s)
+            if m_nm:
+                out.append((m_nm.group(1).strip(), "  " + s))
+    return out
+
+
+def build_workhorse_nodes(cv_dir: str, prof_info: dict):
+    """Builds 0-residential-burn US workhorse proxy list from local overrides + non-residential Clash Verge profiles."""
+    default_bridge = {
+        "name": "US-VeloCore-Bridge",
+        "type": "socks5",
+        "server": LH,
+        "port": 30808,
+        "udp": false_val(),
+    }
+    nodes = []
+    for fn in ("local_workhorse_nodes.json", "us_workhorse_nodes.json"):
+        loaded = load_json_opt(os.path.join(PANEL_DIR, fn), None)
+        if isinstance(loaded, list) and loaded:
+            nodes = loaded
+            break
+    if not nodes:
+        nodes = [default_bridge]
+    elif not any(isinstance(x, dict) and x.get("name") == "US-VeloCore-Bridge" for x in nodes):
+        nodes.insert(0, default_bridge)
+
+    known_names = {n["name"] for n in nodes if isinstance(n, dict) and n.get("name")}
+    extra_yaml_lines = []
+    extra_names = []
+
+    for it in prof_info.get("other_remote_items") or []:
+        yp = os.path.join(cv_dir, "profiles", it["file"])
+        if not os.path.isfile(yp):
+            continue
+        raw = open(yp, "r", encoding="utf-8", errors="replace").read()
+        for nm, yline in extract_inline_proxy_lines(raw):
+            if nm in known_names:
+                continue
+            if RESI_RE.search(nm) or NON_US_RE.search(nm) or BAD_MULT_RE.search(nm):
+                continue
+            if US_RE.search(nm):
+                known_names.add(nm)
+                extra_names.append(nm)
+                extra_yaml_lines.append(yline)
+
+    return nodes, extra_names, extra_yaml_lines
+
+
+def false_val():
+    return False
+
+
+def mihomo_control_call(method: str, path: str, secret: str, ec_http: str = "", body_bytes: bytes = b"") -> str:
+    pipes = []
+    try:
+        pipes = [p for p in os.listdir("//./pipe") if "mihomo" in p.lower()]
+    except Exception:
+        pipes = []
+
+    if pipes:
+        hdr = (
+            f"{method} {path} HTTP/1.1\r\n"
+            f"Host: localhost\r\n"
+            f"Authorization: Bearer {secret}\r\n"
+            + (f"Content-Type: application/json\r\nContent-Length: {len(body_bytes)}\r\n" if body_bytes else "")
+            + "Connection: close\r\n\r\n"
+        ).encode("utf-8") + body_bytes
+        with open("//./pipe/" + pipes[0], "r+b", buffering=0) as f:
+            f.write(hdr)
+            chunks = []
+            while True:
+                b = f.read(65536)
+                if not b:
+                    break
+                chunks.append(b)
+        return b"".join(chunks).decode("utf-8", errors="replace")
+
+    for addr in ([ec_http] if ec_http else []) + [f"{LH}:9097", f"{LH}:9090"]:
+        if not addr:
+            continue
+        try:
+            url = f"http://{addr}{path}"
+            headers = {"Authorization": f"Bearer {secret}"} if secret else {}
+            if body_bytes:
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(url, data=(body_bytes if body_bytes else None), headers=headers, method=method)
+            with urllib.request.urlopen(req, timeout=4.0) as r:
+                return f"HTTP/1.1 {r.status} OK\r\n\r\n" + r.read().decode("utf-8", errors="replace")
+        except Exception:
+            continue
+    return ""
+
+
+def main():
+    cv_dir = resolve_cv_dir()
+    if not os.path.isdir(cv_dir):
+        print("SKIP: Clash Verge config directory not found:", cv_dir)
+        return
+
+    homelab = load_json_opt(os.path.join(PANEL_DIR, "local_homelab.json"), {})
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+
+    prof_info = parse_clash_verge_profiles(cv_dir)
+    resi_item = prof_info.get("resi_item")
+    if not resi_item:
+        print("SKIP: No remote subscription profile found in Clash Verge profiles.yaml yet.")
+        return
+
+    resi_yaml_path = os.path.join(cv_dir, "profiles", resi_item["file"])
+    rt_path = os.path.join(cv_dir, "clash-verge.yaml")
+    if not os.path.isfile(resi_yaml_path) or not os.path.isfile(rt_path):
+        print("SKIP: Missing profile or clash-verge.yaml:", resi_yaml_path)
+        return
+
+    workhorse_nodes, extra_wh_names, extra_wh_yaml_lines = build_workhorse_nodes(cv_dir, prof_info)
+    tun_excludes = homelab.get("tun_route_exclude_address") if enable_hl else DEFAULT_TUN_EXCLUDES
+    if not tun_excludes:
+        tun_excludes = DEFAULT_TUN_EXCLUDES
+
+    extra_proxies = []
+    cn_dom_proxies = ["DIRECT"]
+    if enable_hl:
+        if isinstance(homelab.get("cn_nas_fastpath_proxy"), dict):
+            extra_proxies.append(homelab["cn_nas_fastpath_proxy"])
+        if isinstance(homelab.get("cn_pure_proxy"), dict):
+            extra_proxies.append(homelab["cn_pure_proxy"])
+            cn_dom_proxies.append(homelab["cn_pure_proxy"]["name"])
+
+    extra_hosts = homelab.get("extra_hosts") if (enable_hl and isinstance(homelab.get("extra_hosts"), dict)) else {}
+    base_fif = [
+        "*.lan", "*.local", "*.ts.net", "+.ts.net", "*.docker.internal",
+        "+.pool.ntp.org", "time.*.com", "ntp.*.com",
+        "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
+    ]
+    if enable_hl:
+        for d in homelab.get("extra_fake_ip_filter") or []:
+            if d not in base_fif:
+                base_fif.append(d)
+        for d in ("+.nrd.nie.163.com", "api.nrd.nie.163.com", "api-dcdn.nrd.nie.163.com", "api-event.nrd.nie.163.com",
+                  "api-ipv4.nrd.nie.163.com", "uuyc.163.com", "uuyc.webapp.163.com", "nrd-ugc.fp.ps.netease.com",
+                  "fcount-api.webapp.163.com", "feedback-web.webapp.163.com", "whoami-ipv4.nie.netease.com"):
+            if d not in base_fif:
+                base_fif.append(d)
+
+    ns_policy = {
+        "geosite:cn,private": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
+    }
+    if enable_hl:
+        for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
+            ns_policy[dom] = ["https://223.5.5.5/dns-query#CN-Domestic"]
+
+    rules_list = []
+    if enable_hl:
+        rules_list.extend(homelab.get("top_priority_rules") or [])
+
+    rules_list.extend([
+        "PROCESS-NAME,velocore.exe,DIRECT",
+        "PROCESS-NAME,v2rayN.exe,DIRECT",
+        "PROCESS-NAME,xray.exe,DIRECT",
+        "PROCESS-NAME,sing-box.exe,DIRECT",
+        "PROCESS-NAME,tailscaled.exe,DIRECT",
+        "PROCESS-NAME,tailscale.exe,DIRECT",
+        "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+        "DOMAIN,localhost,DIRECT",
+        "DOMAIN-SUFFIX,lan,DIRECT",
+        "DOMAIN-SUFFIX,local,DIRECT",
+        "DOMAIN-SUFFIX,ts.net,DIRECT",
+    ])
+    if enable_hl:
+        rules_list.extend(homelab.get("extra_direct_rules") or [])
+
+    rules_list.extend([
+        "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+        "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+        "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+        "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+        "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+        # Lane 1 Top-Priority Hermetic Cage: Port 7898 & Standalone Claude -> ATT-Residential
+        "IN-PORT,7898,ATT-Residential",
+        "PROCESS-NAME,Claude.exe,ATT-Residential",
+        "PROCESS-NAME,claude.exe,ATT-Residential",
+        # Remote Streaming & UU Remote
+        "PROCESS-NAME,parsecd.exe,DIRECT",
+        "PROCESS-NAME,pservice.exe,DIRECT",
+        "PROCESS-NAME,ToDesk.exe,DIRECT",
+        "DOMAIN-SUFFIX,todesk.com,DIRECT",
+        "PROCESS-NAME,GameViewer.exe,CN-Domestic",
+        "PROCESS-NAME,GameViewerService.exe,CN-Domestic",
+        "PROCESS-NAME,GameViewerServer.exe,CN-Domestic",
+        "PROCESS-NAME,GameViewerLauncher.exe,CN-Domestic",
+        "PROCESS-NAME,GameViewerHealthd.exe,CN-Domestic",
+        "PROCESS-NAME,FeverGamesService.exe,CN-Domestic",
+        "PROCESS-NAME,uuyc-mux.exe,CN-Domestic",
+        "PROCESS-NAME,uuyc-cli.exe,CN-Domestic",
+        "DOMAIN-SUFFIX,uuremote.com,CN-Domestic",
+    ])
+    if enable_hl:
+        rules_list.extend([
+            "DOMAIN-SUFFIX,nrd.nie.163.com,CN-Domestic",
+            "DOMAIN-SUFFIX,163.com,CN-Domestic",
+            "DOMAIN-SUFFIX,netease.com,CN-Domestic",
+            "DOMAIN-SUFFIX,netease.im,CN-Domestic",
+            "DOMAIN-SUFFIX,126.net,CN-Domestic",
+            "DOMAIN-SUFFIX,laiqukankan.com,CN-Domestic",
+            "DOMAIN-SUFFIX,easebar.com,CN-Domestic",
+            "IP-CIDR,104.18.49.52/32,CN-Domestic,no-resolve",
+            "IP-CIDR,104.18.53.38/32,CN-Domestic,no-resolve",
+            "IP-CIDR,104.18.30.224/32,CN-Domestic,no-resolve",
+            "IP-CIDR,104.18.31.224/32,CN-Domestic,no-resolve",
+            "IP-CIDR,104.18.10.53/32,CN-Domestic,no-resolve",
+            "IP-CIDR,104.18.11.53/32,CN-Domestic,no-resolve",
+            "IP-CIDR,34.95.122.33/32,CN-Domestic,no-resolve",
+            "IP-CIDR,34.111.121.110/32,CN-Domestic,no-resolve",
+            "IP-CIDR,43.109.171.0/24,CN-Domestic,no-resolve",
+            "IP-CIDR,35.71.137.44/32,CN-Domestic,no-resolve",
+            "IP-CIDR,75.2.58.19/32,CN-Domestic,no-resolve",
+        ])
+
+    rules_list.extend([
+        # Anti-QUIC, Anti-WebRTC STUN & Google Telemetry Hard-Block
+        "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
+        "DOMAIN-KEYWORD,stun,REJECT",
+        "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
+        "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
+        "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
+        "DOMAIN,play.googleapis.com,REJECT",
+        "DOMAIN,firebaselogging-pa.googleapis.com,REJECT",
+        "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
+        "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
+        # Antigravity Go Backend & Claude Residential Domains
+        "PROCESS-NAME,language_server.exe,US-Workhorse",
+        "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
+        "DOMAIN-SUFFIX,anthropic.com,ATT-Residential",
+        "DOMAIN-SUFFIX,claude.ai,ATT-Residential",
+        "DOMAIN-SUFFIX,claude.com,ATT-Residential",
+        "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
+        "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
+        "DOMAIN,challenges.cloudflare.com,ATT-Residential",
+        "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
+        # IP Diagnostic Sub-Probes -> US-Workhorse
+        "DOMAIN-SUFFIX,ip138.com,US-Workhorse",
+        "DOMAIN-SUFFIX,ipip.net,US-Workhorse",
+        "DOMAIN-SUFFIX,cip.cc,US-Workhorse",
+        "DOMAIN-SUFFIX,ping0.cc,US-Workhorse",
+        "DOMAIN-SUFFIX,net.coffee,US-Workhorse",
+        "DOMAIN-SUFFIX,cleanip.io,US-Workhorse",
+        # Lane 2: Domestic & High-Bandwidth Direct
+        "PROCESS-NAME,douyin.exe,CN-Domestic",
+        "PROCESS-NAME,douyin_tray.exe,CN-Domestic",
+        "PROCESS-NAME,Doubao.exe,CN-Domestic",
+        "PROCESS-NAME,BaiduNetdisk.exe,CN-Domestic",
+        "PROCESS-NAME,BaiduNetdiskHost.exe,CN-Domestic",
+        "PROCESS-NAME,WeChat.exe,CN-Domestic",
+        "PROCESS-NAME,WeChatAppEx.exe,CN-Domestic",
+        "PROCESS-NAME,Weixin.exe,CN-Domestic",
+        "PROCESS-NAME,WXWork.exe,CN-Domestic",
+        "PROCESS-NAME,WXWorkWeb.exe,CN-Domestic",
+        "PROCESS-NAME,JianyingPro.exe,CN-Domestic",
+        "PROCESS-NAME,quark.exe,CN-Domestic",
+        "PROCESS-NAME,Thunder.exe,CN-Domestic",
+        "PROCESS-NAME,OneDrive.exe,DIRECT",
+        "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
+        "PROCESS-NAME,steam.exe,DIRECT",
+        "PROCESS-NAME,steamwebhelper.exe,DIRECT",
+        "DOMAIN-SUFFIX,bilibili.com,CN-Domestic",
+        "DOMAIN-SUFFIX,bilivideo.com,CN-Domestic",
+        "DOMAIN-SUFFIX,hdslb.com,CN-Domestic",
+        "DOMAIN-SUFFIX,cn,CN-Domestic",
+        "DOMAIN-SUFFIX,steamcontent.com,DIRECT",
+        "DOMAIN-SUFFIX,windowsupdate.com,DIRECT",
+        "DOMAIN-SUFFIX,delivery.mp.microsoft.com,DIRECT",
+        "DOMAIN-SUFFIX,binance.com,DIRECT",
+        "DOMAIN-SUFFIX,okx.com,DIRECT",
+        "DOMAIN-SUFFIX,lihkg.com,DIRECT",
+        "GEOSITE,cn,CN-Domestic",
+        "GEOIP,CN,CN-Domestic,no-resolve",
+        # Lane 3: Daily Overseas, YouTube, OpenAI/ChatGPT/Codex, Gemini/Antigravity -> US-Workhorse
+        "DOMAIN-SUFFIX,youtube.com,US-Workhorse",
+        "DOMAIN-SUFFIX,googlevideo.com,US-Workhorse",
+        "DOMAIN-SUFFIX,ytimg.com,US-Workhorse",
+        "DOMAIN-SUFFIX,youtu.be,US-Workhorse",
+        "DOMAIN-SUFFIX,gvt1.com,US-Workhorse",
+        "DOMAIN-SUFFIX,gvt2.com,US-Workhorse",
+        "DOMAIN-SUFFIX,gvt3.com,US-Workhorse",
+        "DOMAIN-SUFFIX,ggpht.com,US-Workhorse",
+        "DOMAIN-SUFFIX,openai.com,US-Workhorse",
+        "DOMAIN-SUFFIX,chatgpt.com,US-Workhorse",
+        "DOMAIN-SUFFIX,oaistatic.com,US-Workhorse",
+        "DOMAIN-SUFFIX,oaiusercontent.com,US-Workhorse",
+        "DOMAIN-SUFFIX,sora.com,US-Workhorse",
+        "DOMAIN-SUFFIX,auth0.com,US-Workhorse",
+        "DOMAIN-SUFFIX,arkoselabs.com,US-Workhorse",
+        "DOMAIN-KEYWORD,arkose,US-Workhorse",
+        "DOMAIN-SUFFIX,gemini.google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,aistudio.google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,notebooklm.google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,antigravity.google,US-Workhorse",
+        "DOMAIN-SUFFIX,generativelanguage.googleapis.com,US-Workhorse",
+        "DOMAIN-SUFFIX,google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,googleapis.com,US-Workhorse",
+        "DOMAIN-SUFFIX,gstatic.com,US-Workhorse",
+        "DOMAIN-SUFFIX,googleusercontent.com,US-Workhorse",
+        "DOMAIN-SUFFIX,github.com,US-Workhorse",
+        "DOMAIN-SUFFIX,githubusercontent.com,US-Workhorse",
+        "DOMAIN-SUFFIX,npmjs.org,US-Workhorse",
+        "DOMAIN-SUFFIX,pypi.org,US-Workhorse",
+        "DOMAIN-SUFFIX,pythonhosted.org,US-Workhorse",
+        "DOMAIN-SUFFIX,x.ai,US-Workhorse",
+        "DOMAIN-SUFFIX,grok.com,US-Workhorse",
+        "DOMAIN-SUFFIX,perplexity.ai,US-Workhorse",
+        "MATCH,US-Workhorse",
+    ])
+
+    injected_proxies = [*workhorse_nodes, *extra_proxies]
+    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.1 (Auto-compiled for local Clash Verge profile)
+function main(config, profileName) {{
+  const injectedProxies = {json.dumps(injected_proxies, ensure_ascii=False, indent=2)};
+  const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
+  const origProxies = (Array.isArray(config.proxies) ? config.proxies : [])
+    .filter(p => p && p.name && !p.name.startsWith("NENEXU-Residential") && !p.name.startsWith("NENEXU-Quota"));
+  const attNodes = origProxies.filter(p => resiRegex.test(p.name)).map(p => p.name);
+  const attFallbackList = attNodes.length > 0 ? attNodes : origProxies.map(p => p.name);
+
+  const existingNames = new Set(origProxies.map(p => p.name));
+  for (const ipx of injectedProxies) {{
+    if (ipx && ipx.name && !existingNames.has(ipx.name)) {{
+      origProxies.push(ipx);
+      existingNames.add(ipx.name);
+    }}
+  }}
+  config.proxies = origProxies;
+  delete config["sub-rules"];
+
+  config.listeners = [{{ name: "claude-att-7898", type: "mixed", port: 7898, listen: "{LH}", udp: false }}];
+  config["find-process-mode"] = "always";
+  config.tun = Object.assign({{}}, config.tun || {{}}, {{
+    enable: true,
+    stack: "mixed",
+    "auto-route": true,
+    "strict-route": false,
+    "auto-detect-interface": true,
+    "dns-hijack": ["any:53", "tcp://any:53"],
+    "route-exclude-address": {json.dumps(tun_excludes, ensure_ascii=False)}
+  }});
+  config["hosts"] = Object.assign({{}}, config["hosts"] || {{}}, {json.dumps(extra_hosts, ensure_ascii=False)});
+
+  if (config.dns) {{
+    config.dns["use-hosts"] = true;
+    const fif = new Set(config.dns["fake-ip-filter"] || []);
+    {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
+    config.dns["fake-ip-filter"] = Array.from(fif);
+    config.dns["respect-rules"] = false;
+    config.dns["nameserver"] = ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"];
+    config.dns["nameserver-policy"] = Object.assign({{}}, config.dns["nameserver-policy"] || {{}}, {json.dumps(ns_policy, ensure_ascii=False)});
+  }}
+
+  const whNames = {json.dumps([p["name"] for p in workhorse_nodes] + extra_wh_names, ensure_ascii=False)};
+  config["proxy-groups"] = [
+    {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
+    {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
+    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cloudcode-pa.googleapis.com", interval: 90, lazy: false, proxies: whNames }},
+    {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }}
+  ];
+  config.rules = {json.dumps(rules_list, ensure_ascii=False, indent=2)};
+  return config;
+}}
+"""
+    prof_dir = os.path.join(cv_dir, "profiles")
+    os.makedirs(prof_dir, exist_ok=True)
+    for sc_file in prof_info.get("script_files") or ["Script.js"]:
+        open(os.path.join(prof_dir, sc_file), "w", encoding="utf-8").write(js_code)
+
+    resi_raw = open(resi_yaml_path, "r", encoding="utf-8", errors="replace").read()
+    rt_raw = open(rt_path, "r", encoding="utf-8", errors="replace").read()
+
+    pipe_m = re.search(r"(?m)^external-controller-pipe:\s*(.+)$", rt_raw)
+    ec_m = re.search(r"(?m)^external-controller:\s*['\"]?([0-9.:]*)['\"]?$", rt_raw)
+    sec_m = re.search(r"(?m)^secret:\s*(.+)$", rt_raw)
+    mp_m = re.search(r"(?m)^mixed-port:\s*(\d+)$", rt_raw)
+    ec_pipe_line = pipe_m.group(0) if pipe_m else ""
+    ec_http = ec_m.group(1).strip() if ec_m else ""
+    secret = sec_m.group(1).strip().strip("'\"") if sec_m else "set-your-secret"
+    mixed_port = int(mp_m.group(1)) if mp_m else 7897
+
+    prev_cn_choice = "DIRECT"
+    try:
+        raw_cn = mihomo_control_call("GET", "/proxies/CN-Domestic", secret, ec_http)
+        body_cn = raw_cn.split("\r\n\r\n", 1)[-1]
+        i, j = body_cn.find("{"), body_cn.rfind("}")
+        if i != -1 and j != -1:
+            cand_cn = json.loads(body_cn[i : j + 1]).get("now") or "DIRECT"
+            if cand_cn in cn_dom_proxies:
+                prev_cn_choice = cand_cn
+    except Exception:
+        pass
+
+    resi_pairs = extract_inline_proxy_lines(resi_raw)
+    att_pairs = [(nm, yl) for nm, yl in resi_pairs if RESI_RE.search(nm)] or resi_pairs
+    att_names = [nm for nm, _ in att_pairs]
+    att_lines = [yl for _, yl in att_pairs]
+
+    wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
+    wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
+    ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
+
+    tun_excl_yaml = "\n".join(f"    - {c}" for c in tun_excludes)
+    fif_yaml = "\n".join(f'    - "{d}"' for d in base_fif)
+    ns_pol_yaml = "\n".join(f"    '{k}': {json.dumps(v, ensure_ascii=False)}" for k, v in ns_policy.items())
+    hosts_block = ""
+    if extra_hosts:
+        hosts_block = "hosts:\n" + "\n".join(f"  {k}: {v}" for k, v in extra_hosts.items()) + "\n"
+    rules_yaml = "\n".join(f'  - "{r}"' for r in rules_list)
+    ec_line = f"external-controller: '{ec_http}'" if ec_http else "external-controller: ''"
+
+    rt_yaml = f"""# Generated by NENEXU v2.4.1 Universal 3-Lane SSOT Compiler
+mode: rule
+mixed-port: {mixed_port}
+allow-lan: false
+log-level: info
+ipv6: false
+{ec_line}
+secret: {secret}
+unified-delay: true
+{ec_pipe_line}
+tun:
+  enable: true
+  stack: mixed
+  auto-route: true
+  strict-route: false
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+  route-exclude-address:
+{tun_excl_yaml}
+tcp-concurrent: true
+find-process-mode: always
+profile:
+  store-selected: true
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  override-destination: false
+  force-dns-mapping: true
+  sniff:
+    TLS:
+      ports: [443]
+    HTTP:
+      ports: [80, 8080, 8443]
+geodata-mode: true
+geo-auto-update: false
+listeners:
+  - name: claude-att-7898
+    type: mixed
+    port: 7898
+    listen: {LH}
+    udp: false
+{hosts_block}dns:
+  enable: true
+  use-hosts: true
+  listen: 0.0.0.0:1053
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+{fif_yaml}
+  respect-rules: false
+  default-nameserver: ['223.5.5.5', '119.29.29.29']
+  nameserver: ['https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
+  proxy-server-nameserver: ['tls://223.5.5.5:853', 'tls://120.53.53.53:853']
+  nameserver-policy:
+{ns_pol_yaml}
+proxies:
+{chr(10).join([*ex_px_lines, *att_lines, *wh_lines])}
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"]
+  - name: ATT-Residential
+    type: fallback
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    lazy: false
+    proxies: {json.dumps(att_names, ensure_ascii=False)}
+  - name: US-Workhorse
+    type: select
+    proxies: {json.dumps(["US-Workhorse-Auto", *wh_names], ensure_ascii=False)}
+  - name: US-Workhorse-Auto
+    type: fallback
+    url: https://cloudcode-pa.googleapis.com
+    interval: 90
+    lazy: false
+    proxies: {json.dumps(wh_names, ensure_ascii=False)}
+  - name: CN-Domestic
+    type: select
+    proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)}
+rules:
+{rules_yaml}
+"""
+    open(rt_path, "w", encoding="utf-8").write(rt_yaml)
+
+    resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"payload": rt_yaml}).encode("utf-8"))
+    print("HOT_RELOAD_RESP:", resp.splitlines()[0] if resp else "NO_ACTIVE_CONTROLLER")
+    time.sleep(0.5)
+
+    if prev_cn_choice in cn_dom_proxies:
+        mihomo_control_call("PUT", "/proxies/CN-Domestic", secret, ec_http, json.dumps({"name": prev_cn_choice}).encode("utf-8"))
+    mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
+
+    if os.name == "nt":
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 0, winreg.KEY_SET_VALUE) as k:
+                winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, 1)
+                winreg.SetValueEx(k, "ProxyServer", 0, winreg.REG_SZ, f"{LH}:{mixed_port}")
+            wininet = ctypes.windll.Wininet
+            wininet.InternetSetOptionW(0, 39, 0, 0)
+            wininet.InternetSetOptionW(0, 37, 0, 0)
+        except Exception:
+            pass
+    print("STAGE2_V241_UNIVERSAL_RELOAD_OK")
+
+
+if __name__ == "__main__":
+    main()

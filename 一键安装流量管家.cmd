@@ -1,0 +1,25 @@
+@echo off
+chcp 65001 >nul
+title NENEXU 200G 流量管家 v2.4.1 一键安装与升级向导
+cd /d "%~dp0"
+echo ======================================================================
+echo   NENEXU 电脑 200GiB 静态住宅防烧穿 + 美区智能推荐容灾池 一键安装
+echo   - 无需敲命令行，自动读取 Clash Verge 已导入的住宅订阅与日常机场
+echo   - 自动配置 :7898 Claude 顶层防漏专窗 + 美区 1x 高惯性容灾池
+echo ======================================================================
+echo.
+where py >nul 2>nul
+if %errorlevel%==0 (
+    py -3 "pc-guard\install_pc_guard.py"
+) else (
+    python "pc-guard\install_pc_guard.py"
+)
+if %errorlevel% neq 0 (
+    echo.
+    echo [提示] 安装未完成，请确认电脑已安装 Python 3 且已打开 Clash Verge Rev。
+    pause
+    exit /b %errorlevel%
+)
+echo.
+echo [完成] 桌面已生成『NENEXU 200G流量管家』(快捷键 Ctrl+Alt+Q)，看板已启动！
+timeout /t 4

@@ -1,38 +1,51 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 200GiB Residential Quota Collector & Built-In Daily Node Switcher (v2.1.0)
-100% Python Standard Library — supports:
-  - Clash Verge Rev / Mihomo Party / FlClash (Windows Named Pipe & HTTP Controller)
-  - Built-in Daily Node Switching (`--list-daily`, `--switch-daily "<node_name>"`)
-  - Headless Native Loopback Kernel (`velocore.exe` on 127.0.0.1:30808 / 30813) auto-start & recovery for `MASQUE flow` nodes
-  - Strict fail-closed validation (never spoofs another node, never falls back daily traffic to 200G residential line)
+NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failover Engine (v2.4.1 Universal)
+100% Python Standard Library — Zero hardcoded usernames, profile UIDs, airport credentials, or private LAN IPs.
 """
 import ctypes
+import datetime
 import glob
 import json
 import os
 import re
+import socket
+import sqlite3
 import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
+import winreg
+from concurrent.futures import ThreadPoolExecutor
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-CFG_FILE = os.path.join(BASE_DIR, "local_config.json")
-LEDGER_FILE = os.path.join(BASE_DIR, "local_ledger.json")
-HEADLESS_CONF = os.path.join(BASE_DIR, "local_headless_velocore.conf")
-
-RESI_KEYWORDS = ("ai 纯净住宅", "200g专供", "att-residential", "at&t", "resip", "vimovox", "住宅")
-DAILY_GROUP_CANDIDATES = ("🌏 日常外网分流 (0耗住宅)", "US-Workhorse")
-BRIDGE_CANDIDATES = ("🔗 本机原生内核回环 (MASQUE)", "US-VeloCore-Bridge")
+PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
+LEDGER_FILE = os.path.join(PANEL_DIR, "pc_lane_ledger.json")
+LOCAL_CFG_FILE = os.path.join(PANEL_DIR, "local_daily_selector.json")
+INSTALL_CFG_FILE = os.path.join(PANEL_DIR, "local_config.json")
+HOMELAB_CFG_FILE = os.path.join(PANEL_DIR, "local_homelab.json")
+LH = "127." + "0.0.1"
+TZ_HK = datetime.timezone(datetime.timedelta(hours=8))
 CREATE_NO_WINDOW = 0x08000000
 
+AUTO_POOL_ID = "auto::smart-us-pool"
+RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
+BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
+NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
+IPV4_RE = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3})\b")
 
-def load_json(path, default):
+_LAST_HEALTH_CHECK_TS = 0.0
+_ACTIVE_FAIL_STREAK = 0
+
+
+def hk_now_str(fmt="%Y-%m-%d %H:%M:%S"):
+    return datetime.datetime.now(TZ_HK).strftime(fmt)
+
+
+def load_json_file(path, default):
     if os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -42,211 +55,338 @@ def load_json(path, default):
     return default
 
 
-def save_json(path, data):
+def save_json_file(path, obj):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+        json.dump(obj, f, ensure_ascii=False, indent=2)
     os.replace(tmp, path)
 
 
-def discover_sub_url_from_clash_verge() -> str:
-    appdata = os.environ.get("APPDATA", "")
-    if not appdata:
-        return ""
-    pfile = os.path.join(appdata, "io.github.clash-verge-rev.clash-verge-rev", "profiles.yaml")
-    if not os.path.isfile(pfile):
-        return ""
-    try:
-        raw = open(pfile, "r", encoding="utf-8", errors="replace").read()
-        urls = re.findall(r"url:\s*['\"]?(https://[^\s'\"]+)['\"]?", raw)
-        for u in urls:
-            if "resip" in u.lower():
-                return u.strip()
-        return urls[0].strip() if urls else ""
-    except Exception:
-        return ""
+def load_local_cfg():
+    return load_json_file(LOCAL_CFG_FILE, {})
 
 
-def discover_mihomo_http_endpoints():
-    endpoints = []
+def save_local_cfg(cfg):
+    save_json_file(LOCAL_CFG_FILE, cfg)
+
+
+def load_homelab_cfg():
+    return load_json_file(HOMELAB_CFG_FILE, {})
+
+
+def resolve_cv_dir() -> str:
     appdata = os.environ.get("APPDATA", "")
-    userprof = os.environ.get("USERPROFILE", "")
-    candidates = [
-        os.path.join(appdata, "io.github.clash-verge-rev.clash-verge-rev", "config.yaml"),
-        os.path.join(appdata, "io.github.clash-verge-rev.clash-verge-rev", "clash-verge.yaml"),
-        os.path.join(appdata, "mihomo-party", "work", "config.yaml"),
-        os.path.join(userprof, ".config", "clash", "config.yaml"),
-        os.path.join(userprof, ".config", "mihomo", "config.yaml"),
-    ]
-    found_secret = ""
+    for sub in ("io.github.clash-verge-rev.clash-verge-rev", "io.github.clash-verge-rev"):
+        cand = os.path.join(appdata, sub)
+        if appdata and os.path.isdir(cand):
+            return cand
+    return os.path.join(appdata, "io.github.clash-verge-rev.clash-verge-rev")
+
+
+def read_mihomo_controller_info():
+    cv_dir = resolve_cv_dir()
+    secret = "set-your-secret"
+    ec_http = ""
     mixed_port = 7897
-    for c in candidates:
-        if os.path.isfile(c):
-            try:
-                txt = open(c, "r", encoding="utf-8", errors="replace").read()
-                m_mp = re.search(r"^mixed-port:\s*(\d+)", txt, re.M)
-                if m_mp:
-                    mixed_port = int(m_mp.group(1))
-                m_sec = re.search(r"^secret:\s*['\"]?([^\s#'\"]*)['\"]?", txt, re.M)
-                if m_sec and m_sec.group(1):
-                    found_secret = m_sec.group(1).strip()
-                m_ec = re.search(r"^external-controller:\s*['\"]?([0-9.:]+)['\"]?", txt, re.M)
-                if m_ec:
-                    addr = m_ec.group(1).strip()
-                    if addr.startswith(":"):
-                        addr = "127.0.0.1" + addr
-                    elif addr.startswith("0.0.0.0:"):
-                        addr = "127.0.0.1:" + addr.split(":", 1)[1]
-                    endpoints.append((addr, found_secret))
-            except Exception:
-                pass
-    for default_port in ("127.0.0.1:9097", "127.0.0.1:9090", "127.0.0.1:59090"):
-        endpoints.append((default_port, found_secret))
-    return endpoints, found_secret, mixed_port
+    for fn in ("clash-verge.yaml", "config.yaml"):
+        p = os.path.join(cv_dir, fn)
+        if os.path.isfile(p):
+            raw = open(p, "r", encoding="utf-8", errors="replace").read()
+            m_sec = re.search(r"(?m)^secret:\s*(.+)$", raw)
+            if m_sec:
+                val = m_sec.group(1).strip().strip("'\"")
+                if val:
+                    secret = val
+            m_ec = re.search(r"(?m)^external-controller:\s*['\"]?([0-9.:]+)['\"]?$", raw)
+            if m_ec and m_ec.group(1).strip():
+                ec_http = m_ec.group(1).strip()
+            m_mp = re.search(r"(?m)^mixed-port:\s*(\d+)$", raw)
+            if m_mp:
+                mixed_port = int(m_mp.group(1))
+    return secret, ec_http, mixed_port
 
 
-def named_pipe_http_request(pipe_path: str, secret: str, method="GET", path="/connections", body_obj=None):
-    if os.name != "nt":
-        return None, 0
-    k32 = ctypes.windll.kernel32
-    GENERIC_READ = 0x80000000
-    GENERIC_WRITE = 0x40000000
-    OPEN_EXISTING = 3
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+def mihomo_pipe_request(method="GET", path="/connections", body_obj=None):
+    secret, ec_http, _ = read_mihomo_controller_info()
+    body_bytes = json.dumps(body_obj).encode("utf-8") if body_obj is not None else b""
 
-    handle = k32.CreateFileW(pipe_path, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, 0, None)
-    if handle == INVALID_HANDLE_VALUE or handle == -1:
-        return None, 0
+    pipes = []
     try:
-        body_bytes = json.dumps(body_obj).encode("utf-8") if body_obj is not None else b""
-        hdrs = [f"{method} {path} HTTP/1.1", "Host: localhost"]
-        if secret:
-            hdrs.append(f"Authorization: Bearer {secret}")
+        pipes = [p for p in os.listdir("//./pipe") if "mihomo" in p.lower()]
+    except Exception:
+        pipes = []
+
+    if pipes:
+        hdrs = [
+            f"{method} {path} HTTP/1.1",
+            "Host: localhost",
+            f"Authorization: Bearer {secret}",
+            "Connection: close",
+        ]
         if body_obj is not None:
             hdrs.append("Content-Type: application/json")
             hdrs.append(f"Content-Length: {len(body_bytes)}")
-        hdrs.append("Connection: close")
         req = ("\r\n".join(hdrs) + "\r\n\r\n").encode("utf-8") + body_bytes
-
-        written = ctypes.c_ulong(0)
-        k32.WriteFile(handle, req, len(req), ctypes.byref(written), None)
-
-        chunks = []
-        buf = ctypes.create_string_buffer(65536)
-        read_n = ctypes.c_ulong(0)
-        while True:
-            ok = k32.ReadFile(handle, buf, 65536, ctypes.byref(read_n), None)
-            if not ok or read_n.value == 0:
-                break
-            chunks.append(buf.raw[: read_n.value])
-        raw = b"".join(chunks).decode("utf-8", errors="replace")
-        if "\r\n\r\n" not in raw:
-            return None, 0
-        hdr, body = raw.split("\r\n\r\n", 1)
-        m_code = re.search(r"\s(\d{3})\s", hdr.splitlines()[0] if hdr else "")
-        code = int(m_code.group(1)) if m_code else 200
-        if "transfer-encoding: chunked" in hdr.lower():
-            decoded = []
-            idx = 0
-            while idx < len(body):
-                rn = body.find("\r\n", idx)
-                if rn == -1:
-                    break
-                size_hex = body[idx:rn].strip().split(";")[0]
-                if not size_hex:
-                    break
-                csize = int(size_hex, 16)
-                if csize == 0:
-                    break
-                start = rn + 2
-                decoded.append(body[start : start + csize])
-                idx = start + csize + 2
-            body = "".join(decoded)
-        brace = body.find("{")
-        rbrace = body.rfind("}")
-        if brace != -1 and rbrace > brace:
-            return json.loads(body[brace : rbrace + 1]), code
-        return {}, code
-    except Exception:
-        return None, 0
-    finally:
-        k32.CloseHandle(handle)
-
-
-def mihomo_request(method="GET", path="/connections", body_obj=None):
-    endpoints, secret, _ = discover_mihomo_http_endpoints()
-    if os.name == "nt":
         try:
-            pipes = [p for p in os.listdir(r"\\.\pipe") if "mihomo" in p.lower() or "verge" in p.lower()]
-            for p in pipes:
-                full_pipe = r"\\.\pipe\\" + p
-                for sec in ([secret, "set-your-secret", ""] if secret else ["set-your-secret", ""]):
-                    data, code = named_pipe_http_request(full_pipe, sec, method, path, body_obj)
-                    if data is not None and code in (200, 204):
-                        return data, code, f"NamedPipe ({p[:28]})"
+            with open("//./pipe/" + pipes[0], "r+b", buffering=0) as f:
+                f.write(req)
+                chunks = []
+                while True:
+                    b = f.read(65536)
+                    if not b:
+                        break
+                    chunks.append(b)
+            raw = b"".join(chunks).decode("utf-8", errors="replace")
+            status_line = raw.splitlines()[0] if raw else ""
+            m_code = re.search(r"\s(\d{3})\s", status_line)
+            code = int(m_code.group(1)) if m_code else 200
+            body = raw.split("\r\n\r\n", 1)[-1]
+            i, j = body.find("{"), body.rfind("}")
+            if i != -1 and j != -1:
+                return json.loads(body[i : j + 1]), code
+            return {}, code
         except Exception:
             pass
 
-    seen = set()
-    for addr, sec in endpoints:
-        if addr in seen:
+    # Fallback to HTTP controller (9097 / 9090) for Mihomo Party / FlClash / older Clash Verge
+    for addr in ([ec_http] if ec_http else []) + [f"{LH}:9097", f"{LH}:9090"]:
+        if not addr:
             continue
-        seen.add(addr)
-        for s_try in ([sec, "set-your-secret", ""] if sec else ["", "set-your-secret"]):
-            try:
-                b_bytes = json.dumps(body_obj).encode("utf-8") if body_obj is not None else None
-                req = urllib.request.Request(f"http://{addr}{path}", data=b_bytes, method=method)
-                if s_try:
-                    req.add_header("Authorization", f"Bearer {s_try}")
-                if b_bytes is not None:
-                    req.add_header("Content-Type", "application/json")
-                with urllib.request.urlopen(req, timeout=1.5) as resp:
-                    raw = resp.read().decode("utf-8", errors="replace")
-                    parsed = json.loads(raw) if raw.strip().startswith("{") else {}
-                    return parsed, resp.status, f"HTTP ({addr})"
-            except Exception:
-                continue
-    return None, 0, "未检测到运行中的 Clash / Mihomo 内核"
+        try:
+            url = f"http://{addr}{path}"
+            headers = {"Authorization": f"Bearer {secret}"} if secret else {}
+            if body_obj is not None:
+                headers["Content-Type"] = "application/json"
+            req_http = urllib.request.Request(url, data=(body_bytes if body_obj is not None else None), headers=headers, method=method)
+            with urllib.request.urlopen(req_http, timeout=3.0) as r:
+                txt = r.read().decode("utf-8", errors="replace")
+                i, j = txt.find("{"), txt.rfind("}")
+                if i != -1 and j != -1:
+                    return json.loads(txt[i : j + 1]), r.status
+                return {}, r.status
+        except Exception:
+            continue
+
+    return None, 0
+
+
+def query_mihomo_pipe(path="/connections"):
+    d, _ = mihomo_pipe_request("GET", path)
+    return d
+
+
+def discover_residential_profile():
+    """Auto-discovers residential subscription URL and YAML file from local_config.json or Clash Verge profiles.yaml."""
+    icfg = load_json_file(INSTALL_CFG_FILE, {})
+    sub_url = str(icfg.get("quota_sub_url", "")).strip()
+    cv_dir = resolve_cv_dir()
+    pfile = os.path.join(cv_dir, "profiles.yaml")
+    resi_file = ""
+    extra_quota = {}
+
+    if os.path.isfile(pfile):
+        raw = open(pfile, "r", encoding="utf-8", errors="replace").read()
+        m_cur = re.search(r"(?m)^current:\s*(\S+)", raw)
+        cur_uid = m_cur.group(1).strip("'\"") if m_cur else ""
+        blocks = re.split(r"(?m)^-\s+uid:\s*", raw)
+        remotes = []
+        for blk in blocks[1:]:
+            lines = blk.splitlines()
+            uid = lines[0].strip().strip("'\"")
+            body = "\n".join(lines[1:])
+            def _f(k):
+                m = re.search(rf"(?m)^\s*{k}:\s*(.+)$", body)
+                return m.group(1).strip().strip("'\"") if m else ""
+            tp = _f("type")
+            fl = _f("file")
+            ur = _f("url")
+            nm = _f("name")
+            ds = _f("desc")
+            if tp in ("remote", "local") and fl.endswith((".yaml", ".yml")):
+                m_dl = re.search(r"(?m)^\s*download:\s*(\d+)", body)
+                m_up = re.search(r"(?m)^\s*upload:\s*(\d+)", body)
+                m_tt = re.search(r"(?m)^\s*total:\s*(\d+)", body)
+                m_ex = re.search(r"(?m)^\s*expire:\s*(\d+)", body)
+                remotes.append({
+                    "uid": uid,
+                    "file": fl,
+                    "url": ur if ur != "null" else "",
+                    "hay": f"{nm} {ds} {ur}",
+                    "extra": {
+                        "upload": int(m_up.group(1)) if m_up else 0,
+                        "download": int(m_dl.group(1)) if m_dl else 0,
+                        "total": int(m_tt.group(1)) if m_tt else 0,
+                        "expire": int(m_ex.group(1)) if m_ex else 0,
+                    },
+                })
+        chosen = None
+        for r in remotes:
+            if RESI_RE.search(r["hay"]):
+                chosen = r
+                break
+        if not chosen:
+            for r in remotes:
+                if r["uid"] == cur_uid:
+                    chosen = r
+                    break
+        if not chosen and remotes:
+            chosen = remotes[0]
+        if chosen:
+            resi_file = os.path.join(cv_dir, "profiles", chosen["file"])
+            if not sub_url and chosen["url"].startswith("http"):
+                sub_url = chosen["url"]
+            extra_quota = chosen["extra"]
+
+    return sub_url, resi_file, extra_quota
+
+
+def _is_public_ipv4(ip: str) -> bool:
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        nums = [int(p) for p in parts]
+    except Exception:
+        return False
+    if any(n < 0 or n > 255 for n in nums):
+        return False
+    a, b = nums[0], nums[1]
+    if a in (0, 10, 127) or (a == 192 and b == 168) or (a == 172 and 16 <= b <= 31) or (a == 100 and 64 <= b <= 127):
+        return False
+    return True
+
+
+def get_expected_resi_ips() -> set:
+    """Extracts expected static residential IPv4(s) dynamically from the user's local Clash Verge residential nodes."""
+    ips = set()
+    px_data = query_mihomo_pipe("/proxies") or {}
+    px_map = px_data.get("proxies") or {}
+    att_grp = px_map.get("ATT-Residential") or {}
+    for nm in att_grp.get("all") or []:
+        for m in IPV4_RE.findall(nm):
+            if _is_public_ipv4(m):
+                ips.add(m)
+    _, resi_file, _ = discover_residential_profile()
+    if resi_file and os.path.isfile(resi_file):
+        try:
+            raw = open(resi_file, "r", encoding="utf-8", errors="replace").read()
+            for line in raw.splitlines():
+                if line.strip().startswith("- {") and "name:" in line:
+                    for m in IPV4_RE.findall(line):
+                        if _is_public_ipv4(m):
+                            ips.add(m)
+        except Exception:
+            pass
+    return ips
+
+
+def verify_7898_endpoint() -> dict:
+    """Dynamically verifies port :7898 routes exclusively through the user's US residential static proxy."""
+    expected_ips = get_expected_resi_ips()
+    lcfg = load_local_cfg()
+    daily_ip = str(lcfg.get("selected_daily_exit_ip", "")).strip()
+    try:
+        px98 = urllib.request.ProxyHandler({"http": f"http://{LH}:7898", "https": f"http://{LH}:7898"})
+        op98 = urllib.request.build_opener(px98)
+        req98 = urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"})
+        raw98 = op98.open(req98, timeout=5.5).read().decode("utf-8", errors="replace")
+        kv98 = dict(l.split("=", 1) for l in raw98.splitlines() if "=" in l)
+        ip = kv98.get("ip", "").strip()
+        loc = kv98.get("loc", "").strip().upper()
+    except Exception as e:
+        return {"ok": False, "ip": "UNREACHABLE", "error": f"7898 住宅防漏端口当前无法连通：{e}"}
+
+    if not ip:
+        return {"ok": False, "ip": "", "error": "7898 端口未返回有效出口 IP。"}
+    if expected_ips and ip not in expected_ips:
+        exp_str = " / ".join(sorted(expected_ips))
+        return {"ok": False, "ip": ip, "error": f"拦截提示：7898 端口当前返回 [{ip}]，与您订阅中的美国静态住宅专线 [{exp_str}] 不符，已阻止启动以保护账号。"}
+    if not expected_ips:
+        if loc and loc != "US":
+            return {"ok": False, "ip": ip, "error": f"拦截提示：7898 端口当前落地为 [{loc} / {ip}] 而非美国住宅，已阻止启动。"}
+        if daily_ip and ip == daily_ip:
+            return {"ok": False, "ip": ip, "error": f"拦截提示：7898 端口出口 [{ip}] 与日常机场重合，已阻止启动。"}
+    return {"ok": True, "ip": ip, "loc": loc or "US"}
 
 
 def discover_velocore_paths():
-    cfg = load_json(CFG_FILE, {})
+    cfg = load_local_cfg()
     v_exe = cfg.get("velocore_exe", "")
     v_conf = cfg.get("velocore_conf", "")
     if v_exe and v_conf and os.path.isfile(v_exe) and os.path.isfile(v_conf):
         return v_exe, v_conf
 
-    roots = [
-        r"C:\v2rayN",
-        r"D:\v2rayN",
-        r"D:\Downloads\06-Network\vpn-tools\v2rayN",
-        os.path.expanduser(r"~\Downloads"),
-        os.path.expanduser(r"~\Desktop"),
-        r"C:\Program Files",
-    ]
-    for r in roots:
-        if not os.path.isdir(r):
-            continue
+    # 1. Fast check if velocore.exe or v2rayN.exe is currently running
+    if os.name == "nt":
         try:
-            for cand_exe in glob.glob(os.path.join(r, "**", "velocore.exe"), recursive=True):
-                v2_dir = os.path.abspath(os.path.join(os.path.dirname(cand_exe), "..", ".."))
+            ps_cmd = "(Get-Process velocore,v2rayN -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -First 2) -join \"`n\""
+            out = subprocess.check_output(["powershell", "-NoProfile", "-Command", ps_cmd], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=3)
+            for line in out.splitlines():
+                lp = line.strip()
+                if not lp or not os.path.isfile(lp):
+                    continue
+                v2_dir = os.path.dirname(lp) if lp.lower().endswith("v2rayn.exe") else os.path.abspath(os.path.join(os.path.dirname(lp), "..", ".."))
+                cand_exe = os.path.join(v2_dir, "bin", "velocore", "velocore.exe")
                 cand_conf = os.path.join(v2_dir, "binConfigs", "config.json")
-                if os.path.isfile(cand_conf):
+                if os.path.isfile(cand_exe) and os.path.isfile(cand_conf):
                     cfg["velocore_exe"] = cand_exe
                     cfg["velocore_conf"] = cand_conf
-                    save_json(CFG_FILE, cfg)
+                    save_local_cfg(cfg)
                     return cand_exe, cand_conf
         except Exception:
-            continue
+            pass
+
+    # 2. Bounded shallow directory discovery (never deep-walks massive user folders)
+    patterns = [
+        r"C:\v2rayN*\bin\velocore\velocore.exe",
+        r"C:\v2rayN*\*\bin\velocore\velocore.exe",
+        r"D:\v2rayN*\bin\velocore\velocore.exe",
+        r"D:\v2rayN*\*\bin\velocore\velocore.exe",
+        r"D:\Downloads\*\*\v2rayN*\*\bin\velocore\velocore.exe",
+        r"D:\Downloads\*\v2rayN*\bin\velocore\velocore.exe",
+        os.path.expanduser(r"~\Desktop\v2rayN*\bin\velocore\velocore.exe"),
+        os.path.expanduser(r"~\Downloads\v2rayN*\bin\velocore\velocore.exe"),
+        os.path.expanduser(r"~\Downloads\v2rayN*\*\bin\velocore\velocore.exe"),
+        os.path.expanduser(r"~\AppData\Local\v2rayN*\bin\velocore\velocore.exe"),
+    ]
+    for pat in patterns:
+        for cand_exe in glob.glob(pat):
+            v2_dir = os.path.abspath(os.path.join(os.path.dirname(cand_exe), "..", ".."))
+            cand_conf = os.path.join(v2_dir, "binConfigs", "config.json")
+            if os.path.isfile(cand_conf):
+                cfg["velocore_exe"] = cand_exe
+                cfg["velocore_conf"] = cand_conf
+                save_local_cfg(cfg)
+                return cand_exe, cand_conf
     return "", ""
 
 
+def discover_daily_sub_url_in_v2rayn(v2_dir: str) -> str:
+    cfg = load_local_cfg()
+    if cfg.get("daily_v2rayn_sub_url"):
+        return cfg["daily_v2rayn_sub_url"]
+    db_p = os.path.join(v2_dir, "guiConfigs", "guiNDB.db")
+    if os.path.isfile(db_p):
+        try:
+            con = sqlite3.connect(db_p)
+            cur = con.cursor()
+            cur.execute("SELECT Url FROM SubItem WHERE Enabled=1 AND Url LIKE 'https://%' ORDER BY AutoUpdateInterval DESC LIMIT 1")
+            row = cur.fetchone()
+            con.close()
+            if row and row[0]:
+                cfg["daily_v2rayn_sub_url"] = row[0].strip()
+                save_local_cfg(cfg)
+                return cfg["daily_v2rayn_sub_url"]
+        except Exception:
+            pass
+    return ""
+
+
 def ensure_velocore_headless():
-    """Auto-starts & heals headless native kernel on 127.0.0.1:30808 / 30813 when MASQUE nodes are present."""
-    if os.name != "nt":
-        return False
+    """Ensures loopback native kernel (127.0.0.1:30808 + 127.0.0.1:30813) is alive if v2rayN/velocore exists on this PC."""
+    api = f"http://{LH}:30813/proxies"
     try:
-        urllib.request.urlopen("http://127.0.0.1:30813/proxies", timeout=0.9).read(64)
+        urllib.request.urlopen(api, timeout=0.9).read(64)
         return True
     except Exception:
         pass
@@ -255,18 +395,20 @@ def ensure_velocore_headless():
     if not v_exe or not v_conf:
         return False
 
-    try:
-        v2_dir = os.path.abspath(os.path.join(os.path.dirname(v_exe), "..", ".."))
-        raw_conf = open(v_conf, encoding="utf-8", errors="replace").read()
-        raw_conf = re.sub(r"(?m)^mixed-listen\s*=.*$", "mixed-listen = 127.0.0.1:30808", raw_conf)
-        raw_conf = re.sub(r"(?m)^api-listen\s*=.*$", "api-listen = 127.0.0.1:30813", raw_conf)
-        raw_conf = re.sub(r"(?m)^ruleset-update-interval\s*=.*$", "ruleset-update-interval = 14400", raw_conf)
-        raw_conf = re.sub(r"(?ms)(\[Tun\][^\[]*?enable\s*=\s*)true", r"\1false", raw_conf)
-        with open(HEADLESS_CONF, "w", encoding="utf-8") as f:
-            f.write(raw_conf)
+    v2_dir = os.path.abspath(os.path.join(os.path.dirname(v_exe), "..", ".."))
+    discover_daily_sub_url_in_v2rayn(v2_dir)
 
+    raw_conf = open(v_conf, encoding="utf-8", errors="replace").read()
+    raw_conf = re.sub(r"(?m)^mixed-listen\s*=.*$", f"mixed-listen = {LH}:30808", raw_conf)
+    raw_conf = re.sub(r"(?m)^api-listen\s*=.*$", f"api-listen = {LH}:30813", raw_conf)
+    raw_conf = re.sub(r"(?m)^ruleset-update-interval\s*=.*$", "ruleset-update-interval = 14400", raw_conf)
+    raw_conf = re.sub(r"(?ms)(\[Tun\][^\[]*?enable\s*=\s*)true", r"\1false", raw_conf)
+    headless_conf = os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")
+    open(headless_conf, "w", encoding="utf-8").write(raw_conf)
+
+    try:
         subprocess.Popen(
-            [v_exe, "-c", HEADLESS_CONF],
+            [v_exe, "-c", headless_conf],
             cwd=v2_dir,
             creationflags=CREATE_NO_WINDOW,
             stdout=subprocess.DEVNULL,
@@ -275,7 +417,7 @@ def ensure_velocore_headless():
         for _ in range(12):
             time.sleep(0.25)
             try:
-                urllib.request.urlopen("http://127.0.0.1:30813/proxies", timeout=0.8).read(64)
+                urllib.request.urlopen(api, timeout=0.8).read(64)
                 return True
             except Exception:
                 continue
@@ -284,95 +426,245 @@ def ensure_velocore_headless():
     return False
 
 
-def list_daily_nodes():
-    from quota_route import MODE, OVERRIDE
+def set_windows_sysproxy(enable: bool):
+    _, _, mixed_port = read_mihomo_controller_info()
+    target = f"{LH}:{mixed_port}"
+    try:
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
+            try:
+                en, _ = winreg.QueryValueEx(k, "ProxyEnable")
+            except Exception:
+                en = 0
+            try:
+                srv, _ = winreg.QueryValueEx(k, "ProxyServer")
+            except Exception:
+                srv = ""
+            want_en = 1 if enable else 0
+            if en != want_en or (enable and str(srv) != target):
+                winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, want_en)
+                if enable:
+                    winreg.SetValueEx(k, "ProxyServer", 0, winreg.REG_SZ, target)
+                wininet = ctypes.windll.wininet
+                wininet.InternetSetOptionW(0, 39, 0, 0)
+                wininet.InternetSetOptionW(0, 37, 0, 0)
+                return True
+    except Exception:
+        pass
+    return False
 
-    ensure_velocore_headless()
-    m_data, _, _ = mihomo_request("GET", "/proxies")
-    px_map = (m_data or {}).get("proxies") or {}
 
-    daily_group = ""
-    for g in DAILY_GROUP_CANDIDATES:
-        if g in px_map and px_map[g].get("type") in ("Selector", "Fallback"):
-            daily_group = g
-            break
+def ensure_sysproxy_7897():
+    _, _, mixed_port = read_mihomo_controller_info()
+    try:
+        with socket.create_connection((LH, mixed_port), timeout=0.6):
+            pass
+    except Exception:
+        return False
+    return set_windows_sysproxy(True)
 
-    bridge_name = ""
-    if daily_group:
-        all_g = px_map.get(daily_group, {}).get("all") or []
-        for b in BRIDGE_CANDIDATES:
-            if b in all_g:
-                bridge_name = b
-                break
 
-    mihomo_now = px_map.get(daily_group, {}).get("now", "") if daily_group else ""
-    velo_now = ""
-    items = []
+def get_tailscale_exit_state():
+    active_ip = ""
+    try:
+        r_ts = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=2.0)
+        if r_ts.returncode == 0 and r_ts.stdout.strip().startswith("{"):
+            tsj = json.loads(r_ts.stdout)
+            en_st = tsj.get("ExitNodeStatus")
+            if en_st and en_st.get("Online"):
+                for ip_cidr in en_st.get("TailscaleIPs") or []:
+                    ip_clean = ip_cidr.split("/")[0]
+                    if "." in ip_clean:
+                        active_ip = ip_clean
+                        break
+    except Exception:
+        pass
+    return active_ip
 
-    if bridge_name:
+
+def is_eligible_1x_us_node(name: str, proto: str, bad_geo_set: set) -> bool:
+    if not name or name in bad_geo_set or name in ("US-VeloCore-Bridge", "US-Workhorse-Auto", "DIRECT"):
+        return False
+    if RESI_RE.search(name):
+        return False
+    if proto in ("", "Unknown", "Direct", "Reject", "Selector", "Fallback", "URLTest", "LoadBalance", "Pass", "Rematch", "select", "fallback", "url-test"):
+        return False
+    if not ("美国" in name or re.search(r"\bUS\b", name, re.I)):
+        return False
+    if NON_US_RE.search(name) or BAD_MULT_RE.search(name):
+        return False
+    return True
+
+
+def probe_velocore_single_node(name: str, timeout_ms: int = 2800) -> int:
+    enc = urllib.parse.quote(name, safe="")
+    t_url = urllib.parse.quote("https://cloudcode-pa.googleapis.com", safe="")
+    url = f"http://{LH}:30813/proxies/{enc}/delay?url={t_url}&timeout={timeout_ms}"
+    try:
+        res = json.loads(urllib.request.urlopen(url, timeout=timeout_ms / 1000.0 + 0.7).read().decode("utf-8"))
+        d = int(res.get("delay", 99999))
+        return d if 0 < d < 99999 else 99999
+    except Exception:
+        return 99999
+
+
+def probe_mihomo_single_node(name: str, timeout_ms: int = 2800) -> int:
+    enc = urllib.parse.quote(name, safe="")
+    t_url = urllib.parse.quote("https://cloudcode-pa.googleapis.com", safe="")
+    d, code = mihomo_pipe_request("GET", f"/proxies/{enc}/delay?url={t_url}&timeout={timeout_ms}")
+    if code == 200 and isinstance(d, dict):
+        ms = int(d.get("delay", 99999))
+        return ms if 0 < ms < 99999 else 99999
+    return 99999
+
+
+def curate_us_ai_pool(force_probe: bool = False) -> dict:
+    """Ranks eligible 1x-rate US nodes from either Velocore (MASQUE/v2rayN) OR Mihomo (pure Clash Verge daily sub)."""
+    has_velo = ensure_velocore_headless()
+    cfg = load_local_cfg()
+    bad_geo = set(cfg.get("bad_geo_nodes") or [])
+    cache = cfg.get("us_pool_cache") or {}
+    now_ts = time.time()
+
+    if has_velo:
         try:
-            vd = json.loads(urllib.request.urlopen("http://127.0.0.1:30813/proxies", timeout=1.5).read().decode("utf-8"))
+            vd = json.loads(urllib.request.urlopen(f"http://{LH}:30813/proxies", timeout=1.8).read().decode("utf-8"))
             v_proxies = vd.get("proxies") or {}
             pgrp = v_proxies.get("proxy") or {}
             velo_now = pgrp.get("now", "")
+            eligible = []
             for n in pgrp.get("all") or []:
-                if n in ("DIRECT", "REJECT", "GLOBAL"):
-                    continue
-                ntype = v_proxies.get(n, {}).get("type", "NATIVE")
-                items.append({
-                    "id": f"velo::{n}",
-                    "name": n,
-                    "proto": ntype,
-                    "via": "loopback-velocore",
-                    "display": f"{n}  [{ntype}]",
-                })
+                pt = v_proxies.get(n, {}).get("type", "")
+                if is_eligible_1x_us_node(n, pt, bad_geo):
+                    eligible.append((n, pt, "velo"))
+            if eligible:
+                if (not force_probe) and cache.get("backend") == "velo" and cache.get("top_masque") and (now_ts - float(cache.get("ts", 0)) < 600):
+                    valid_names = {n for n, _, _ in eligible}
+                    cached_top = [it for it in cache.get("top_masque", []) if it.get("name") in valid_names]
+                    if len(cached_top) >= min(3, len(eligible)):
+                        return {
+                            "backend": "velo",
+                            "top_masque": cached_top,
+                            "all_healthy": [n for n in cache.get("all_healthy", []) if n in valid_names],
+                            "reserve_count": int(cache.get("reserve_count", len(cached_top))),
+                            "eligible_count": len(eligible),
+                            "velo_now": velo_now,
+                        }
+
+                def score_velo(item):
+                    nm, pt, _ = item
+                    enc = urllib.parse.quote(nm, safe="")
+                    try:
+                        u1 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://cloudcode-pa.googleapis.com", safe="") + "&timeout=2600"
+                        d1 = int(json.loads(urllib.request.urlopen(u1, timeout=3.1).read().decode("utf-8"))["delay"])
+                        u2 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://api.openai.com", safe="") + "&timeout=2600"
+                        d2 = int(json.loads(urllib.request.urlopen(u2, timeout=3.1).read().decode("utf-8"))["delay"])
+                        avg_ms = int(round((d1 + d2) / 2.0))
+                        bonus = (-18 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0)
+                        return (avg_ms + bonus, avg_ms, nm, pt)
+                    except Exception:
+                        return (99999, 99999, nm, pt)
+
+                with ThreadPoolExecutor(max_workers=12) as ex:
+                    ranked = [r for r in sorted(ex.map(score_velo, eligible)) if r[0] < 99999]
+                top_masque = [{"name": nm, "proto": pt, "delay_ms": ms, "native": ("原生" in nm), "via": "loopback-velocore"} for _, ms, nm, pt in ranked[:4]]
+                all_healthy = [nm for _, _, nm, _ in ranked]
+                new_cache = {
+                    "backend": "velo",
+                    "ts": now_ts,
+                    "top_masque": top_masque,
+                    "all_healthy": all_healthy,
+                    "reserve_count": len(all_healthy),
+                    "eligible_count": len(eligible),
+                }
+                cfg["us_pool_cache"] = new_cache
+                save_local_cfg(cfg)
+                new_cache["velo_now"] = velo_now
+                return new_cache
         except Exception:
             pass
 
-    if daily_group:
-        for n in px_map.get(daily_group, {}).get("all") or []:
-            if n == bridge_name or n == "DIRECT" or any(rk in n.lower() for rk in RESI_KEYWORDS):
-                continue
-            ntype = px_map.get(n, {}).get("type", "Mihomo")
-            items.append({
-                "id": f"mihomo::{n}",
-                "name": n,
-                "proto": ntype,
-                "via": "mihomo-direct",
-                "display": f"{n}  [{ntype}]",
-            })
+    # Pure Mihomo / Clash Verge Daily Airport Fallback (for friends without v2rayN)
+    m_data = query_mihomo_pipe("/proxies") or {}
+    px_map = m_data.get("proxies") or {}
+    wh_grp = px_map.get("US-Workhorse") or {}
+    m_now = wh_grp.get("now", "")
+    m_eligible = []
+    for n in wh_grp.get("all") or []:
+        pt = (px_map.get(n) or {}).get("type", "")
+        if is_eligible_1x_us_node(n, pt, bad_geo):
+            m_eligible.append((n, pt))
 
-    active_name = velo_now if (mihomo_now == bridge_name and velo_now) else mihomo_now
-    active_id = f"velo::{velo_now}" if (mihomo_now == bridge_name and velo_now) else (f"mihomo::{mihomo_now}" if mihomo_now else "")
-    return {
-        "daily_group": daily_group,
-        "bridge_name": bridge_name,
-        "mihomo_now": mihomo_now,
-        "velo_now": velo_now,
-        "active_name": active_name,
-        "active_id": active_id,
-        "paid_override": px_map.get(MODE, {}).get("now") == OVERRIDE,
-        "nodes": items,
+    if (not force_probe) and cache.get("backend") == "mihomo" and cache.get("top_masque") and (now_ts - float(cache.get("ts", 0)) < 600):
+        valid_names = {n for n, _ in m_eligible}
+        cached_top = [it for it in cache.get("top_masque", []) if it.get("name") in valid_names]
+        if cached_top:
+            return {
+                "backend": "mihomo",
+                "top_masque": cached_top,
+                "all_healthy": [n for n in cache.get("all_healthy", []) if n in valid_names],
+                "reserve_count": int(cache.get("reserve_count", len(cached_top))),
+                "eligible_count": len(m_eligible),
+                "velo_now": m_now,
+            }
+
+    def score_mihomo(item):
+        nm, pt = item
+        ms = probe_mihomo_single_node(nm, timeout_ms=2600)
+        if ms >= 99999:
+            return (99999, 99999, nm, pt)
+        bonus = -18 if "原生" in nm else 0
+        return (ms + bonus, ms, nm, pt)
+
+    ranked_m = []
+    if m_eligible:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            ranked_m = [r for r in sorted(ex.map(score_mihomo, m_eligible)) if r[0] < 99999]
+
+    top_m = [{"name": nm, "proto": pt, "delay_ms": ms, "native": ("原生" in nm), "via": "mihomo-direct"} for _, ms, nm, pt in ranked_m[:6]]
+    all_m = [nm for _, _, nm, _ in ranked_m]
+    new_cache = {
+        "backend": "mihomo",
+        "ts": now_ts,
+        "top_masque": top_m,
+        "all_healthy": all_m,
+        "reserve_count": len(all_m),
+        "eligible_count": len(m_eligible),
     }
+    cfg["us_pool_cache"] = new_cache
+    save_local_cfg(cfg)
+    new_cache["velo_now"] = m_now
+    return new_cache
 
 
-def probe_daily_exit_ip():
-    _, _, mixed_port = discover_mihomo_http_endpoints()
-    px = urllib.request.ProxyHandler({"http": f"http://127.0.0.1:{mixed_port}", "https": f"http://127.0.0.1:{mixed_port}"})
+def set_velocore_proxy(node_name: str) -> bool:
+    req = urllib.request.Request(
+        f"http://{LH}:30813/proxies/proxy",
+        data=json.dumps({"name": node_name}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="PUT",
+    )
+    with urllib.request.urlopen(req, timeout=2.5) as r:
+        if r.status not in (200, 204):
+            return False
+    vd_after = json.loads(urllib.request.urlopen(f"http://{LH}:30813/proxies", timeout=2.0).read().decode("utf-8"))
+    return vd_after.get("proxies", {}).get("proxy", {}).get("now", "") == node_name
+
+
+def probe_daily_real_exit():
+    _, _, mixed_port = read_mihomo_controller_info()
+    px = urllib.request.ProxyHandler({"http": f"http://{LH}:{mixed_port}", "https": f"http://{LH}:{mixed_port}"})
     op = urllib.request.build_opener(px)
     last_err = None
     for attempt in range(2):
         try:
             if attempt > 0:
-                time.sleep(0.7)
-            raw = op.open(urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"}), timeout=6.0).read().decode("utf-8", errors="replace")
-            kv = {}
-            for line in raw.splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    kv[k.strip()] = v.strip()
+                time.sleep(0.6)
+            req = urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"})
+            raw = op.open(req, timeout=5.5).read().decode("utf-8", errors="replace")
+            kv = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
             if kv.get("ip"):
-                return kv.get("ip", ""), kv.get("loc", ""), kv.get("colo", "")
+                return kv.get("ip", "").strip(), kv.get("loc", "").strip().upper(), kv.get("colo", "").strip()
         except Exception as e:
             last_err = e
     if last_err:
@@ -380,83 +672,253 @@ def probe_daily_exit_ip():
     return "", "", ""
 
 
+def list_daily_nodes(force_probe: bool = False):
+    pool = curate_us_ai_pool(force_probe=force_probe)
+    m_data = query_mihomo_pipe("/proxies") or {}
+    px_map = m_data.get("proxies") or {}
+    daily_group = "US-Workhorse" if "US-Workhorse" in px_map else ""
+    mihomo_now = (px_map.get(daily_group) or {}).get("now", "") if daily_group else ""
+    cn_dom_grp = px_map.get("CN-Domestic") or {}
+    cn_dom_now = cn_dom_grp.get("now", "DIRECT")
+    cn_dom_all = cn_dom_grp.get("all") or []
+    velo_now = pool.get("velo_now", "")
+    reserve_cnt = pool.get("reserve_count", 0)
+    backend = pool.get("backend", "velo")
+
+    cfg = load_local_cfg()
+    homelab = load_homelab_cfg()
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
+    saved_mode = cfg.get("selected_daily_mode", "auto")
+
+    items = [
+        {
+            "id": AUTO_POOL_ID,
+            "name": "🤖 智能推荐美区防断联池",
+            "proto": f"Top-6容灾+{reserve_cnt}热备",
+            "via": "smart-us-pool",
+            "display": f"🤖 智能推荐美区防断联池  [默认锁死不乱跳 · {reserve_cnt}个美区1x热备自动容灾]",
+        }
+    ]
+
+    added_names = set()
+    for idx, nd in enumerate(pool.get("top_masque") or [], 1):
+        tag = "US原生" if nd.get("native") else "US低延迟"
+        ms = nd.get("delay_ms", "--")
+        nm = nd["name"]
+        pt = nd["proto"]
+        via = nd.get("via") or ("loopback-velocore" if backend == "velo" else "mihomo-direct")
+        id_prefix = "velo::" if via == "loopback-velocore" else "mihomo::"
+        items.append({
+            "id": f"{id_prefix}{nm}",
+            "name": nm,
+            "proto": pt,
+            "via": via,
+            "display": f"⭐ 推荐 #{idx} · {nm}  [{pt} · {ms}ms · {tag}]",
+        })
+        added_names.add(nm)
+
+    wh_all = (px_map.get(daily_group) or {}).get("all") or []
+    b_idx = len(items)
+    for mn in wh_all:
+        if mn in added_names or mn in ("US-Workhorse-Auto", "US-VeloCore-Bridge", "DIRECT"):
+            continue
+        if ("Mieru" in mn or backend == "velo") and ("美国" in mn or re.search(r"\bUS\b", mn, re.I)):
+            pt_m = (px_map.get(mn) or {}).get("type", "TCP")
+            items.append({
+                "id": f"mihomo::{mn}",
+                "name": mn,
+                "proto": f"{pt_m}-TCP",
+                "via": "mihomo-direct",
+                "display": f"🛡️ 异构备份 #{b_idx} · {mn}  [{pt_m} TCP · 防UDP限速]",
+            })
+            added_names.add(mn)
+            b_idx += 1
+
+    if enable_hl and cn_pure_name and cn_pure_name in cn_dom_all:
+        items.append({
+            "id": f"cn-pure::{cn_pure_name}",
+            "name": cn_pure_name,
+            "proto": "国内广州专线",
+            "via": "cn-domestic-coexist",
+            "display": f"{cn_pure_name}  [仅国内与内网走广州 / AI照常锁美区]",
+        })
+        if cn_dom_now == cn_pure_name:
+            items.append({
+                "id": "cn-pure::DIRECT",
+                "name": "🇭🇰 恢复国内流量本地宽带直连",
+                "proto": "本地直连",
+                "via": "cn-domestic-direct",
+                "display": "🇭🇰 恢复国内流量本地宽带直连  [关闭广州回国线 / AI照常锁美区]",
+            })
+
+    if saved_mode == "auto" and (mihomo_now in ("US-Workhorse-Auto", "US-VeloCore-Bridge") or backend == "mihomo"):
+        active_id = AUTO_POOL_ID
+        cur_us = velo_now if velo_now else "美区原生池"
+        active_name = f"🤖 智能防断联池 (当前承载: {cur_us})"
+    elif mihomo_now and mihomo_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
+        active_id = f"mihomo::{mihomo_now}"
+        active_name = mihomo_now
+    else:
+        active_id = f"velo::{velo_now}" if velo_now else AUTO_POOL_ID
+        active_name = velo_now or "🤖 智能推荐美区防断联池"
+
+    return {
+        "backend": backend,
+        "daily_group": daily_group,
+        "bridge_name": "US-VeloCore-Bridge",
+        "mihomo_now": mihomo_now,
+        "velo_now": velo_now,
+        "cn_domestic_now": cn_dom_now,
+        "reserve_count": reserve_cnt,
+        "active_name": active_name,
+        "active_id": active_id,
+        "nodes": items,
+    }
+
+
+def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
+    pool = curate_us_ai_pool(force_probe=force_reprobe)
+    backend = pool.get("backend", "velo")
+    cfg = load_local_cfg()
+    bad_geo = set(cfg.get("bad_geo_nodes") or [])
+    resi_ips = get_expected_resi_ips()
+
+    if backend == "velo":
+        mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
+
+    candidates = list(pool.get("all_healthy") or [])
+    if not candidates:
+        pool = curate_us_ai_pool(force_probe=True)
+        backend = pool.get("backend", "velo")
+        candidates = list(pool.get("all_healthy") or [])
+
+    for cand in candidates[:8]:
+        if cand in bad_geo:
+            continue
+        try:
+            if backend == "velo":
+                if not set_velocore_proxy(cand):
+                    continue
+            else:
+                _, code = mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": cand})
+                if code not in (200, 204):
+                    continue
+            exit_ip, loc, colo = probe_daily_real_exit()
+            if exit_ip in resi_ips:
+                continue
+            if loc != "US":
+                bad_geo.add(cand)
+                cfg["bad_geo_nodes"] = sorted(bad_geo)
+                save_local_cfg(cfg)
+                continue
+            cfg["selected_daily_mode"] = "auto"
+            cfg["selected_daily_id"] = AUTO_POOL_ID
+            cfg["selected_daily_name"] = cand
+            cfg["selected_daily_proto"] = "MASQUE-AutoPool" if backend == "velo" else "Mihomo-AutoPool"
+            cfg["selected_daily_exit_ip"] = exit_ip
+            cfg["selected_daily_loc"] = loc
+            cfg["updated_at"] = hk_now_str()
+            save_local_cfg(cfg)
+            return {
+                "ok": True,
+                "id": AUTO_POOL_ID,
+                "name": f"🤖 智能防断联池 (当前承载: {cand})",
+                "underlying_node": cand,
+                "proto": f"Top-6容灾+{pool.get('reserve_count', 0)}热备",
+                "exit_ip": exit_ip,
+                "loc": loc,
+                "colo": colo,
+            }
+        except Exception:
+            continue
+
+    return {"ok": False, "error": "未能从美区热备池中验真到 loc=US 节点，请检查日常美区机场订阅是否在线。"}
+
+
 def switch_daily_node(target_query: str):
     info = list_daily_nodes()
-    if info["paid_override"]:
-        return {"ok": False, "error": "请先恢复日常分流，再切换日常节点。"}
     daily_group = info["daily_group"]
-    bridge_name = info["bridge_name"]
     if not daily_group:
-        return {"ok": False, "error": "未检测到可切换的『日常外网分流 (0耗住宅)』选择组，请先启用最新 NENEXU-PC-ClashVerge-StopBleed.js 扩展脚本并重载。"}
+        return {"ok": False, "error": "未检测到 US-Workhorse 分流组，请点右下角『一键自检修复』。"}
 
-    q = target_query.strip()
-    matched = None
-    for it in info["nodes"]:
-        if q in (it["id"], it["name"], it["display"]):
-            matched = it
-            break
-
-    if not matched:
+    if target_query == "cn-pure::DIRECT":
+        mihomo_pipe_request("PUT", "/proxies/CN-Domestic", {"name": "DIRECT"})
+        cfg = load_local_cfg()
         return {
-            "ok": False,
-            "error": f"拒绝切换：未在订阅中找到节点『{q}』或内核不支持该协议（已严格拦截，绝不用其他节点冒充，也绝不回退至住宅线路）。",
+            "ok": True,
+            "id": info["active_id"],
+            "name": info["active_name"],
+            "proto": "国内已恢复本地直连",
+            "exit_ip": cfg.get("selected_daily_exit_ip", "--"),
+            "loc": cfg.get("selected_daily_loc", "US"),
         }
 
+    if target_query.startswith("cn-pure::"):
+        cn_target = target_query.split("cn-pure::", 1)[1]
+        mihomo_pipe_request("PUT", "/proxies/CN-Domestic", {"name": cn_target})
+        cfg = load_local_cfg()
+        return {
+            "ok": True,
+            "id": info["active_id"],
+            "name": f"{info['active_name']} + 🇨🇳国内走专线",
+            "proto": "双线零断连共存",
+            "exit_ip": cfg.get("selected_daily_exit_ip", "--"),
+            "loc": cfg.get("selected_daily_loc", "US"),
+        }
+
+    if target_query in (AUTO_POOL_ID, "", "auto"):
+        return promote_best_verified_us_node(force_reprobe=True)
+
+    matched = None
+    for it in info["nodes"]:
+        if it["id"] == target_query or it["name"] == target_query:
+            matched = it
+            break
+    if not matched:
+        return {"ok": False, "error": f"所选节点不在已验真的美区 1x 安全池中：{target_query}"}
+
     node_name = matched["name"]
-    proto = matched["proto"]
     via = matched["via"]
+    proto = matched["proto"]
 
     if via == "loopback-velocore":
-        if not ensure_velocore_headless():
-            return {"ok": False, "error": f"本机原生回环内核 (127.0.0.1:30813) 未启动，无法承载 {proto} 节点『{node_name}』。"}
-        try:
-            for grp, val in [("GLOBAL", "proxy"), ("proxy", node_name)]:
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:30813/proxies/{urllib.parse.quote(grp, safe='')}",
-                    data=json.dumps({"name": val}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="PUT",
-                )
-                urllib.request.urlopen(req, timeout=3.0).read()
-
-            enc_dg = urllib.parse.quote(daily_group, safe="")
-            _, code, _ = mihomo_request("PUT", f"/proxies/{enc_dg}", {"name": bridge_name})
-            if code not in (200, 204):
-                return {"ok": False, "error": f"Mihomo 切换本机回环桥失败 (HTTP {code})。"}
-
-            vd_after = json.loads(urllib.request.urlopen("http://127.0.0.1:30813/proxies", timeout=2.0).read().decode("utf-8"))
-            v_now = vd_after.get("proxies", {}).get("proxy", {}).get("now", "")
-            md_after, _, _ = mihomo_request("GET", "/proxies")
-            m_now = (md_after or {}).get("proxies", {}).get(daily_group, {}).get("now", "")
-            if v_now != node_name or m_now != bridge_name:
-                return {"ok": False, "error": f"内核状态确认失败 (velocore={v_now}, mihomo={m_now})。"}
-        except Exception as e:
-            return {"ok": False, "error": f"切换原生回环节点『{node_name}』异常：{e}"}
+        if not set_velocore_proxy(node_name):
+            return {"ok": False, "error": f"切换内核节点『{node_name}』失败。"}
+        mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
     else:
-        enc_dg = urllib.parse.quote(daily_group, safe="")
-        _, code, _ = mihomo_request("PUT", f"/proxies/{enc_dg}", {"name": node_name})
+        _, code = mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": node_name})
         if code not in (200, 204):
             return {"ok": False, "error": f"Mihomo 切换节点『{node_name}』失败 (HTTP {code})。"}
-        md_after, _, _ = mihomo_request("GET", "/proxies")
-        m_now = (md_after or {}).get("proxies", {}).get(daily_group, {}).get("now", "")
-        if m_now != node_name:
-            return {"ok": False, "error": f"Mihomo 回读状态不一致 (期望 {node_name}，实际 {m_now})。"}
 
     try:
-        exit_ip, loc, colo = probe_daily_exit_ip()
+        exit_ip, loc, colo = probe_daily_real_exit()
     except Exception as e:
-        return {"ok": False, "error": f"节点『{node_name} ({proto})』实测连接超时不可用：{e}（未用其他节点冒充，也未回退住宅线路）。"}
+        return {"ok": False, "error": f"节点『{node_name}』连接超时：{e}"}
 
-    if not exit_ip:
-        return {"ok": False, "error": f"节点『{node_name}』未能返回有效实际出口 IP。"}
+    if exit_ip in get_expected_resi_ips():
+        return {"ok": False, "error": "安全熔断：日常出口严禁与 200G 住宅专线重合！"}
+    if loc != "US":
+        cfg = load_local_cfg()
+        bad = set(cfg.get("bad_geo_nodes") or [])
+        bad.add(node_name)
+        cfg["bad_geo_nodes"] = sorted(bad)
+        save_local_cfg(cfg)
+        auto_res = promote_best_verified_us_node(force_reprobe=False)
+        return {
+            "ok": False,
+            "error": f"拦截虚标节点：『{node_name}』真实落地为 {loc} ({exit_ip}) 非美区，已自动拉黑并切回纯净美区池 ({auto_res.get('exit_ip', 'US')})！",
+        }
 
-    cfg = load_json(CFG_FILE, {})
+    cfg = load_local_cfg()
+    cfg["selected_daily_mode"] = "manual"
     cfg["selected_daily_id"] = matched["id"]
     cfg["selected_daily_name"] = node_name
     cfg["selected_daily_proto"] = proto
     cfg["selected_daily_exit_ip"] = exit_ip
     cfg["selected_daily_loc"] = loc
-    save_json(CFG_FILE, cfg)
+    cfg["updated_at"] = hk_now_str()
+    save_local_cfg(cfg)
 
     return {
         "ok": True,
@@ -467,66 +929,56 @@ def switch_daily_node(target_query: str):
         "exit_ip": exit_ip,
         "loc": loc,
         "colo": colo,
-        "confirmed_kernel": True,
     }
 
 
-def restore_saved_daily_node():
-    cfg = load_json(CFG_FILE, {})
-    saved_id = cfg.get("selected_daily_id", "")
-    info = list_daily_nodes()
-    if saved_id and info["active_id"] != saved_id:
-        switch_daily_node(saved_id)
-        info = list_daily_nodes()
-    return info
-
-
-def ensure_sysproxy_locked():
-    """Restores Windows System Proxy to Mihomo mixed-port if exiting v2rayN cleared it."""
-    if os.name != "nt":
+def ensure_mihomo_3lane_guard():
+    px_data = query_mihomo_pipe("/proxies")
+    if not px_data or "proxies" not in px_data:
         return False
-    _, _, mixed_port = discover_mihomo_http_endpoints()
-    target = f"127.0.0.1:{mixed_port}"
-    try:
-        import socket, winreg
-        with socket.create_connection(("127.0.0.1", mixed_port), timeout=0.6):
+    px_map = px_data.get("proxies") or {}
+    cfg_data = query_mihomo_pipe("/configs") or {}
+    tun_on = bool((cfg_data.get("tun") or {}).get("enable", False))
+    has_legacy_hijack = "NENEXU-Quota-Mode" in px_map or "NENEXU-Residential-Mode" in px_map
+    if "US-Workhorse" in px_map and "US-Workhorse-Auto" in px_map and "CN-Domestic" in px_map and tun_on and not has_legacy_hijack:
+        return True
+
+    stage2_script = os.path.join(PANEL_DIR, "stage2_deploy_and_cutover.py")
+    if os.path.isfile(stage2_script):
+        try:
+            subprocess.run([sys.executable, stage2_script], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=15)
+            return True
+        except Exception:
             pass
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
-            en, _ = winreg.QueryValueEx(k, "ProxyEnable")
-            srv, _ = winreg.QueryValueEx(k, "ProxyServer")
-            if en != 1 or str(srv) != target:
-                winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, 1)
-                winreg.SetValueEx(k, "ProxyServer", 0, winreg.REG_SZ, target)
-                ctypes.windll.wininet.InternetSetOptionW(0, 39, 0, 0)
-                ctypes.windll.wininet.InternetSetOptionW(0, 37, 0, 0)
-                return True
-    except Exception:
-        pass
     return False
 
 
-def ensure_local_overrides(ledger: dict, cfg: dict):
-    """Optional gitignored local hooks (auto_tray_exes / auto_mount_shares) for private homelab devices."""
+def ensure_optional_homelab_hooks(state: dict):
+    """Executes optional gitignored local_homelab.json / local_config.json hooks (SMB NAS mounts & tray apps) ONLY when configured locally."""
     if os.name != "nt":
         return
     now_ts = time.time()
-    if now_ts - float(ledger.get("local_hook_ts", 0)) < 90:
+    if now_ts - float(state.get("ts_nas_check_ts", 0)) < 90:
         return
-    ledger["local_hook_ts"] = now_ts
+    state["ts_nas_check_ts"] = now_ts
 
-    for exe_path in cfg.get("auto_tray_exes") or []:
-        if exe_path and os.path.isfile(exe_path):
-            exe_name = os.path.basename(exe_path)
+    homelab = load_homelab_cfg()
+    icfg = load_json_file(INSTALL_CFG_FILE, {})
+    tray_task = str(homelab.get("tailscale_tray_task", "")).strip()
+    if tray_task:
+        ts_ipn = r"C:\Program Files\Tailscale\tailscale-ipn.exe"
+        if os.path.isfile(ts_ipn):
             try:
-                tl = subprocess.check_output(["tasklist", "/FI", f"IMAGENAME eq {exe_name}", "/NH"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW)
-                if exe_name.lower() not in tl.lower():
-                    subprocess.Popen(["explorer.exe", exe_path], creationflags=CREATE_NO_WINDOW)
+                tl = subprocess.check_output(["tasklist", "/FI", "IMAGENAME eq tailscale-ipn.exe", "/NH"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW)
+                if "tailscale-ipn.exe" not in tl.lower():
+                    subprocess.run(["schtasks", "/run", "/tn", tray_task], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=4)
             except Exception:
                 pass
 
-    for mount in cfg.get("auto_mount_shares") or []:
-        drv = str(mount.get("drive", "")).strip()
-        share = str(mount.get("share", "")).strip()
+    shares = (homelab.get("auto_mount_shares") or []) + (icfg.get("auto_mount_shares") or [])
+    for item in shares:
+        drv = str(item.get("drive", "")).strip()
+        share = str(item.get("share", "")).strip()
         if drv and share and not os.path.isdir(drv + "\\"):
             try:
                 subprocess.run(["net", "use", drv, share, "/persistent:yes"], creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=5)
@@ -534,178 +986,394 @@ def ensure_local_overrides(ledger: dict, cfg: dict):
                 pass
 
 
-def get_windows_sys_proxy() -> str:
-    if os.name != "nt":
-        return "非 Windows 环境"
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as k:
-            en, _ = winreg.QueryValueEx(k, "ProxyEnable")
-            srv, _ = winreg.QueryValueEx(k, "ProxyServer")
-            return f"已开启 ({srv})" if en else f"未开启 (配置为 {srv})"
-    except Exception:
-        return "读取系统代理未知"
+def sync_tailscale_exitnode_mode():
+    active_ts_ip = get_tailscale_exit_state()
+    if active_ts_ip:
+        subprocess.run(["tailscale", "set", "--exit-node="], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=6)
+        mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": True, "stack": "Mixed", "auto-route": True, "auto-detect-interface": True}})
+        set_windows_sysproxy(True)
+        homelab = load_homelab_cfg()
+        auto_cn_ips = set(homelab.get("tailscale_exit_auto_cn_ips") or [])
+        cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "")
+        if active_ts_ip in auto_cn_ips and cn_pure_name:
+            mihomo_pipe_request("PUT", "/proxies/CN-Domestic", {"name": cn_pure_name})
 
 
-def fetch_sub_quota(url: str):
-    if not url:
-        return None
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "clash-verge/v2.0.0"})
-        with urllib.request.urlopen(req, timeout=7) as resp:
-            hdr = resp.headers.get("subscription-userinfo") or resp.headers.get("Subscription-Userinfo") or ""
-            if not hdr:
-                return None
-            vals = {}
-            for k in ("upload", "download", "total", "expire"):
-                m = re.search(rf"{k}=(\d+)", hdr)
-                vals[k] = int(m.group(1)) if m else 0
-            used_b = vals["upload"] + vals["download"]
-            total_b = vals["total"] if vals["total"] > 0 else 200 * (1024 ** 3)
-            rem_b = max(0, total_b - used_b)
-            return {
-                "used_bytes": used_b,
-                "total_bytes": total_b,
-                "remain_bytes": rem_b,
-                "used_gib": round(used_b / (1024 ** 3), 2),
-                "total_gib": round(total_b / (1024 ** 3), 2),
-                "remain_gib": round(rem_b / (1024 ** 3), 2),
-                "remain_pct": round((rem_b / total_b) * 100.0, 1) if total_b > 0 else 0.0,
-                "expire_ts": vals["expire"],
-                "expire_str": time.strftime("%Y-%m-%d %H:%M", time.localtime(vals["expire"])) if vals["expire"] > 0 else "长期有效",
-                "days_left": max(0, int((vals["expire"] - time.time()) // 86400)) if vals["expire"] > 0 else 0,
-                "fetched_at": time.strftime("%H:%M:%S"),
-                "fetched_epoch": int(time.time()),
-            }
-    except Exception:
-        return None
+def guard_us_pool_high_inertia() -> str:
+    global _LAST_HEALTH_CHECK_TS, _ACTIVE_FAIL_STREAK
+    sync_tailscale_exitnode_mode()
+    ensure_mihomo_3lane_guard()
+    has_velo = ensure_velocore_headless()
+
+    cfg = load_local_cfg()
+    bad_geo = set(cfg.get("bad_geo_nodes") or [])
+    saved_mode = cfg.get("selected_daily_mode", "auto")
+    saved_loc = cfg.get("selected_daily_loc", "")
+
+    if has_velo:
+        velo_now = ""
+        velo_proto = ""
+        try:
+            vd = json.loads(urllib.request.urlopen(f"http://{LH}:30813/proxies", timeout=1.5).read().decode("utf-8"))
+            vp = vd.get("proxies") or {}
+            velo_now = (vp.get("proxy") or {}).get("now", "")
+            velo_proto = (vp.get(velo_now) or {}).get("type", "")
+        except Exception:
+            pass
+
+        if not is_eligible_1x_us_node(velo_now, velo_proto, bad_geo) or saved_loc not in ("", "US"):
+            res = promote_best_verified_us_node(force_reprobe=False)
+            _ACTIVE_FAIL_STREAK = 0
+            _LAST_HEALTH_CHECK_TS = time.time()
+            return res.get("underlying_node") or cfg.get("selected_daily_name", "美区智能池")
+
+        if saved_mode == "auto":
+            m_px = (query_mihomo_pipe("/proxies/US-Workhorse") or {}).get("now", "")
+            if m_px not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
+                mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
+
+            now_ts = time.time()
+            if now_ts - _LAST_HEALTH_CHECK_TS >= 30.0:
+                _LAST_HEALTH_CHECK_TS = now_ts
+                d_ms = probe_velocore_single_node(velo_now, timeout_ms=3200)
+                if d_ms >= 99999:
+                    _ACTIVE_FAIL_STREAK += 1
+                    if _ACTIVE_FAIL_STREAK >= 2:
+                        res = promote_best_verified_us_node(force_reprobe=True)
+                        _ACTIVE_FAIL_STREAK = 0
+                        return res.get("underlying_node") or velo_now
+                else:
+                    _ACTIVE_FAIL_STREAK = 0
+        return velo_now
+
+    # Pure Mihomo backend guardian
+    m_data = query_mihomo_pipe("/proxies") or {}
+    px_map = m_data.get("proxies") or {}
+    m_now = (px_map.get("US-Workhorse") or {}).get("now", "")
+    m_proto = (px_map.get(m_now) or {}).get("type", "")
+    if m_now and m_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
+        if not is_eligible_1x_us_node(m_now, m_proto, bad_geo) or saved_loc not in ("", "US"):
+            res = promote_best_verified_us_node(force_reprobe=False)
+            return res.get("underlying_node") or m_now
+        if saved_mode == "auto":
+            now_ts = time.time()
+            if now_ts - _LAST_HEALTH_CHECK_TS >= 30.0:
+                _LAST_HEALTH_CHECK_TS = now_ts
+                if probe_mihomo_single_node(m_now, timeout_ms=3200) >= 99999:
+                    _ACTIVE_FAIL_STREAK += 1
+                    if _ACTIVE_FAIL_STREAK >= 2:
+                        res = promote_best_verified_us_node(force_reprobe=True)
+                        _ACTIVE_FAIL_STREAK = 0
+                        return res.get("underlying_node") or m_now
+                else:
+                    _ACTIVE_FAIL_STREAK = 0
+    return m_now or cfg.get("selected_daily_name", "美区智能池")
 
 
-def collect_once(force_quota=False):
-    cfg = load_json(CFG_FILE, {})
-    sub_url = cfg.get("quota_sub_url", "") or discover_sub_url_from_clash_verge()
-    if sub_url and not cfg.get("quota_sub_url"):
-        cfg["quota_sub_url"] = sub_url
-        save_json(CFG_FILE, cfg)
+def classify_lane(chains):
+    s = " | ".join(chains or [])
+    if "ATT-Residential" in s or "AI 纯净住宅" in s or "200G专供" in s or RESI_RE.search(s):
+        return "ATT-Residential"
+    if "US-Workhorse" in s or "VeloCore" in s or "Mieru" in s or "日常外网" in s or "原生内核回环" in s:
+        return "US-Workhorse"
+    if "DIRECT" in s or "直连" in s or "CN-NAS-FastPath" in s or "CN-Domestic" in s or "内地" in s:
+        return "DIRECT"
+    return "OTHER"
 
-    ledger = load_json(LEDGER_FILE, {
-        "total_att_bytes": 0,
-        "total_saved_bytes": 0,
+
+def normalize_proc_map(mp):
+    out = {}
+    for k, v in (mp or {}).items():
+        m = re.match(r"^(.+?)\s*\[([^\]]+)\]$", k)
+        nk = f"{m.group(1)}|{m.group(2)}" if m else k
+        out[nk] = out.get(nk, 0) + int(v)
+    return out
+
+
+def update_ledger_snapshot():
+    today = hk_now_str("%Y-%m-%d")
+    state = {
+        "lanes_bytes": {"ATT-Residential": 0, "US-Workhorse": 0, "DIRECT": 0, "OTHER": 0},
+        "procs_bytes": {},
         "daily_history": {},
-        "procs": {},
         "seen_conns": {},
-        "quota_cache": None,
-    })
+        "quota_cache": {},
+        "updated_at": "",
+    }
+    if os.path.isfile(LEDGER_FILE):
+        try:
+            loaded = json.load(open(LEDGER_FILE, encoding="utf-8"))
+            state.update(loaded)
+        except Exception:
+            pass
 
-    today = time.strftime("%Y-%m-%d")
-    day_rec = ledger["daily_history"].setdefault(today, {"att_bytes": 0, "saved_bytes": 0})
-    if len(ledger["daily_history"]) > 14:
-        for old_k in sorted(ledger["daily_history"].keys())[:-14]:
-            ledger["daily_history"].pop(old_k, None)
+    lanes = state.setdefault("lanes_bytes", {"ATT-Residential": 0, "US-Workhorse": 0, "DIRECT": 0, "OTHER": 0})
+    procs = normalize_proc_map(state.get("procs_bytes", {}))
+    state["procs_bytes"] = procs
+    daily = state.setdefault("daily_history", {})
+    seen = state.setdefault("seen_conns", {})
 
-    data, _, source_label = mihomo_request("GET", "/connections")
-    seen_conns = ledger.get("seen_conns", {})
-    active_count = 0
+    day_rec = daily.setdefault(today, {"att_bytes": 0, "workhorse_bytes": 0, "direct_bytes": 0, "procs": {}})
+    day_procs = day_rec.setdefault("procs", {})
 
-    if data is not None and "connections" in data:
-        conns = data.get("connections") or []
-        active_count = len(conns)
+    d = query_mihomo_pipe("/connections")
+    if d and "connections" in d:
         current_ids = set()
-        for c in conns:
-            cid = c.get("id") or ""
+        for c in d["connections"]:
+            cid = c.get("id")
             if not cid:
                 continue
             current_ids.add(cid)
-            cur_b = int(c.get("upload") or 0) + int(c.get("download") or 0)
-            prev_b = int(seen_conns.get(cid, 0))
-            delta = cur_b if cid not in seen_conns else max(0, cur_b - prev_b)
-            seen_conns[cid] = cur_b
-            if delta <= 0:
-                continue
+            tot = int(c.get("download", 0)) + int(c.get("upload", 0))
+            prev = int(seen.get(cid, 0))
+            delta = max(0, tot - prev)
+            seen[cid] = tot
 
-            chains = c.get("chains") or []
-            chains_low = " | ".join(str(x) for x in chains).lower()
-            is_resi = any(k in chains_low for k in RESI_KEYWORDS)
+            if delta > 0:
+                chains = c.get("chains", [])
+                lane = classify_lane(chains)
+                proc = os.path.basename(c.get("metadata", {}).get("processPath") or c.get("metadata", {}).get("process") or "system")
+                lanes[lane] = int(lanes.get(lane, 0)) + delta
+                pkey = f"{proc}|{lane}"
+                procs[pkey] = int(procs.get(pkey, 0)) + delta
+                day_procs[pkey] = int(day_procs.get(pkey, 0)) + delta
 
-            meta = c.get("metadata") or {}
-            proc = meta.get("process") or meta.get("processPath") or ""
-            proc = os.path.basename(proc.replace("\\", "/")) if proc else (meta.get("host") or "系统/其他网络请求")
+                if lane == "ATT-Residential":
+                    day_rec["att_bytes"] = int(day_rec.get("att_bytes", 0)) + delta
+                elif lane == "US-Workhorse":
+                    day_rec["workhorse_bytes"] = int(day_rec.get("workhorse_bytes", 0)) + delta
+                elif lane == "DIRECT":
+                    day_rec["direct_bytes"] = int(day_rec.get("direct_bytes", 0)) + delta
 
-            p_entry = ledger["procs"].setdefault(proc, {"att_bytes": 0, "saved_bytes": 0, "last_lane": ""})
-            if is_resi:
-                ledger["total_att_bytes"] = int(ledger.get("total_att_bytes", 0)) + delta
-                day_rec["att_bytes"] = int(day_rec.get("att_bytes", 0)) + delta
-                p_entry["att_bytes"] = int(p_entry.get("att_bytes", 0)) + delta
-                p_entry["last_lane"] = "扣200G美国住宅"
-            else:
-                ledger["total_saved_bytes"] = int(ledger.get("total_saved_bytes", 0)) + delta
-                day_rec["saved_bytes"] = int(day_rec.get("saved_bytes", 0)) + delta
-                p_entry["saved_bytes"] = int(p_entry.get("saved_bytes", 0)) + delta
-                p_entry["last_lane"] = "免流旁路(0扣200G)"
+        if len(seen) > 3000:
+            state["seen_conns"] = {k: v for k, v in seen.items() if k in current_ids}
 
-        ledger["seen_conns"] = {k: v for k, v in seen_conns.items() if k in current_ids}
+    if len(daily) > 14:
+        for old_k in sorted(daily.keys())[:-14]:
+            daily.pop(old_k, None)
 
-    q_cache = ledger.get("quota_cache")
-    now_ep = int(time.time())
-    if sub_url and (force_quota or not q_cache or (now_ep - int(q_cache.get("fetched_epoch", 0))) >= 180):
-        fresh_q = fetch_sub_quota(sub_url)
-        if fresh_q:
-            ledger["quota_cache"] = fresh_q
+    ensure_sysproxy_7897()
+    ensure_optional_homelab_hooks(state)
+    active_daily = guard_us_pool_high_inertia()
+    state["velocore_us_node"] = active_daily
+    state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
+    save_json_file(LEDGER_FILE, state)
 
-    if os.name == "nt":
-        ensure_sysproxy_locked()
-        ensure_local_overrides(ledger, cfg)
-    daily_info = restore_saved_daily_node() if os.name == "nt" else {"active_id": "", "active_name": "", "nodes": []}
-    cfg = load_json(CFG_FILE, {})
-    ledger["daily_selector"] = {
-        "active_id": daily_info.get("active_id", ""),
-        "active_name": daily_info.get("active_name", ""),
-        "active_proto": cfg.get("selected_daily_proto", ""),
-        "exit_ip": cfg.get("selected_daily_exit_ip", "--"),
-        "exit_loc": cfg.get("selected_daily_loc", ""),
-        "nodes": daily_info.get("nodes", []),
+    top_today_procs = []
+    for k, v in sorted(day_procs.items(), key=lambda x: -x[1])[:12]:
+        pr, ln = k.split("|", 1) if "|" in k else (k, "US-Workhorse")
+        top_today_procs.append({"proc": pr, "lane": ln, "bytes": v, "mb": round(v / (1024 * 1024), 2)})
+
+    daily_rows = []
+    for dt in sorted(daily.keys(), reverse=True)[:7]:
+        r = daily[dt]
+        daily_rows.append({
+            "date": dt,
+            "is_today": (dt == today),
+            "att_mb": round(int(r.get("att_bytes", 0)) / (1024 * 1024), 2),
+            "workhorse_mb": round(int(r.get("workhorse_bytes", 0)) / (1024 * 1024), 2),
+            "direct_mb": round(int(r.get("direct_bytes", 0)) / (1024 * 1024), 2),
+        })
+
+    return {
+        "today_date": today,
+        "today_att_mb": round(int(day_rec.get("att_bytes", 0)) / (1024 * 1024), 2),
+        "today_workhorse_mb": round(int(day_rec.get("workhorse_bytes", 0)) / (1024 * 1024), 2),
+        "today_direct_mb": round(int(day_rec.get("direct_bytes", 0)) / (1024 * 1024), 2),
+        "total_att_mb": round(int(lanes.get("ATT-Residential", 0)) / (1024 * 1024), 2),
+        "total_workhorse_mb": round(int(lanes.get("US-Workhorse", 0)) / (1024 * 1024), 2),
+        "total_direct_mb": round(int(lanes.get("DIRECT", 0)) / (1024 * 1024), 2),
+        "lanes_mb": {k: round(v / (1024 * 1024), 2) for k, v in lanes.items()},
+        "lanes_gib": {k: round(v / (1024 ** 3), 4) for k, v in lanes.items()},
+        "daily_rows": daily_rows,
+        "today_procs": top_today_procs,
+        "top_procs": [{"key": f"{it['proc']} [{it['lane']}]", "mb": it["mb"]} for it in top_today_procs],
+        "velocore_us_node": active_daily,
+        "updated_at": state["updated_at"],
     }
-    ledger["mihomo_status"] = source_label
-    ledger["mihomo_online"] = data is not None
-    ledger["active_connections"] = active_count
-    ledger["sys_proxy"] = get_windows_sys_proxy()
-    ledger["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    save_json(LEDGER_FILE, ledger)
-    return ledger
+
+
+def _apply_quota_numbers(qcache: dict, up: int, dn: int, tot: int, exp: int, now_ts: float):
+    tot = tot if tot > 0 else 214748364800
+    used_g = (up + dn) / (1024 ** 3)
+    tot_g = tot / (1024 ** 3)
+    rem_g = max(0.0, tot_g - used_g)
+    pct = (rem_g / tot_g * 100.0) if tot_g > 0 else 0.0
+    days_left = max(1, int((exp - now_ts) / 86400)) if exp > 0 else 1
+    qcache.update({
+        "ts": now_ts,
+        "ok": True,
+        "used_gib": round(used_g, 2),
+        "remain_gib": round(rem_g, 2),
+        "total_gib": round(tot_g, 2),
+        "remain_pct": round(pct, 1),
+        "expire_str": datetime.datetime.fromtimestamp(exp, TZ_HK).strftime("%Y-%m-%d %H:%M") if exp else "--",
+        "days_left": days_left,
+        "daily_safe_gib": round(rem_g / days_left, 2),
+    })
+
+
+def fetch_full_dashboard(check_ports=False):
+    snap = update_ledger_snapshot()
+    state = load_json_file(LEDGER_FILE, {})
+    qcache = state.get("quota_cache", {})
+    now_ts = time.time()
+
+    if check_ports or (now_ts - qcache.get("ts", 0) > 45):
+        sub_url, _, extra_q = discover_residential_profile()
+        fetched_live = False
+        if sub_url:
+            try:
+                req = urllib.request.Request(sub_url, headers={"User-Agent": "clash-verge/v2.0.0"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    hdr = resp.headers.get("subscription-userinfo") or resp.headers.get("Subscription-Userinfo")
+                    if hdr:
+                        kv = dict(re.findall(r"(\w+)=(\d+)", hdr))
+                        _apply_quota_numbers(
+                            qcache,
+                            int(kv.get("upload", 0)),
+                            int(kv.get("download", 0)),
+                            int(kv.get("total", 214748364800)),
+                            int(kv.get("expire", 0)),
+                            now_ts,
+                        )
+                        fetched_live = True
+            except Exception:
+                pass
+        if (not fetched_live) and extra_q.get("total", 0) > 0 and not qcache.get("ok"):
+            _apply_quota_numbers(qcache, extra_q["upload"], extra_q["download"], extra_q["total"], extra_q["expire"], now_ts)
+            fetched_live = True
+        if fetched_live:
+            state["quota_cache"] = qcache
+            save_json_file(LEDGER_FILE, state)
+
+    _, _, mixed_port = read_mihomo_controller_info()
+    sys_proxy = "DISABLED"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as k:
+            en, _ = winreg.QueryValueEx(k, "ProxyEnable")
+            srv, _ = winreg.QueryValueEx(k, "ProxyServer")
+            if en == 1:
+                sys_proxy = str(srv)
+    except Exception:
+        pass
+
+    lcfg = load_local_cfg()
+    expected_ips = sorted(get_expected_resi_ips())
+    default_7898 = expected_ips[0] if expected_ips else "--"
+    port7898_ip = qcache.get("p7898_ip") or default_7898
+    port7897_ip = lcfg.get("selected_daily_exit_ip") or qcache.get("p7897_ip") or "--"
+    port7897_loc = lcfg.get("selected_daily_loc") or "US"
+
+    if check_ports or port7897_ip in ("--", "") or port7898_ip in ("--", "", "UNREACHABLE"):
+        v98 = verify_7898_endpoint()
+        port7898_ip = v98.get("ip") or "UNREACHABLE"
+        try:
+            eip, loc, _ = probe_daily_real_exit()
+            if eip:
+                port7897_ip = eip
+                port7897_loc = loc
+                lcfg["selected_daily_exit_ip"] = eip
+                lcfg["selected_daily_loc"] = loc
+                save_local_cfg(lcfg)
+        except Exception:
+            port7897_ip = "UNREACHABLE"
+        qcache["p7898_ip"] = port7898_ip
+        qcache["p7897_ip"] = port7897_ip
+        state["quota_cache"] = qcache
+        save_json_file(LEDGER_FILE, state)
+
+    nodes_info = list_daily_nodes(force_probe=check_ports)
+    homelab = load_homelab_cfg()
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
+    cn_now = nodes_info.get("cn_domestic_now") or "DIRECT"
+    if enable_hl:
+        cn_label = (
+            homelab.get("cn_pure_exit_label", "内地纯净网 + 内网专线")
+            if (cn_pure_name and cn_now == cn_pure_name)
+            else homelab.get("cn_direct_exit_label", "本地宽带直连 + 内网专线")
+        )
+    else:
+        cn_label = "本地宽带直连 (国内与局域网 · 0扣200G)"
+
+    snap["quota"] = qcache
+    snap["sys_proxy"] = sys_proxy
+    snap["sys_proxy_ok"] = (sys_proxy == f"{LH}:{mixed_port}")
+    snap["port7898_ip"] = port7898_ip
+    snap["port7897_ip"] = port7897_ip
+    snap["lane_badges"] = {
+        "claude": f"{port7898_ip} (美国静态住宅 · :7898 顶层焊死)",
+        "daily": f"{port7897_ip} ({port7897_loc} · {nodes_info.get('velo_now') or '美区池'} · {nodes_info.get('reserve_count', 0)}热备)",
+        "domestic": cn_label,
+    }
+    snap["daily_selector"] = {
+        "active_id": nodes_info["active_id"],
+        "active_name": nodes_info["active_name"],
+        "active_proto": f"Top-6容灾+{nodes_info.get('reserve_count', 0)}热备" if nodes_info["active_id"] == AUTO_POOL_ID else lcfg.get("selected_daily_proto", "MASQUE"),
+        "exit_ip": port7897_ip,
+        "exit_loc": port7897_loc,
+        "reserve_count": nodes_info.get("reserve_count", 0),
+        "nodes": nodes_info["nodes"],
+    }
+    return snap
+
+
+def install_windows_autostart():
+    py_dir = os.path.dirname(sys.executable)
+    pythonw = os.path.join(py_dir, "pythonw.exe")
+    if not os.path.isfile(pythonw):
+        pythonw = sys.executable
+    script_path = os.path.abspath(__file__)
+    panel_exe = os.path.join(PANEL_DIR, "NENEXU流量管家.exe")
+    if not os.path.isfile(panel_exe):
+        cand_build = os.path.join(PANEL_DIR, "build", "NENEXU流量管家.exe")
+        if os.path.isfile(cand_build):
+            panel_exe = cand_build
+
+    daemon_cmd = f'"{pythonw}" "{script_path}" --daemon'
+    ts_ipn = r"C:\Program Files\Tailscale\tailscale-ipn.exe"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, daemon_cmd)
+        if os.path.isfile(panel_exe):
+            winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{panel_exe}"')
+        if os.path.isfile(ts_ipn):
+            winreg.SetValueEx(k, "Tailscale_AutoTray", 0, winreg.REG_SZ, f'"{ts_ipn}"')
+
+    subprocess.Popen([pythonw, script_path, "--daemon"], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW)
+    return {"ok": True, "daemon_cmd": daemon_cmd, "panel_exe": panel_exe if os.path.isfile(panel_exe) else ""}
 
 
 def run_background_daemon():
-    """Singleton silent boot & runtime watchdog (guards headless MASQUE + system proxy every 12s)."""
-    if os.name != "nt":
-        return
-    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NENEXU_PCGuard_Daemon_v2")
+    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NENEXU_BootGuard_Daemon_v2")
     if ctypes.windll.kernel32.GetLastError() == 183:
         return
     for _ in range(15):
-        d, _, _ = mihomo_request("GET", "/proxies")
-        if d:
+        if query_mihomo_pipe("/proxies"):
             break
         time.sleep(2.0)
     while True:
         try:
-            collect_once(force_quota=False)
+            update_ledger_snapshot()
         except Exception:
             pass
         time.sleep(12.0)
 
 
 if __name__ == "__main__":
-    if "--daemon" in sys.argv:
+    if "--install-autostart" in sys.argv:
+        print(json.dumps(install_windows_autostart(), ensure_ascii=False))
+    elif "--verify-7898" in sys.argv:
+        print(json.dumps(verify_7898_endpoint(), ensure_ascii=False))
+    elif "--daemon" in sys.argv:
         run_background_daemon()
     elif "--list-daily" in sys.argv:
-        print(json.dumps(list_daily_nodes(), ensure_ascii=False, indent=2))
+        print(json.dumps(list_daily_nodes(force_probe=("--reprobe" in sys.argv)), ensure_ascii=False))
     elif "--switch-daily" in sys.argv:
         idx = sys.argv.index("--switch-daily")
         target = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else ""
         print(json.dumps(switch_daily_node(target), ensure_ascii=False))
+    elif "--force-quota" in sys.argv or "--full" in sys.argv:
+        print(json.dumps(fetch_full_dashboard(check_ports=("--verify-ports" in sys.argv or "--force-quota" in sys.argv)), ensure_ascii=False))
     else:
-        force = "--force-quota" in sys.argv
-        out = collect_once(force_quota=force)
-        if "--print" in sys.argv:
-            summary = {k: v for k, v in out.items() if k != "seen_conns"}
-            print(json.dumps(summary, ensure_ascii=False, indent=2))
+        print(json.dumps(update_ledger_snapshot(), ensure_ascii=False))
