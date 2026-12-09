@@ -246,14 +246,17 @@ def upgrade_headless_netguard() -> bool:
     secret = m_sec.group(1).strip().strip("'\"") if m_sec else ""
     ec_http = m_ec.group(1).strip() if m_ec else f"{LH}:9097"
 
-    # 1) Strip legacy DIRECT rules on IP-echo probes & poisoned 1060sk
+    # 1) Strip legacy DIRECT rules on IP-echo probes & Google-CN-poisoned Mieru nodes (1060sk / 1061sk)
     cleaned_lines = []
     for line in txt.splitlines():
         s = line.strip()
-        if "US-Mieru-美国1060sk" in s:
+        if s.startswith("-") and ("US-Mieru-美国1060sk" in s or "US-Mieru-美国1061sk" in s):
             continue
         if any(f",{d},DIRECT" in s or f",{d},CN-Domestic" in s for d in PROBE_ECHO_DOMAINS):
             continue
+        for bad_m in ("US-Mieru-美国1060sk", "US-Mieru-美国1061sk"):
+            line = re.sub(rf',\s*["\']?{re.escape(bad_m)}["\']?', "", line)
+            line = re.sub(rf'["\']?{re.escape(bad_m)}["\']?\s*,\s*', "", line)
         cleaned_lines.append(line)
     txt = "\n".join(cleaned_lines) + "\n"
 
@@ -284,6 +287,7 @@ def upgrade_headless_netguard() -> bool:
 
     open(cfg_p, "w", encoding="utf-8").write(txt)
     resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"path": cfg_p}).encode("utf-8"))
+    mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
     mihomo_control_call("POST", "/cache/fakeip/flush", secret, ec_http)
     mihomo_control_call("DELETE", "/connections", secret, ec_http)
     print("NETGUARD_SSOT_RELOAD:", resp.splitlines()[0] if resp else "OK")

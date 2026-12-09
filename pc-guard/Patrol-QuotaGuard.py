@@ -36,7 +36,7 @@ RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
 BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
 BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963)", re.I)
-BAD_AI_IP_PREFIXES = ("154.83.", "182.16.69.")
+BAD_AI_IP_PREFIXES = ("154.83.", "182.16.69.", "38.143.109.")
 IPV4_RE = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3})\b")
 DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -438,7 +438,8 @@ def ensure_velocore_headless():
     raw_conf = open(v_conf, encoding="utf-8", errors="replace").read()
     raw_conf = re.sub(r"(?m)^mixed-listen\s*=.*$", f"mixed-listen = {LH}:30808", raw_conf)
     raw_conf = re.sub(r"(?m)^api-listen\s*=.*$", f"api-listen = {LH}:30813", raw_conf)
-    raw_conf = re.sub(r"(?m)^ruleset-update-interval\s*=.*$", "ruleset-update-interval = 14400", raw_conf)
+    raw_conf = re.sub(r"(?m)^mode\s*=.*$", "mode = global", raw_conf)
+    raw_conf = re.sub(r"(?ms)^\[Rule\].*?(?=^\[|\Z)", "[Rule]\nFINAL,proxy\n\n", raw_conf)
     raw_conf = re.sub(r"(?ms)(\[Tun\][^\[]*?enable\s*=\s*)true", r"\1false", raw_conf)
     headless_conf = os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")
     open(headless_conf, "w", encoding="utf-8").write(raw_conf)
@@ -729,9 +730,12 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
                         return ip, "CN_POISONED", colo
                 except Exception:
                     pass
-                g_resp = op.open(urllib.request.Request("https://www.google.com/generate_204", headers={"User-Agent": "Mozilla/5.0"}), timeout=3.8)
+                g_resp = op.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": "Mozilla/5.0"}), timeout=4.2)
+                g_host = (urllib.parse.urlparse(g_resp.geturl()).hostname or "").lower()
                 if g_resp.status not in (200, 204):
                     return ip, "GOOGLE_BLOCKED", colo
+                if g_host and g_host != "www.google.com":
+                    return ip, "CN_POISONED", colo
             return ip, loc, colo
         except Exception as e:
             last_err = e
