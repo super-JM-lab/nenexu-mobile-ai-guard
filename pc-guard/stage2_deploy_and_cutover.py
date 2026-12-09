@@ -366,8 +366,11 @@ def main():
         "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
         "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
         # Antigravity Go Backend & Claude Residential Domains
+        "PROCESS-NAME,Antigravity.exe,US-Workhorse",
         "PROCESS-NAME,language_server.exe,US-Workhorse",
         "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
+        "PROCESS-NAME,ChatGPT.exe,US-Workhorse",
+        "PROCESS-NAME,Codex.exe,US-Workhorse",
         "DOMAIN-SUFFIX,anthropic.com,ATT-Residential",
         "DOMAIN-SUFFIX,claude.ai,ATT-Residential",
         "DOMAIN-SUFFIX,claude.com,ATT-Residential",
@@ -497,7 +500,7 @@ function main(config, profileName) {{
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
     {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
-    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cloudcode-pa.googleapis.com", interval: 90, lazy: false, proxies: whNames }},
+    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }}
   ];
   config.rules = {json.dumps(rules_list, ensure_ascii=False, indent=2)};
@@ -626,8 +629,8 @@ proxy-groups:
     proxies: {json.dumps(["US-Workhorse-Auto", *wh_names], ensure_ascii=False)}
   - name: US-Workhorse-Auto
     type: fallback
-    url: https://cloudcode-pa.googleapis.com
-    interval: 90
+    url: https://www.gstatic.com/generate_204
+    interval: 180
     lazy: false
     proxies: {json.dumps(wh_names, ensure_ascii=False)}
   - name: CN-Domestic

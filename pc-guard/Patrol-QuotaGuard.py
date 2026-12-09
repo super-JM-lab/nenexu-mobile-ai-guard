@@ -35,7 +35,10 @@ AUTO_POOL_ID = "auto::smart-us-pool"
 RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
 BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
+BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963)", re.I)
+BAD_AI_IP_PREFIXES = ("154.83.", "182.16.69.")
 IPV4_RE = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3})\b")
+DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 _LAST_HEALTH_CHECK_TS = 0.0
 _ACTIVE_FAIL_STREAK = 0
@@ -56,10 +59,19 @@ def load_json_file(path, default):
 
 
 def save_json_file(path, obj):
-    tmp = path + ".tmp"
+    tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    for attempt in range(4):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.08 * (attempt + 1))
+    try:
+        os.remove(tmp)
+    except Exception:
+        pass
 
 
 def load_local_cfg():
@@ -386,10 +398,23 @@ def ensure_velocore_headless():
     """Ensures loopback native kernel (127.0.0.1:30808 + 127.0.0.1:30813) is alive if v2rayN/velocore exists on this PC."""
     api = f"http://{LH}:30813/proxies"
     try:
-        urllib.request.urlopen(api, timeout=0.9).read(64)
+        DIRECT_OPENER.open(api, timeout=2.6).read(64)
         return True
     except Exception:
         pass
+
+    if os.name == "nt":
+        try:
+            tl = subprocess.check_output(["tasklist", "/FI", "IMAGENAME eq velocore.exe", "/NH"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=2.5)
+            if "velocore.exe" in tl.lower():
+                time.sleep(0.6)
+                try:
+                    DIRECT_OPENER.open(api, timeout=2.6).read(64)
+                    return True
+                except Exception:
+                    return True
+        except Exception:
+            pass
 
     v_exe, v_conf = discover_velocore_paths()
     if not v_exe or not v_conf:
@@ -498,10 +523,10 @@ def is_eligible_1x_us_node(name: str, proto: str, bad_geo_set: set) -> bool:
 
 def probe_velocore_single_node(name: str, timeout_ms: int = 2800) -> int:
     enc = urllib.parse.quote(name, safe="")
-    t_url = urllib.parse.quote("https://cloudcode-pa.googleapis.com", safe="")
+    t_url = urllib.parse.quote("https://www.gstatic.com/generate_204", safe="")
     url = f"http://{LH}:30813/proxies/{enc}/delay?url={t_url}&timeout={timeout_ms}"
     try:
-        res = json.loads(urllib.request.urlopen(url, timeout=timeout_ms / 1000.0 + 0.7).read().decode("utf-8"))
+        res = json.loads(DIRECT_OPENER.open(url, timeout=timeout_ms / 1000.0 + 0.9).read().decode("utf-8"))
         d = int(res.get("delay", 99999))
         return d if 0 < d < 99999 else 99999
     except Exception:
@@ -510,7 +535,7 @@ def probe_velocore_single_node(name: str, timeout_ms: int = 2800) -> int:
 
 def probe_mihomo_single_node(name: str, timeout_ms: int = 2800) -> int:
     enc = urllib.parse.quote(name, safe="")
-    t_url = urllib.parse.quote("https://cloudcode-pa.googleapis.com", safe="")
+    t_url = urllib.parse.quote("https://www.gstatic.com/generate_204", safe="")
     d, code = mihomo_pipe_request("GET", f"/proxies/{enc}/delay?url={t_url}&timeout={timeout_ms}")
     if code == 200 and isinstance(d, dict):
         ms = int(d.get("delay", 99999))
@@ -528,7 +553,7 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
 
     if has_velo:
         try:
-            vd = json.loads(urllib.request.urlopen(f"http://{LH}:30813/proxies", timeout=1.8).read().decode("utf-8"))
+            vd = json.loads(DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.2).read().decode("utf-8"))
             v_proxies = vd.get("proxies") or {}
             pgrp = v_proxies.get("proxy") or {}
             velo_now = pgrp.get("now", "")
@@ -555,10 +580,10 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                     nm, pt, _ = item
                     enc = urllib.parse.quote(nm, safe="")
                     try:
-                        u1 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://cloudcode-pa.googleapis.com", safe="") + "&timeout=2600"
-                        d1 = int(json.loads(urllib.request.urlopen(u1, timeout=3.1).read().decode("utf-8"))["delay"])
+                        u1 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://www.gstatic.com/generate_204", safe="") + "&timeout=2600"
+                        d1 = int(json.loads(DIRECT_OPENER.open(u1, timeout=3.2).read().decode("utf-8"))["delay"])
                         u2 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://api.openai.com", safe="") + "&timeout=2600"
-                        d2 = int(json.loads(urllib.request.urlopen(u2, timeout=3.1).read().decode("utf-8"))["delay"])
+                        d2 = int(json.loads(DIRECT_OPENER.open(u2, timeout=3.2).read().decode("utf-8"))["delay"])
                         avg_ms = int(round((d1 + d2) / 2.0))
                         bonus = (-18 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0)
                         return (avg_ms + bonus, avg_ms, nm, pt)
@@ -644,14 +669,24 @@ def set_velocore_proxy(node_name: str) -> bool:
         headers={"Content-Type": "application/json"},
         method="PUT",
     )
-    with urllib.request.urlopen(req, timeout=2.5) as r:
+    with DIRECT_OPENER.open(req, timeout=2.8) as r:
         if r.status not in (200, 204):
             return False
-    vd_after = json.loads(urllib.request.urlopen(f"http://{LH}:30813/proxies", timeout=2.0).read().decode("utf-8"))
+    vd_after = json.loads(DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.2).read().decode("utf-8"))
     return vd_after.get("proxies", {}).get("proxy", {}).get("now", "") == node_name
 
 
-def probe_daily_real_exit():
+def is_clean_us_ai_exit(ip: str, loc: str, org: str = "") -> bool:
+    if not ip or loc != "US":
+        return False
+    if any(ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
+        return False
+    if org and BAD_AI_ASN_RE.search(org):
+        return False
+    return True
+
+
+def probe_daily_real_exit(strict_google_ai: bool = True):
     _, _, mixed_port = read_mihomo_controller_info()
     px = urllib.request.ProxyHandler({"http": f"http://{LH}:{mixed_port}", "https": f"http://{LH}:{mixed_port}"})
     op = urllib.request.build_opener(px)
@@ -659,12 +694,32 @@ def probe_daily_real_exit():
     for attempt in range(2):
         try:
             if attempt > 0:
-                time.sleep(0.6)
+                time.sleep(0.5)
             req = urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"})
-            raw = op.open(req, timeout=5.5).read().decode("utf-8", errors="replace")
+            raw = op.open(req, timeout=4.5).read().decode("utf-8", errors="replace")
             kv = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
-            if kv.get("ip"):
-                return kv.get("ip", "").strip(), kv.get("loc", "").strip().upper(), kv.get("colo", "").strip()
+            ip = kv.get("ip", "").strip()
+            loc = kv.get("loc", "").strip().upper()
+            colo = kv.get("colo", "").strip()
+            if not ip:
+                continue
+            org = ""
+            if strict_google_ai:
+                if any(ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
+                    return ip, "CN_POISONED", colo
+                try:
+                    info_raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
+                    info_j = json.loads(info_raw)
+                    org = str(info_j.get("org") or "")
+                    c_ipinfo = str(info_j.get("country") or loc).upper()
+                    if c_ipinfo != "US" or BAD_AI_ASN_RE.search(org):
+                        return ip, "CN_POISONED", colo
+                except Exception:
+                    pass
+                g_resp = op.open(urllib.request.Request("https://www.google.com/generate_204", headers={"User-Agent": "Mozilla/5.0"}), timeout=3.8)
+                if g_resp.status not in (200, 204):
+                    return ip, "GOOGLE_BLOCKED", colo
+            return ip, loc, colo
         except Exception as e:
             last_err = e
     if last_err:
@@ -793,7 +848,7 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
         backend = pool.get("backend", "velo")
         candidates = list(pool.get("all_healthy") or [])
 
-    for cand in candidates[:8]:
+    for cand in candidates[:12]:
         if cand in bad_geo:
             continue
         try:
@@ -804,22 +859,27 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
                 _, code = mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": cand})
                 if code not in (200, 204):
                     continue
-            exit_ip, loc, colo = probe_daily_real_exit()
+            exit_ip, loc, colo = probe_daily_real_exit(strict_google_ai=True)
             if exit_ip in resi_ips:
                 continue
-            if loc != "US":
+            if loc != "US" or any(exit_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
                 bad_geo.add(cand)
                 cfg["bad_geo_nodes"] = sorted(bad_geo)
                 save_local_cfg(cfg)
                 continue
+            prev_ip = cfg.get("selected_daily_exit_ip", "")
             cfg["selected_daily_mode"] = "auto"
             cfg["selected_daily_id"] = AUTO_POOL_ID
             cfg["selected_daily_name"] = cand
             cfg["selected_daily_proto"] = "MASQUE-AutoPool" if backend == "velo" else "Mihomo-AutoPool"
             cfg["selected_daily_exit_ip"] = exit_ip
             cfg["selected_daily_loc"] = loc
+            cfg["last_health_check_ts"] = time.time()
+            cfg["fail_streak"] = 0
             cfg["updated_at"] = hk_now_str()
             save_local_cfg(cfg)
+            if prev_ip and prev_ip != exit_ip:
+                mihomo_pipe_request("DELETE", "/connections")
             return {
                 "ok": True,
                 "id": AUTO_POOL_ID,
@@ -892,13 +952,13 @@ def switch_daily_node(target_query: str):
             return {"ok": False, "error": f"Mihomo 切换节点『{node_name}』失败 (HTTP {code})。"}
 
     try:
-        exit_ip, loc, colo = probe_daily_real_exit()
+        exit_ip, loc, colo = probe_daily_real_exit(strict_google_ai=True)
     except Exception as e:
-        return {"ok": False, "error": f"节点『{node_name}』连接超时：{e}"}
+        return {"ok": False, "error": f"节点『{node_name}』连接超时或被 Google 拦截：{e}"}
 
     if exit_ip in get_expected_resi_ips():
         return {"ok": False, "error": "安全熔断：日常出口严禁与 200G 住宅专线重合！"}
-    if loc != "US":
+    if loc != "US" or any(exit_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
         cfg = load_local_cfg()
         bad = set(cfg.get("bad_geo_nodes") or [])
         bad.add(node_name)
@@ -907,10 +967,11 @@ def switch_daily_node(target_query: str):
         auto_res = promote_best_verified_us_node(force_reprobe=False)
         return {
             "ok": False,
-            "error": f"拦截虚标节点：『{node_name}』真实落地为 {loc} ({exit_ip}) 非美区，已自动拉黑并切回纯净美区池 ({auto_res.get('exit_ip', 'US')})！",
+            "error": f"已自动拦截 Google 送中/虚标节点：『{node_name}』({exit_ip} / {loc}) 会导致 Antigravity 与 Gemini 报地区不支持(CN)，已自动拉黑并切至纯净美区节点 ({auto_res.get('exit_ip', 'US')})！",
         }
 
     cfg = load_local_cfg()
+    prev_ip = cfg.get("selected_daily_exit_ip", "")
     cfg["selected_daily_mode"] = "manual"
     cfg["selected_daily_id"] = matched["id"]
     cfg["selected_daily_name"] = node_name
@@ -919,6 +980,8 @@ def switch_daily_node(target_query: str):
     cfg["selected_daily_loc"] = loc
     cfg["updated_at"] = hk_now_str()
     save_local_cfg(cfg)
+    if prev_ip and prev_ip != exit_ip:
+        mihomo_pipe_request("DELETE", "/connections")
 
     return {
         "ok": True,
@@ -1009,22 +1072,27 @@ def guard_us_pool_high_inertia() -> str:
     bad_geo = set(cfg.get("bad_geo_nodes") or [])
     saved_mode = cfg.get("selected_daily_mode", "auto")
     saved_loc = cfg.get("selected_daily_loc", "")
+    saved_ip = str(cfg.get("selected_daily_exit_ip", ""))
+    ip_poisoned = any(saved_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
 
     if has_velo:
         velo_now = ""
         velo_proto = ""
         try:
-            vd = json.loads(urllib.request.urlopen(f"http://{LH}:30813/proxies", timeout=1.5).read().decode("utf-8"))
+            vd = json.loads(DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.0).read().decode("utf-8"))
             vp = vd.get("proxies") or {}
             velo_now = (vp.get("proxy") or {}).get("now", "")
             velo_proto = (vp.get(velo_now) or {}).get("type", "")
         except Exception:
             pass
 
-        if not is_eligible_1x_us_node(velo_now, velo_proto, bad_geo) or saved_loc not in ("", "US"):
+        if ip_poisoned and velo_now:
+            bad_geo.add(velo_now)
+            cfg["bad_geo_nodes"] = sorted(bad_geo)
+            save_local_cfg(cfg)
+
+        if (not is_eligible_1x_us_node(velo_now, velo_proto, bad_geo)) or (saved_loc not in ("", "US")) or ip_poisoned:
             res = promote_best_verified_us_node(force_reprobe=False)
-            _ACTIVE_FAIL_STREAK = 0
-            _LAST_HEALTH_CHECK_TS = time.time()
             return res.get("underlying_node") or cfg.get("selected_daily_name", "美区智能池")
 
         if saved_mode == "auto":
@@ -1033,17 +1101,22 @@ def guard_us_pool_high_inertia() -> str:
                 mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
 
             now_ts = time.time()
-            if now_ts - _LAST_HEALTH_CHECK_TS >= 30.0:
-                _LAST_HEALTH_CHECK_TS = now_ts
+            last_hc = float(cfg.get("last_health_check_ts", 0.0))
+            if now_ts - last_hc >= 45.0:
                 d_ms = probe_velocore_single_node(velo_now, timeout_ms=3200)
+                fail_streak = int(cfg.get("fail_streak", 0))
                 if d_ms >= 99999:
-                    _ACTIVE_FAIL_STREAK += 1
-                    if _ACTIVE_FAIL_STREAK >= 2:
+                    fail_streak += 1
+                    cfg["fail_streak"] = fail_streak
+                    cfg["last_health_check_ts"] = now_ts
+                    save_local_cfg(cfg)
+                    if fail_streak >= 2:
                         res = promote_best_verified_us_node(force_reprobe=True)
-                        _ACTIVE_FAIL_STREAK = 0
                         return res.get("underlying_node") or velo_now
                 else:
-                    _ACTIVE_FAIL_STREAK = 0
+                    cfg["fail_streak"] = 0
+                    cfg["last_health_check_ts"] = now_ts
+                    save_local_cfg(cfg)
         return velo_now
 
     # Pure Mihomo backend guardian
@@ -1090,7 +1163,7 @@ def normalize_proc_map(mp):
     return out
 
 
-def update_ledger_snapshot():
+def update_ledger_snapshot(fast_ui_only: bool = False):
     today = hk_now_str("%Y-%m-%d")
     state = {
         "lanes_bytes": {"ATT-Residential": 0, "US-Workhorse": 0, "DIRECT": 0, "OTHER": 0},
@@ -1152,10 +1225,13 @@ def update_ledger_snapshot():
         for old_k in sorted(daily.keys())[:-14]:
             daily.pop(old_k, None)
 
-    ensure_sysproxy_7897()
-    ensure_optional_homelab_hooks(state)
-    active_daily = guard_us_pool_high_inertia()
-    state["velocore_us_node"] = active_daily
+    if not fast_ui_only:
+        ensure_sysproxy_7897()
+        ensure_optional_homelab_hooks(state)
+        active_daily = guard_us_pool_high_inertia()
+        state["velocore_us_node"] = active_daily
+    else:
+        active_daily = state.get("velocore_us_node") or load_local_cfg().get("selected_daily_name", "美区智能池")
     state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
     save_json_file(LEDGER_FILE, state)
 
@@ -1213,13 +1289,13 @@ def _apply_quota_numbers(qcache: dict, up: int, dn: int, tot: int, exp: int, now
     })
 
 
-def fetch_full_dashboard(check_ports=False):
-    snap = update_ledger_snapshot()
+def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
+    snap = update_ledger_snapshot(fast_ui_only=fast_ui_only)
     state = load_json_file(LEDGER_FILE, {})
     qcache = state.get("quota_cache", {})
     now_ts = time.time()
 
-    if check_ports or (now_ts - qcache.get("ts", 0) > 45):
+    if check_ports or ((not fast_ui_only) and (now_ts - qcache.get("ts", 0) > 60)):
         sub_url, _, extra_q = discover_residential_profile()
         fetched_live = False
         if sub_url:
@@ -1373,6 +1449,8 @@ if __name__ == "__main__":
         idx = sys.argv.index("--switch-daily")
         target = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else ""
         print(json.dumps(switch_daily_node(target), ensure_ascii=False))
+    elif "--ui-fast" in sys.argv:
+        print(json.dumps(fetch_full_dashboard(check_ports=False, fast_ui_only=True), ensure_ascii=False))
     elif "--force-quota" in sys.argv or "--full" in sys.argv:
         print(json.dumps(fetch_full_dashboard(check_ports=("--verify-ports" in sys.argv or "--force-quota" in sys.argv)), ensure_ascii=False))
     else:

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -48,6 +49,14 @@ namespace NenexuWpfDashboard
         private static bool isBusy = false;
         private static bool isSwitching = false;
         private static bool repairRunning = false;
+        private static bool suppressComboEvent = false;
+        private static bool userSelectionDirty = false;
+        private static Mutex singleInstanceMutex;
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
@@ -155,7 +164,7 @@ namespace NenexuWpfDashboard
                     <TextBlock Name='TxtDailyCurrent' Text='当前日常美区承载：正在读取智能推荐池...' FontSize='13' FontWeight='Bold' Foreground='#38BDF8' TextTrimming='CharacterEllipsis'/>
                     <TextBlock Text='已自动过滤全部死节点、非美区节点与高倍率陷阱；默认锁定美区原生池，断线自动秒切热备不断联。' FontSize='11.5' Foreground='#94A3B8' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
-                <ComboBox Name='CmbDailyNodes' Grid.Column='1' Height='34' VerticalContentAlignment='Center' FontSize='12' Padding='10,4'/>
+                <ComboBox Name='CmbDailyNodes' Grid.Column='1' Height='34' VerticalContentAlignment='Center' FontSize='12.5' FontWeight='SemiBold' Foreground='#0F172A' Background='#F8FAFC' Padding='10,4'/>
                 <Button Name='BtnSwitchDaily' Grid.Column='3' Content='应用所选方案并验真' Padding='15,7' VerticalAlignment='Center'
                         Background='#0284C7' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
             </Grid>
@@ -271,34 +280,46 @@ namespace NenexuWpfDashboard
             return defVal;
         }
 
+        private static Dictionary<string, object> RunPythonJson(string pyArgs, int timeoutMs)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo("python",
+                "\"" + Path.Combine(PanelDir, "Patrol-QuotaGuard.py") + "\" " + pyArgs);
+            psi.WorkingDirectory = PanelDir;
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            using (Process p = Process.Start(psi))
+            {
+                StringBuilder sb = new StringBuilder();
+                p.OutputDataReceived += (s, ev) => { if (ev.Data != null) sb.AppendLine(ev.Data); };
+                p.BeginOutputReadLine();
+                if (!p.WaitForExit(timeoutMs))
+                {
+                    try { p.Kill(); } catch { }
+                    return null;
+                }
+                p.WaitForExit();
+                string raw = sb.ToString().Trim();
+                if (string.IsNullOrWhiteSpace(raw)) return null;
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 16 * 1024 * 1024;
+                return ser.Deserialize<Dictionary<string, object>>(raw);
+            }
+        }
+
         private static void TriggerRefresh(bool verifyPorts)
         {
             if (isBusy || isSwitching || repairRunning) return;
             isBusy = true;
-            btnRefresh.Content = "核验刷新中...";
+            if (verifyPorts) btnRefresh.Content = "核验刷新中...";
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 Dictionary<string, object> parsed = null;
                 try
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo("python",
-                        "\"" + Path.Combine(PanelDir, "Patrol-QuotaGuard.py") + "\" --full" + (verifyPorts ? " --verify-ports" : ""));
-                    psi.WorkingDirectory = PanelDir;
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.RedirectStandardOutput = true;
-                    psi.StandardOutputEncoding = Encoding.UTF8;
-                    using (Process p = Process.Start(psi))
-                    {
-                        string raw = p.StandardOutput.ReadToEnd();
-                        p.WaitForExit(15000);
-                        if (!string.IsNullOrWhiteSpace(raw))
-                        {
-                            JavaScriptSerializer ser = new JavaScriptSerializer();
-                            ser.MaxJsonLength = 16 * 1024 * 1024;
-                            parsed = ser.Deserialize<Dictionary<string, object>>(raw.Trim());
-                        }
-                    }
+                    string flag = verifyPorts ? "--full --verify-ports" : "--ui-fast";
+                    parsed = RunPythonJson(flag, verifyPorts ? 18000 : 6000);
                 }
                 catch { }
 
@@ -327,22 +348,7 @@ namespace NenexuWpfDashboard
                 Dictionary<string, object> res = null;
                 try
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo("python",
-                        "\"" + Path.Combine(PanelDir, "Patrol-QuotaGuard.py") + "\" --switch-daily \"" + targetId.Replace("\"", "") + "\"");
-                    psi.WorkingDirectory = PanelDir;
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.RedirectStandardOutput = true;
-                    psi.StandardOutputEncoding = Encoding.UTF8;
-                    using (Process p = Process.Start(psi))
-                    {
-                        string raw = p.StandardOutput.ReadToEnd();
-                        p.WaitForExit(16000);
-                        if (!string.IsNullOrWhiteSpace(raw))
-                        {
-                            res = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(raw.Trim());
-                        }
-                    }
+                    res = RunPythonJson("--switch-daily \"" + targetId.Replace("\"", "") + "\"", 20000);
                 }
                 catch (Exception ex)
                 {
@@ -354,6 +360,7 @@ namespace NenexuWpfDashboard
                 win.Dispatcher.BeginInvoke(new Action(() =>
                 {
                     isSwitching = false;
+                    userSelectionDirty = false;
                     cmbDailyNodes.IsEnabled = true;
                     btnSwitchDaily.IsEnabled = true;
                     btnSwitchDaily.Content = "应用所选方案并验真";
@@ -435,11 +442,12 @@ namespace NenexuWpfDashboard
                     txtDailyCurrent.Text = string.Format("当前日常承载：{0} [{1}]   |   实测出口：{2} ({3})", actName, actProto, eIp, eLoc);
                 }
 
-                if (!cmbDailyNodes.IsDropDownOpen)
+                if (!cmbDailyNodes.IsDropDownOpen && (!userSelectionDirty || cmbDailyNodes.Items.Count == 0))
                 {
                     var nodesArr = ds.ContainsKey("nodes") ? (ds["nodes"] as ArrayList) : null;
                     if (nodesArr != null && nodesArr.Count > 0)
                     {
+                        suppressComboEvent = true;
                         cmbDailyNodes.Items.Clear();
                         int selIdx = 0;
                         int idx = 0;
@@ -458,6 +466,7 @@ namespace NenexuWpfDashboard
                             idx++;
                         }
                         if (cmbDailyNodes.Items.Count > 0) cmbDailyNodes.SelectedIndex = selIdx;
+                        suppressComboEvent = false;
                     }
                 }
             }
@@ -572,7 +581,28 @@ namespace NenexuWpfDashboard
         {
             if (args != null && args.Length > 0 && args[0] == "--selftest")
             {
-                Console.WriteLine("SELFTEST_OK_V2_4");
+                Console.WriteLine("SELFTEST_OK_V2_4_3");
+                return 0;
+            }
+
+            bool createdNew = false;
+            singleInstanceMutex = new Mutex(true, @"Local\NENEXU_QuotaPanel_UI_SingleInstance_v24", out createdNew);
+            if (!createdNew)
+            {
+                try
+                {
+                    Process cur = Process.GetCurrentProcess();
+                    foreach (Process pr in Process.GetProcessesByName(cur.ProcessName))
+                    {
+                        if (pr.Id != cur.Id && pr.MainWindowHandle != IntPtr.Zero)
+                        {
+                            ShowWindow(pr.MainWindowHandle, 9);
+                            SetForegroundWindow(pr.MainWindowHandle);
+                            break;
+                        }
+                    }
+                }
+                catch { }
                 return 0;
             }
 
@@ -603,7 +633,8 @@ namespace NenexuWpfDashboard
             btnClaudeCli = (Button)win.FindName("BtnClaudeCli");
             btnRepair = (Button)win.FindName("BtnRepair");
 
-            btnRefresh.Click += delegate { TriggerRefresh(true); };
+            cmbDailyNodes.SelectionChanged += delegate { if (!suppressComboEvent) userSelectionDirty = true; };
+            btnRefresh.Click += delegate { userSelectionDirty = false; TriggerRefresh(true); };
             btnSwitchDaily.Click += (s, e) => SwitchDailyNodeSelected();
             btnClaudeWeb.Click += (s, e) =>
             {
