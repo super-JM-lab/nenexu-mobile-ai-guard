@@ -85,6 +85,9 @@ run([os.path.join(BT, f"aapt2{EXE}"), "link", "-I", ANDROID_JAR, "--manifest", M
 
 with zipfile.ZipFile(unaligned_apk, "a", compression=zipfile.ZIP_DEFLATED) as zf:
     zf.write(os.path.join(OUT, "dex", "classes.dex"), "classes.dex")
+    priv_tailnet_dir = os.path.join(os.path.dirname(ROOT), "private", "tailnet_directory.json")
+    if os.path.isfile(priv_tailnet_dir):
+        zf.write(priv_tailnet_dir, "assets/tailnet_directory.json")
 
 aligned_apk = os.path.join(OUT, "aligned.apk")
 run([os.path.join(BT, f"zipalign{EXE}"), "-f", "4", unaligned_apk, aligned_apk])

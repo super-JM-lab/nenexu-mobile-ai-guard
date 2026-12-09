@@ -67,6 +67,8 @@ public class MainActivity extends Activity {
     private static final String KEY_LAST_QUOTA = "last_quota_summary";
     private static final String KEY_LAST_USED_BYTES = "last_used_bytes";
     private static final String KEY_TAILNET_TEXT = "tailnet_devices_text";
+    private static final String KEY_LIVE_NAV_APPS_JSON = "tailnet_live_nav_apps_v22";
+    private static final String KEY_LIVE_NAV_SYNC_TIME = "tailnet_live_nav_sync_time";
     private static final long IP_RADAR_INTERVAL_MS = 30_000L;
     private static final String CLASH_PKG = "com.github.metacubex.clash.meta";
     private static final String CLASH_API_CONNS = "http://" + "127.0.0.1:9090/connections";
@@ -107,6 +109,12 @@ public class MainActivity extends Activity {
     private LinearLayout ipRadarRowsLayout;
     private Button ipRadarRefreshBtn;
     private LinearLayout tailnetRowsLayout;
+    private TextView tailnetSubHintView;
+    private Button tabCoreAppsBtn;
+    private Button tabAllAppsBtn;
+    private Button tabDevicesBtn;
+    private int currentTailnetTab = 0; // 0=Core Apps, 1=All Apps, 2=Device Pure IPs
+    private volatile boolean navSyncRunning = false;
     private Button refreshQuotaBtn;
     private Handler uiHandler;
     private volatile boolean ipRadarRunning = false;
@@ -583,14 +591,14 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("🛡️ NENEXU 专线守卫 v2.1.0");
+        title.setText("🛡️ NENEXU 专线守卫 v2.2.0");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("V5.1 五车道隔离 · 9090 秒级对账 · 多源出口定时雷达 · 组网 IP 速查");
+        sub.setText("V5.2 五车道隔离 · 9090 秒级对账 · 多源防 DNS 雷达 · 全量 Tailscale 应用与设备 IP");
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setTextColor(Color.parseColor("#94A3B8"));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -691,7 +699,7 @@ public class MainActivity extends Activity {
         radarBoxLp.bottomMargin = dp(14);
         root.addView(radarBox, radarBoxLp);
 
-        // --- NEW CARD 2: Tailscale / Private Mesh Fixed IP Quick-Copy Directory ---
+        // --- NEW CARD 2: Tailscale All Applications (IP:Port) & Fixed Mesh Devices Directory ---
         LinearLayout tsBox = new LinearLayout(this);
         tsBox.setOrientation(LinearLayout.VERTICAL);
         tsBox.setPadding(dp(16), dp(15), dp(16), dp(15));
@@ -702,21 +710,66 @@ public class MainActivity extends Activity {
         tsBox.setBackground(tsBg);
 
         TextView tsTitle = new TextView(this);
-        tsTitle.setText("🔗 全设备固定 Tailscale / 内网 IP 速查卡 (点任意设备即复制)");
+        tsTitle.setText("🔗 Tailscale 全量内网应用与设备 IP 总表 (点行复制 · 点『打开』直达)");
         tsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tsTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tsTitle.setTextColor(Color.parseColor("#DDD6FE"));
         tsBox.addView(tsTitle);
 
-        TextView tsHint = new TextView(this);
-        tsHint.setText("手机严禁开启 Tailscale App！Clash 已内置组网，以下固定 100.x IP 永不刷新改变：");
-        tsHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tsHint.setTextColor(Color.parseColor("#94A3B8"));
+        tailnetSubHintView = new TextView(this);
+        tailnetSubHintView.setText("免开 Tailscale App！Clash 已内置组网，自动同步中轴全部内网应用端口与固定 100.x 设备 IP：");
+        tailnetSubHintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tailnetSubHintView.setTextColor(Color.parseColor("#94A3B8"));
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         thLp.topMargin = dp(4);
         thLp.bottomMargin = dp(8);
-        tsBox.addView(tsHint, thLp);
+        tsBox.addView(tailnetSubHintView, thLp);
+
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        trLp.bottomMargin = dp(8);
+
+        tabCoreAppsBtn = new Button(this);
+        tabCoreAppsBtn.setText("⭐ 常用应用");
+        tabCoreAppsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tabCoreAppsBtn.setAllCaps(false);
+        tabCoreAppsBtn.setPadding(dp(6), dp(7), dp(6), dp(7));
+        tabCoreAppsBtn.setOnClickListener(v -> {
+            currentTailnetTab = 0;
+            renderTailnetDirectoryCard();
+        });
+        LinearLayout.LayoutParams tLp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        tLp1.rightMargin = dp(5);
+        tabRow.addView(tabCoreAppsBtn, tLp1);
+
+        tabAllAppsBtn = new Button(this);
+        tabAllAppsBtn.setText("🖥️ 全部应用");
+        tabAllAppsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tabAllAppsBtn.setAllCaps(false);
+        tabAllAppsBtn.setPadding(dp(6), dp(7), dp(6), dp(7));
+        tabAllAppsBtn.setOnClickListener(v -> {
+            currentTailnetTab = 1;
+            renderTailnetDirectoryCard();
+        });
+        LinearLayout.LayoutParams tLp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        tLp2.rightMargin = dp(5);
+        tabRow.addView(tabAllAppsBtn, tLp2);
+
+        tabDevicesBtn = new Button(this);
+        tabDevicesBtn.setText("📡 设备纯IP");
+        tabDevicesBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tabDevicesBtn.setAllCaps(false);
+        tabDevicesBtn.setPadding(dp(6), dp(7), dp(6), dp(7));
+        tabDevicesBtn.setOnClickListener(v -> {
+            currentTailnetTab = 2;
+            renderTailnetDirectoryCard();
+        });
+        LinearLayout.LayoutParams tLp3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        tabRow.addView(tabDevicesBtn, tLp3);
+        tsBox.addView(tabRow, trLp);
 
         tailnetRowsLayout = new LinearLayout(this);
         tailnetRowsLayout.setOrientation(LinearLayout.VERTICAL);
@@ -728,29 +781,42 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tbrLp.topMargin = dp(8);
 
+        Button syncNavBtn = new Button(this);
+        syncNavBtn.setText("🔄 同步全部应用");
+        syncNavBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        syncNavBtn.setTextColor(Color.WHITE);
+        GradientDrawable sbBg = new GradientDrawable();
+        sbBg.setColor(Color.parseColor("#0284C7"));
+        sbBg.setCornerRadius(dp(10));
+        syncNavBtn.setBackground(sbBg);
+        syncNavBtn.setOnClickListener(v -> syncLiveTailnetAppsFromNavAsync(false));
+        LinearLayout.LayoutParams thirdLp0 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.05f);
+        thirdLp0.rightMargin = dp(5);
+        tsBtnRow.addView(syncNavBtn, thirdLp0);
+
         Button pasteTsBtn = new Button(this);
-        pasteTsBtn.setText("📋 粘贴导入设备表");
-        pasteTsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        pasteTsBtn.setText("📋 粘贴导入");
+        pasteTsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         pasteTsBtn.setTextColor(Color.WHITE);
         GradientDrawable pbBg = new GradientDrawable();
         pbBg.setColor(Color.parseColor("#6D28D9"));
         pbBg.setCornerRadius(dp(10));
         pasteTsBtn.setBackground(pbBg);
         pasteTsBtn.setOnClickListener(v -> importTailnetFromClipboard());
-        LinearLayout.LayoutParams halfLp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
-        halfLp1.rightMargin = dp(6);
+        LinearLayout.LayoutParams halfLp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f);
+        halfLp1.rightMargin = dp(5);
         tsBtnRow.addView(pasteTsBtn, halfLp1);
 
         Button editTsBtn = new Button(this);
-        editTsBtn.setText("✏️ 手动编辑/新增");
-        editTsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        editTsBtn.setText("✏️ 自定义编辑");
+        editTsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         editTsBtn.setTextColor(Color.parseColor("#E2E8F0"));
         GradientDrawable ebBg = new GradientDrawable();
         ebBg.setColor(Color.parseColor("#334155"));
         ebBg.setCornerRadius(dp(10));
         editTsBtn.setBackground(ebBg);
         editTsBtn.setOnClickListener(v -> showEditTailnetDialog());
-        LinearLayout.LayoutParams halfLp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        LinearLayout.LayoutParams halfLp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f);
         tsBtnRow.addView(editTsBtn, halfLp2);
 
         tsBox.addView(tsBtnRow, tbrLp);
@@ -945,6 +1011,7 @@ public class MainActivity extends Activity {
         super.onResume();
         refreshStatus();
         fetchQuotaAsync();
+        syncLiveTailnetAppsFromNavAsync(true);
         uiHandler.removeCallbacks(liveLedgerTick);
         uiHandler.post(liveLedgerTick);
         uiHandler.removeCallbacks(ipRadarTick);
@@ -1283,38 +1350,281 @@ public class MainActivity extends Activity {
         return sb.toString().trim();
     }
 
+    private static class TailnetAppEntry {
+        final String name;
+        final String url;
+        final String ipPortDisplay;
+        final boolean core;
+
+        TailnetAppEntry(String name, String url, String ipPortDisplay, boolean core) {
+            this.name = name;
+            this.url = url;
+            this.ipPortDisplay = ipPortDisplay;
+            this.core = core;
+        }
+    }
+
+    private static String extractIpPortBadge(String urlStr) {
+        if (urlStr == null || urlStr.isEmpty()) return "";
+        try {
+            Uri u = Uri.parse(urlStr);
+            String h = u.getHost();
+            int p = u.getPort();
+            String path = u.getPath();
+            if (h == null || h.isEmpty()) return urlStr;
+            String base = p > 0 ? (h + ":" + p) : h;
+            if (path != null && !path.isEmpty() && !"/".equals(path) && path.length() <= 18) {
+                return base + path;
+            }
+            return base;
+        } catch (Throwable ignored) {
+            return urlStr;
+        }
+    }
+
+    private JSONObject readBundledTailnetAsset() {
+        try {
+            InputStream is = getAssets().open("tailnet_directory.json");
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            is.close();
+            return new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void syncLiveTailnetAppsFromNavAsync(final boolean silent) {
+        if (navSyncRunning) return;
+        navSyncRunning = true;
+        new Thread(() -> {
+            List<String> candidateUrls = new ArrayList<>();
+            JSONObject bundled = readBundledTailnetAsset();
+            if (bundled != null) {
+                JSONArray navUrls = bundled.optJSONArray("nav_api_urls");
+                if (navUrls != null) {
+                    for (int i = 0; i < navUrls.length(); i++) {
+                        String u = navUrls.optString(i, "").trim();
+                        if (!u.isEmpty()) candidateUrls.add(u);
+                    }
+                }
+            }
+            if (!candidateUrls.contains("http://nas:8096/api/nav")) {
+                candidateUrls.add("http://nas:8096/api/nav");
+            }
+
+            JSONArray syncedApps = null;
+            for (String api : candidateUrls) {
+                try {
+                    String raw = httpGetQuick(api, 3500);
+                    JSONObject obj = new JSONObject(raw);
+                    JSONArray items = obj.optJSONArray("items");
+                    if (items != null && items.length() > 0) {
+                        JSONArray clean = new JSONArray();
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject it = items.optJSONObject(i);
+                            if (it == null) continue;
+                            String tsUrl = it.optString("tailscaleUrl", "").trim();
+                            if (tsUrl.isEmpty()) tsUrl = it.optString("internalBackup", "").trim();
+                            if (tsUrl.isEmpty()) continue;
+                            String icon = it.optString("icon", "").trim();
+                            String nm = it.optString("name", "").trim();
+                            if (nm.isEmpty()) continue;
+                            String fullTitle = (icon.isEmpty() ? "" : (icon + " ")) + nm;
+                            boolean isFav = it.optBoolean("favorite", false) || "常用".equals(it.optString("navGroup", ""));
+                            JSONObject entry = new JSONObject();
+                            entry.put("name", fullTitle);
+                            entry.put("url", tsUrl);
+                            entry.put("core", isFav);
+                            clean.put(entry);
+                        }
+                        if (clean.length() > 0) {
+                            syncedApps = clean;
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            final JSONArray finalApps = syncedApps;
+            uiHandler.post(() -> {
+                navSyncRunning = false;
+                if (finalApps != null) {
+                    String nowStr = nowClockStr();
+                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                            .putString(KEY_LIVE_NAV_APPS_JSON, finalApps.toString())
+                            .putString(KEY_LIVE_NAV_SYNC_TIME, nowStr)
+                            .apply();
+                    renderTailnetDirectoryCard();
+                    if (!silent) {
+                        Toast.makeText(MainActivity.this, "✅ 已从中轴同步 " + finalApps.length() + " 个 Tailscale 应用 IP！", Toast.LENGTH_SHORT).show();
+                    }
+                } else if (!silent) {
+                    Toast.makeText(MainActivity.this, "当前处于离线/内置目录模式（请确认 Clash Meta 已开启）", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }).start();
+    }
+
+    private void styleTabButton(Button btn, boolean active) {
+        if (btn == null) return;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        if (active) {
+            bg.setColor(Color.parseColor("#7C3AED"));
+            btn.setTextColor(Color.WHITE);
+            btn.setTypeface(Typeface.DEFAULT_BOLD);
+        } else {
+            bg.setColor(Color.parseColor("#0F172A"));
+            bg.setStroke(dp(1), Color.parseColor("#334155"));
+            btn.setTextColor(Color.parseColor("#94A3B8"));
+            btn.setTypeface(Typeface.DEFAULT);
+        }
+        btn.setBackground(bg);
+    }
+
     private void renderTailnetDirectoryCard() {
         if (tailnetRowsLayout == null) return;
         tailnetRowsLayout.removeAllViews();
 
-        // 1. Live local interface IPs
-        for (final String[] kv : collectLocalInterfaceIps()) {
-            addCopyableIpRow(tailnetRowsLayout, "📡 " + kv[0], kv[1], "#34D399");
+        JSONObject bundled = readBundledTailnetAsset();
+        SharedPreferences sp = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+
+        // 1. Merge bundled apps + live synced Nav apps (deduplicated by normalized URL)
+        List<TailnetAppEntry> allApps = new ArrayList<>();
+        Set<String> seenUrls = new HashSet<>();
+
+        if (bundled != null) {
+            JSONArray bApps = bundled.optJSONArray("apps");
+            if (bApps != null) {
+                for (int i = 0; i < bApps.length(); i++) {
+                    JSONObject o = bApps.optJSONObject(i);
+                    if (o == null) continue;
+                    String nm = o.optString("name", "").trim();
+                    String ur = o.optString("url", "").trim();
+                    boolean cr = o.optBoolean("core", false);
+                    String norm = ur.replaceAll("/+$", "");
+                    if (!nm.isEmpty() && !ur.isEmpty() && !seenUrls.contains(norm)) {
+                        seenUrls.add(norm);
+                        allApps.add(new TailnetAppEntry(nm, ur, extractIpPortBadge(ur), cr));
+                    }
+                }
+            }
         }
 
-        // 2. Saved fixed Tailscale mesh IPs
-        SharedPreferences sp = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String liveJson = sp.getString(KEY_LIVE_NAV_APPS_JSON, "");
+        if (liveJson != null && !liveJson.isEmpty()) {
+            try {
+                JSONArray lArr = new JSONArray(liveJson);
+                for (int i = 0; i < lArr.length(); i++) {
+                    JSONObject o = lArr.optJSONObject(i);
+                    if (o == null) continue;
+                    String nm = o.optString("name", "").trim();
+                    String ur = o.optString("url", "").trim();
+                    boolean cr = o.optBoolean("core", false);
+                    String norm = ur.replaceAll("/+$", "");
+                    if (!nm.isEmpty() && !ur.isEmpty() && !seenUrls.contains(norm)) {
+                        seenUrls.add(norm);
+                        allApps.add(new TailnetAppEntry(nm, ur, extractIpPortBadge(ur), cr));
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        // 2. Merge bundled devices + user saved/edited devices (deduplicated by IP)
+        List<String[]> allDevices = new ArrayList<>();
+        Set<String> seenDevIps = new HashSet<>();
+        if (bundled != null) {
+            JSONArray bDevs = bundled.optJSONArray("devices");
+            if (bDevs != null) {
+                for (int i = 0; i < bDevs.length(); i++) {
+                    JSONObject o = bDevs.optJSONObject(i);
+                    if (o == null) continue;
+                    String nm = o.optString("name", "").trim();
+                    String ip = o.optString("ip", "").trim();
+                    if (!nm.isEmpty() && !ip.isEmpty() && !seenDevIps.contains(ip)) {
+                        seenDevIps.add(ip);
+                        allDevices.add(new String[]{nm, ip});
+                    }
+                }
+            }
+        }
         String saved = sp.getString(KEY_TAILNET_TEXT, "");
-        if (saved == null || saved.trim().isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("尚未导入组网设备清单。可复制设备 IP 列表后点下方『📋 粘贴导入设备表』一键永久保存（点任意行即复制 IP）。");
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            empty.setTextColor(Color.parseColor("#CBD5E1"));
-            empty.setPadding(dp(8), dp(6), dp(8), dp(6));
-            tailnetRowsLayout.addView(empty);
-        } else {
+        if (saved != null && !saved.trim().isEmpty()) {
             for (String line : saved.split("\n")) {
                 int eq = line.indexOf('=');
                 if (eq > 0) {
                     String name = line.substring(0, eq).trim();
                     String ip = line.substring(eq + 1).trim();
-                    addCopyableIpRow(tailnetRowsLayout, "🔹 " + name, ip, "#C4B5FD");
+                    if (!ip.isEmpty() && !seenDevIps.contains(ip)) {
+                        seenDevIps.add(ip);
+                        allDevices.add(new String[]{name, ip});
+                    }
+                }
+            }
+        }
+
+        int coreCount = 0;
+        for (TailnetAppEntry e : allApps) {
+            if (e.core) coreCount++;
+        }
+        if (tabCoreAppsBtn != null) tabCoreAppsBtn.setText("⭐ 常用 (" + (coreCount > 0 ? coreCount : Math.min(12, allApps.size())) + ")");
+        if (tabAllAppsBtn != null) tabAllAppsBtn.setText("🖥️ 全部应用 (" + allApps.size() + ")");
+        if (tabDevicesBtn != null) tabDevicesBtn.setText("📡 设备IP (" + allDevices.size() + ")");
+
+        styleTabButton(tabCoreAppsBtn, currentTailnetTab == 0);
+        styleTabButton(tabAllAppsBtn, currentTailnetTab == 1);
+        styleTabButton(tabDevicesBtn, currentTailnetTab == 2);
+
+        String syncTime = sp.getString(KEY_LIVE_NAV_SYNC_TIME, "");
+        if (tailnetSubHintView != null) {
+            tailnetSubHintView.setText("免开 Tailscale App！Clash 内置组网已连通 · 共收录 "
+                    + allApps.size() + " 个应用端口 + " + allDevices.size() + " 台设备"
+                    + (syncTime.isEmpty() ? "" : (" (中轴同步 " + syncTime + ")")));
+        }
+
+        // Always show live local NIC IPs at the top
+        for (final String[] kv : collectLocalInterfaceIps()) {
+            addCopyableIpRow(tailnetRowsLayout, "📡 " + kv[0], kv[1], "#34D399", null);
+        }
+
+        if (currentTailnetTab == 2) {
+            if (allDevices.isEmpty()) {
+                addEmptyTailnetHint("暂未收录固定设备 IP。点下方『🔄 同步全部应用』或『📋 粘贴导入』即可保存。");
+            } else {
+                for (String[] dv : allDevices) {
+                    addCopyableIpRow(tailnetRowsLayout, "🔹 " + dv[0], dv[1], "#C4B5FD", null);
+                }
+            }
+        } else {
+            if (allApps.isEmpty()) {
+                addEmptyTailnetHint("正在连接内网中轴同步应用列表… 也可点下方『🔄 同步全部应用』立即拉取。");
+            } else {
+                int shown = 0;
+                for (TailnetAppEntry app : allApps) {
+                    if (currentTailnetTab == 0 && !app.core && coreCount > 0) continue;
+                    if (currentTailnetTab == 0 && coreCount == 0 && shown >= 12) break;
+                    addCopyableIpRow(tailnetRowsLayout, app.name, app.ipPortDisplay, "#38BDF8", app.url);
+                    shown++;
                 }
             }
         }
     }
 
-    private void addCopyableIpRow(LinearLayout parent, final String name, final String ip, String ipHexColor) {
+    private void addEmptyTailnetHint(String msg) {
+        TextView empty = new TextView(this);
+        empty.setText(msg);
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        empty.setTextColor(Color.parseColor("#CBD5E1"));
+        empty.setPadding(dp(8), dp(6), dp(8), dp(6));
+        tailnetRowsLayout.addView(empty);
+    }
+
+    private void addCopyableIpRow(LinearLayout parent, final String name, final String displayIp, String ipHexColor, final String openUrl) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1324,21 +1634,54 @@ public class MainActivity extends Activity {
         bg.setCornerRadius(dp(8));
         row.setBackground(bg);
 
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tclp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+
         TextView tvName = new TextView(this);
         tvName.setText(name);
         tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tvName.setTextColor(Color.parseColor("#E2E8F0"));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
-        row.addView(tvName, nlp);
+        textCol.addView(tvName);
 
         TextView tvIp = new TextView(this);
-        tvIp.setText(ip + " 📋");
-        tvIp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvIp.setText(displayIp + " 📋");
+        tvIp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tvIp.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tvIp.setTextColor(Color.parseColor(ipHexColor));
-        row.addView(tvIp);
+        textCol.addView(tvIp);
 
-        row.setOnClickListener(v -> copyToClipboard(name, ip));
+        row.addView(textCol, tclp);
+
+        final String copyTarget = (openUrl != null && !openUrl.isEmpty()) ? openUrl : displayIp;
+        row.setOnClickListener(v -> copyToClipboard(name, copyTarget));
+
+        if (openUrl != null && (openUrl.startsWith("http://") || openUrl.startsWith("https://"))) {
+            TextView openChip = new TextView(this);
+            openChip.setText("🌐 打开");
+            openChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            openChip.setTypeface(Typeface.DEFAULT_BOLD);
+            openChip.setTextColor(Color.WHITE);
+            openChip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            GradientDrawable obg = new GradientDrawable();
+            obg.setColor(Color.parseColor("#0284C7"));
+            obg.setCornerRadius(dp(7));
+            openChip.setBackground(obg);
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            olp.leftMargin = dp(8);
+            openChip.setOnClickListener(v -> {
+                try {
+                    Intent bi = new Intent(Intent.ACTION_VIEW, Uri.parse(openUrl));
+                    bi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(bi);
+                } catch (Throwable e) {
+                    Toast.makeText(MainActivity.this, "无法打开链接：" + openUrl, Toast.LENGTH_SHORT).show();
+                }
+            });
+            row.addView(openChip, olp);
+        }
+
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rlp.bottomMargin = dp(5);
