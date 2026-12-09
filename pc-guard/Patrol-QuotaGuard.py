@@ -557,8 +557,9 @@ def probe_mihomo_single_node(name: str, timeout_ms: int = 2800) -> int:
 
 def curate_us_ai_pool(force_probe: bool = False) -> dict:
     """Ranks eligible 1x-rate US nodes from either Velocore (MASQUE/v2rayN) OR Mihomo (pure Clash Verge daily sub)."""
-    has_velo = ensure_velocore_headless()
     cfg = load_local_cfg()
+    pinned_mihomo = (cfg.get("selected_daily_mode") == "manual" and str(cfg.get("selected_daily_id", "")).startswith("mihomo::"))
+    has_velo = False if pinned_mihomo else ensure_velocore_headless()
     bad_geo = set(cfg.get("bad_geo_nodes") or [])
     cache = cfg.get("us_pool_cache") or {}
     now_ts = time.time()
@@ -575,7 +576,7 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                 if is_eligible_1x_us_node(n, pt, bad_geo):
                     eligible.append((n, pt, "velo"))
             if eligible:
-                if (not force_probe) and cache.get("backend") == "velo" and cache.get("top_masque") and (now_ts - float(cache.get("ts", 0)) < 600):
+                if (not force_probe) and cache.get("backend") in (None, "velo") and cache.get("top_masque") and (now_ts - float(cache.get("ts", 0)) < 600):
                     valid_names = {n for n, _, _ in eligible}
                     cached_top = [it for it in cache.get("top_masque", []) if it.get("name") in valid_names]
                     if len(cached_top) >= min(3, len(eligible)):
@@ -962,6 +963,8 @@ def switch_daily_node(target_query: str):
         _, code = mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": node_name})
         if code not in (200, 204):
             return {"ok": False, "error": f"Mihomo 切换节点『{node_name}』失败 (HTTP {code})。"}
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/IM", "velocore.exe"], capture_output=True, creationflags=CREATE_NO_WINDOW)
 
     try:
         exit_ip, loc, colo = probe_daily_real_exit(strict_google_ai=True)
@@ -1078,14 +1081,25 @@ def guard_us_pool_high_inertia() -> str:
     global _LAST_HEALTH_CHECK_TS, _ACTIVE_FAIL_STREAK
     sync_tailscale_exitnode_mode()
     ensure_mihomo_3lane_guard()
-    has_velo = ensure_velocore_headless()
 
     cfg = load_local_cfg()
     bad_geo = set(cfg.get("bad_geo_nodes") or [])
     saved_mode = cfg.get("selected_daily_mode", "auto")
+    saved_id = str(cfg.get("selected_daily_id", ""))
     saved_loc = cfg.get("selected_daily_loc", "")
     saved_ip = str(cfg.get("selected_daily_exit_ip", ""))
     ip_poisoned = any(saved_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+
+    if saved_mode == "manual" and saved_id.startswith("mihomo::") and not ip_poisoned:
+        want_m = saved_id.split("mihomo::", 1)[1]
+        m_now = (query_mihomo_pipe("/proxies/US-Workhorse") or {}).get("now", "")
+        if want_m and m_now != want_m:
+            mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": want_m})
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/IM", "velocore.exe"], capture_output=True, creationflags=CREATE_NO_WINDOW)
+        return want_m
+
+    has_velo = ensure_velocore_headless()
 
     if has_velo:
         velo_now = ""
@@ -1390,9 +1404,15 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
     snap["sys_proxy_ok"] = (sys_proxy == f"{LH}:{mixed_port}")
     snap["port7898_ip"] = port7898_ip
     snap["port7897_ip"] = port7897_ip
+    mihomo_direct_now = nodes_info.get("mihomo_now") or ""
+    if mihomo_direct_now and mihomo_direct_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge", "DIRECT"):
+        daily_badge = f"{port7897_ip} ({port7897_loc} · {mihomo_direct_now} · TCP直通)"
+    else:
+        daily_badge = f"{port7897_ip} ({port7897_loc} · {nodes_info.get('velo_now') or '美区池'} · {nodes_info.get('reserve_count', 0)}热备)"
+
     snap["lane_badges"] = {
         "claude": f"{port7898_ip} (美国静态住宅 · :7898 顶层焊死)",
-        "daily": f"{port7897_ip} ({port7897_loc} · {nodes_info.get('velo_now') or '美区池'} · {nodes_info.get('reserve_count', 0)}热备)",
+        "daily": daily_badge,
         "domestic": cn_label,
     }
     snap["daily_selector"] = {

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.4.1 Universal Cleanroom Edition)
+NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.4.5 Universal Cleanroom Edition)
 - Zero hardcoded Windows usernames, profile UIDs, personal airport passwords, or private homelab IPs.
-- Auto-discovers `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\profiles.yaml` residential & daily profiles.
+- Auto-discovers `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\profiles.yaml` residential & daily profiles, plus headless `NetGuard` mihomo config.yaml.
 - Supports optional gitignored `us_workhorse_nodes.json` / `local_workhorse_nodes.json` and `local_homelab.json`.
-- Locks `:7898` (Claude) at top priority above all domestic rules and removes unsafe global 200G residential hijack.
+- Locks `:7898` (Claude) at top priority above all domestic rules, places `PROBE_ECHO_DOMAINS` (`ip138.com`, `ip.cn`, `ipw.cn`, `ipip.net`, `cip.cc`, `ping0.cc`, etc.) -> `US-Workhorse` above `.cn`/`GEOSITE,cn` with proxy-side DoH, and removes unsafe global 200G residential hijack.
 """
 import ctypes
 import json
@@ -30,6 +30,23 @@ DEFAULT_TUN_EXCLUDES = [
     "223.5.5.5/32",
     "119.29.29.29/32",
 ]
+
+PROBE_ECHO_DOMAINS = (
+    "ip138.com",
+    "ip.cn",
+    "ipw.cn",
+    "ipip.net",
+    "cip.cc",
+    "ping0.cc",
+    "ipchaxun.com",
+    "speedtest.cn",
+    "realip.cc",
+    "vore.top",
+    "ip.sb",
+    "ipwho.is",
+    "net.coffee",
+    "cleanip.io",
+)
 
 
 def load_json_opt(path, default):
@@ -127,7 +144,6 @@ def parse_clash_verge_profiles(cv_dir: str) -> dict:
 
 
 def extract_inline_proxy_lines(yaml_text: str):
-    """Extracts flow-style `- {name: ...}` proxy entries from a Clash YAML profile."""
     out = []
     for line in yaml_text.splitlines():
         s = line.strip()
@@ -139,13 +155,12 @@ def extract_inline_proxy_lines(yaml_text: str):
 
 
 def build_workhorse_nodes(cv_dir: str, prof_info: dict):
-    """Builds 0-residential-burn US workhorse proxy list from local overrides + non-residential Clash Verge profiles."""
     default_bridge = {
         "name": "US-VeloCore-Bridge",
         "type": "socks5",
         "server": LH,
         "port": 30808,
-        "udp": false_val(),
+        "udp": False,
     }
     nodes = []
     for fn in ("local_workhorse_nodes.json", "us_workhorse_nodes.json"):
@@ -178,10 +193,6 @@ def build_workhorse_nodes(cv_dir: str, prof_info: dict):
                 extra_yaml_lines.append(yline)
 
     return nodes, extra_names, extra_yaml_lines
-
-
-def false_val():
-    return False
 
 
 def mihomo_control_call(method: str, path: str, secret: str, ec_http: str = "", body_bytes: bytes = b"") -> str:
@@ -225,9 +236,65 @@ def mihomo_control_call(method: str, path: str, secret: str, ec_http: str = "", 
     return ""
 
 
+def upgrade_headless_netguard() -> bool:
+    cfg_p = r"C:\ProgramData\NENEXU\NetGuard\mihomo\config.yaml"
+    if not os.path.isfile(cfg_p):
+        return False
+    txt = open(cfg_p, "r", encoding="utf-8", errors="replace").read()
+    m_sec = re.search(r"(?m)^secret:\s*(.+)$", txt)
+    m_ec = re.search(r"(?m)^external-controller:\s*['\"]?([0-9.:]+)['\"]?$", txt)
+    secret = m_sec.group(1).strip().strip("'\"") if m_sec else ""
+    ec_http = m_ec.group(1).strip() if m_ec else f"{LH}:9097"
+
+    # 1) Strip legacy DIRECT rules on IP-echo probes & poisoned 1060sk
+    cleaned_lines = []
+    for line in txt.splitlines():
+        s = line.strip()
+        if "US-Mieru-美国1060sk" in s:
+            continue
+        if any(f",{d},DIRECT" in s or f",{d},CN-Domestic" in s for d in PROBE_ECHO_DOMAINS):
+            continue
+        cleaned_lines.append(line)
+    txt = "\n".join(cleaned_lines) + "\n"
+
+    # 2) Ensure proxy-side DoH in nameserver-policy for PROBE_ECHO_DOMAINS
+    probe_ns_lines = []
+    for d in PROBE_ECHO_DOMAINS:
+        key = f'"+.{d}"'
+        if f"+.{d}" not in txt.split("nameserver-policy:", 1)[-1].split("proxies:", 1)[0]:
+            probe_ns_lines.append(f'    {key}: ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]')
+    if probe_ns_lines:
+        txt = txt.replace("  nameserver-policy:\n", "  nameserver-policy:\n" + "\n".join(probe_ns_lines) + "\n")
+
+    # 3) Insert PROBE_ECHO_DOMAINS -> US-Workhorse & ONCE_HUMAN.exe -> DIRECT above DOMAIN-SUFFIX,cn
+    inject_rules = []
+    for d in PROBE_ECHO_DOMAINS:
+        r_str = f'  - "DOMAIN-SUFFIX,{d},US-Workhorse"'
+        if f"DOMAIN-SUFFIX,{d},US-Workhorse" not in txt:
+            inject_rules.append(r_str)
+    for g_exe in ("ONCE_HUMAN.exe", "OnceHuman.exe"):
+        if f"PROCESS-NAME,{g_exe}," not in txt:
+            inject_rules.append(f'  - "PROCESS-NAME,{g_exe},DIRECT"')
+    if inject_rules:
+        anchor = '  - "DOMAIN-SUFFIX,cn,DIRECT"'
+        if anchor in txt:
+            txt = txt.replace(anchor, "\n".join(inject_rules) + "\n" + anchor)
+        else:
+            txt = txt.replace("rules:\n", "rules:\n" + "\n".join(inject_rules) + "\n")
+
+    open(cfg_p, "w", encoding="utf-8").write(txt)
+    resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"path": cfg_p}).encode("utf-8"))
+    mihomo_control_call("POST", "/cache/fakeip/flush", secret, ec_http)
+    mihomo_control_call("DELETE", "/connections", secret, ec_http)
+    print("NETGUARD_SSOT_RELOAD:", resp.splitlines()[0] if resp else "OK")
+    return True
+
+
 def main():
     cv_dir = resolve_cv_dir()
     if not os.path.isdir(cv_dir):
+        if upgrade_headless_netguard():
+            return
         print("SKIP: Clash Verge config directory not found:", cv_dir)
         return
 
@@ -281,6 +348,8 @@ def main():
         "+.nip.io": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
         "geosite:cn,private": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
     }
+    for d in PROBE_ECHO_DOMAINS:
+        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     if enable_hl:
         for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
             ns_policy[dom] = ["https://223.5.5.5/dns-query#CN-Domestic"]
@@ -313,11 +382,9 @@ def main():
         "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
         "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
         "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
-        # Lane 1 Top-Priority Hermetic Cage: Port 7898 & Standalone Claude -> ATT-Residential
         "IN-PORT,7898,ATT-Residential",
         "PROCESS-NAME,Claude.exe,ATT-Residential",
         "PROCESS-NAME,claude.exe,ATT-Residential",
-        # Remote Streaming & UU Remote
         "PROCESS-NAME,parsecd.exe,DIRECT",
         "PROCESS-NAME,pservice.exe,DIRECT",
         "PROCESS-NAME,ToDesk.exe,DIRECT",
@@ -355,7 +422,6 @@ def main():
         ])
 
     rules_list.extend([
-        # Anti-QUIC, Anti-WebRTC STUN & Google Telemetry Hard-Block
         "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
         "DOMAIN-KEYWORD,stun,REJECT",
         "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
@@ -365,7 +431,6 @@ def main():
         "DOMAIN,firebaselogging-pa.googleapis.com,REJECT",
         "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
         "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
-        # Antigravity Go Backend & Claude Residential Domains
         "PROCESS-NAME,Antigravity.exe,US-Workhorse",
         "PROCESS-NAME,language_server.exe,US-Workhorse",
         "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
@@ -378,14 +443,9 @@ def main():
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
         "DOMAIN,challenges.cloudflare.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
-        # IP Diagnostic Sub-Probes -> US-Workhorse
-        "DOMAIN-SUFFIX,ip138.com,US-Workhorse",
-        "DOMAIN-SUFFIX,ipip.net,US-Workhorse",
-        "DOMAIN-SUFFIX,cip.cc,US-Workhorse",
-        "DOMAIN-SUFFIX,ping0.cc,US-Workhorse",
-        "DOMAIN-SUFFIX,net.coffee,US-Workhorse",
-        "DOMAIN-SUFFIX,cleanip.io,US-Workhorse",
-        # Lane 2: Domestic & High-Bandwidth Direct
+        *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
+        "PROCESS-NAME,ONCE_HUMAN.exe,DIRECT",
+        "PROCESS-NAME,OnceHuman.exe,DIRECT",
         "PROCESS-NAME,douyin.exe,CN-Domestic",
         "PROCESS-NAME,douyin_tray.exe,CN-Domestic",
         "PROCESS-NAME,Doubao.exe,CN-Domestic",
@@ -415,7 +475,6 @@ def main():
         "DOMAIN-SUFFIX,lihkg.com,DIRECT",
         "GEOSITE,cn,CN-Domestic",
         "GEOIP,CN,CN-Domestic,no-resolve",
-        # Lane 3: Daily Overseas, YouTube, OpenAI/ChatGPT/Codex, Gemini/Antigravity -> US-Workhorse
         "DOMAIN-SUFFIX,youtube.com,US-Workhorse",
         "DOMAIN-SUFFIX,googlevideo.com,US-Workhorse",
         "DOMAIN-SUFFIX,ytimg.com,US-Workhorse",
@@ -453,7 +512,7 @@ def main():
     ])
 
     injected_proxies = [*workhorse_nodes, *extra_proxies]
-    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.1 (Auto-compiled for local Clash Verge profile)
+    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.5 (Auto-compiled for local Clash Verge profile)
 function main(config, profileName) {{
   const injectedProxies = {json.dumps(injected_proxies, ensure_ascii=False, indent=2)};
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
@@ -546,7 +605,7 @@ function main(config, profileName) {{
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
 
     tun_excl_yaml = "\n".join(f"    - {c}" for c in tun_excludes)
-    fif_yaml = "\n".join(f'    - "{d}"' for d in base_fif)
+    fif_yaml = "\n".join(f'    - "{d}"' for c in [0] for d in base_fif)
     ns_pol_yaml = "\n".join(f"    '{k}': {json.dumps(v, ensure_ascii=False)}" for k, v in ns_policy.items())
     hosts_block = ""
     if extra_hosts:
@@ -554,7 +613,7 @@ function main(config, profileName) {{
     rules_yaml = "\n".join(f'  - "{r}"' for r in rules_list)
     ec_line = f"external-controller: '{ec_http}'" if ec_http else "external-controller: ''"
 
-    rt_yaml = f"""# Generated by NENEXU v2.4.1 Universal 3-Lane SSOT Compiler
+    rt_yaml = f"""# Generated by NENEXU v2.4.5 Universal 3-Lane SSOT Compiler
 mode: rule
 mixed-port: {mixed_port}
 allow-lan: false
@@ -642,6 +701,7 @@ rules:
     open(rt_path, "w", encoding="utf-8").write(rt_yaml)
 
     resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"payload": rt_yaml}).encode("utf-8"))
+    mihomo_control_call("POST", "/cache/fakeip/flush", secret, ec_http)
     print("HOT_RELOAD_RESP:", resp.splitlines()[0] if resp else "NO_ACTIVE_CONTROLLER")
     time.sleep(0.5)
 
@@ -659,7 +719,7 @@ rules:
             wininet.InternetSetOptionW(0, 37, 0, 0)
         except Exception:
             pass
-    print("STAGE2_V241_UNIVERSAL_RELOAD_OK")
+    print("STAGE2_V245_UNIVERSAL_RELOAD_OK")
 
 
 if __name__ == "__main__":
