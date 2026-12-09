@@ -262,7 +262,7 @@ def main():
 
     extra_hosts = homelab.get("extra_hosts") if (enable_hl and isinstance(homelab.get("extra_hosts"), dict)) else {}
     base_fif = [
-        "*.lan", "*.local", "*.ts.net", "+.ts.net", "*.docker.internal",
+        "*.lan", "*.local", "*.ts.net", "+.ts.net", "+.nenexu.com", "+.nip.io", "*.docker.internal",
         "+.pool.ntp.org", "time.*.com", "ntp.*.com",
         "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
     ]
@@ -277,6 +277,8 @@ def main():
                 base_fif.append(d)
 
     ns_policy = {
+        "+.nenexu.com": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
+        "+.nip.io": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
         "geosite:cn,private": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
     }
     if enable_hl:
@@ -299,6 +301,8 @@ def main():
         "DOMAIN-SUFFIX,lan,DIRECT",
         "DOMAIN-SUFFIX,local,DIRECT",
         "DOMAIN-SUFFIX,ts.net,DIRECT",
+        "DOMAIN-SUFFIX,nenexu.com,DIRECT",
+        "DOMAIN-SUFFIX,nip.io,DIRECT",
     ])
     if enable_hl:
         rules_list.extend(homelab.get("extra_direct_rules") or [])

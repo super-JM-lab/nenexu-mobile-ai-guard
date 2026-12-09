@@ -94,6 +94,8 @@ function main(config) {
     "*.local",
     "*.ts.net",
     "+.ts.net",
+    "+.nenexu.com",
+    "+.nip.io",
     "*.docker.internal",
     "+.pool.ntp.org",
     "time.*.com",
@@ -116,6 +118,8 @@ function main(config) {
     nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
     "proxy-server-nameserver": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
     "nameserver-policy": Object.assign({}, (config.dns && config.dns["nameserver-policy"]) || {}, {
+      "+.nenexu.com": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
+      "+.nip.io": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
       "geosite:cn,private": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
     }),
   });
@@ -167,6 +171,8 @@ function main(config) {
     "DOMAIN-SUFFIX,lan,DIRECT",
     "DOMAIN-SUFFIX,local,DIRECT",
     "DOMAIN-SUFFIX,ts.net,DIRECT",
+    "DOMAIN-SUFFIX,nenexu.com,DIRECT",
+    "DOMAIN-SUFFIX,nip.io,DIRECT",
     "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
