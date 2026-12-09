@@ -100,8 +100,12 @@ def read_mihomo_controller_info():
     secret = "set-your-secret"
     ec_http = ""
     mixed_port = 7897
-    for fn in ("clash-verge.yaml", "config.yaml"):
-        p = os.path.join(cv_dir, fn)
+    cand_files = [
+        os.path.join(cv_dir, "clash-verge.yaml"),
+        os.path.join(cv_dir, "config.yaml"),
+        r"C:\ProgramData\NENEXU\NetGuard\mihomo\config.yaml",
+    ]
+    for p in cand_files:
         if os.path.isfile(p):
             raw = open(p, "r", encoding="utf-8", errors="replace").read()
             m_sec = re.search(r"(?m)^secret:\s*(.+)$", raw)
@@ -249,6 +253,9 @@ def discover_residential_profile():
                 sub_url = chosen["url"]
             extra_quota = chosen["extra"]
 
+    if not resi_file and os.path.isfile(r"C:\ProgramData\NENEXU\NetGuard\mihomo\config.yaml"):
+        resi_file = r"C:\ProgramData\NENEXU\NetGuard\mihomo\config.yaml"
+
     return sub_url, resi_file, extra_quota
 
 
@@ -327,6 +334,11 @@ def discover_velocore_paths():
     v_conf = cfg.get("velocore_conf", "")
     if v_exe and v_conf and os.path.isfile(v_exe) and os.path.isfile(v_conf):
         return v_exe, v_conf
+
+    bundled_exe = os.path.join(PANEL_DIR, "velocore", "velocore.exe")
+    bundled_conf = os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")
+    if os.path.isfile(bundled_exe) and os.path.isfile(bundled_conf):
+        return bundled_exe, bundled_conf
 
     # 1. Fast check if velocore.exe or v2rayN.exe is currently running
     if os.name == "nt":

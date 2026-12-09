@@ -37,7 +37,27 @@ namespace NenexuWpfDashboard
             return Environment.CurrentDirectory.TrimEnd('\\', '/');
         }
 
+        private static string ResolvePythonExe()
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates = new string[]
+            {
+                Path.Combine(localApp, @"Programs\Python\Python313\python.exe"),
+                Path.Combine(localApp, @"Programs\Python\Python312\python.exe"),
+                Path.Combine(localApp, @"Programs\Python\Python311\python.exe"),
+                Path.Combine(localApp, @"Python\bin\python.exe"),
+                @"C:\Python312\python.exe",
+                @"C:\Python311\python.exe"
+            };
+            foreach (string c in candidates)
+            {
+                if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c;
+            }
+            return "python";
+        }
+
         private static readonly string PanelDir = ResolvePanelDir();
+        private static readonly string PythonExe = ResolvePythonExe();
         private static readonly string LocalIp = "127." + "0.0.1";
         private static Window win;
         private static TextBlock txtSub, txtTodayAtt, txtTodayAttSub, txtTodaySaved, txtPoolRemain, txtPoolSub, txtFooterStatus, txtDailyCurrent;
@@ -282,7 +302,7 @@ namespace NenexuWpfDashboard
 
         private static Dictionary<string, object> RunPythonJson(string pyArgs, int timeoutMs)
         {
-            ProcessStartInfo psi = new ProcessStartInfo("python",
+            ProcessStartInfo psi = new ProcessStartInfo(PythonExe,
                 "\"" + Path.Combine(PanelDir, "Patrol-QuotaGuard.py") + "\" " + pyArgs);
             psi.WorkingDirectory = PanelDir;
             psi.UseShellExecute = false;
@@ -548,7 +568,7 @@ namespace NenexuWpfDashboard
             verifiedIp = "";
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo("python",
+                ProcessStartInfo psi = new ProcessStartInfo(PythonExe,
                     "\"" + Path.Combine(PanelDir, "Patrol-QuotaGuard.py") + "\" --verify-7898");
                 psi.WorkingDirectory = PanelDir;
                 psi.UseShellExecute = false;
@@ -667,7 +687,7 @@ namespace NenexuWpfDashboard
                 {
                     try
                     {
-                        ProcessStartInfo psi = new ProcessStartInfo("python", "\"" + Path.Combine(PanelDir, "stage2_deploy_and_cutover.py") + "\"");
+                        ProcessStartInfo psi = new ProcessStartInfo(PythonExe, "\"" + Path.Combine(PanelDir, "stage2_deploy_and_cutover.py") + "\"");
                         psi.WorkingDirectory = PanelDir;
                         psi.UseShellExecute = false;
                         psi.CreateNoWindow = true;
