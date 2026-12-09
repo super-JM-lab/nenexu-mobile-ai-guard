@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
     private static final String KEY_LAST_USED_BYTES = "last_used_bytes";
     private static final String KEY_TAILNET_TEXT = "tailnet_devices_text";
     private static final String KEY_LIVE_NAV_APPS_JSON = "tailnet_live_nav_apps_v22";
+    private static final String KEY_LIVE_NAV_DEVS_JSON = "tailnet_live_nav_devs_v22";
     private static final String KEY_LIVE_NAV_SYNC_TIME = "tailnet_live_nav_sync_time";
     private static final long IP_RADAR_INTERVAL_MS = 30_000L;
     private static final String CLASH_PKG = "com.github.metacubex.clash.meta";
@@ -1418,6 +1419,7 @@ public class MainActivity extends Activity {
             }
 
             JSONArray syncedApps = null;
+            JSONArray syncedDevs = null;
             for (String api : candidateUrls) {
                 try {
                     String raw = httpGetQuick(api, 3500);
@@ -1425,6 +1427,8 @@ public class MainActivity extends Activity {
                     JSONArray items = obj.optJSONArray("items");
                     if (items != null && items.length() > 0) {
                         JSONArray clean = new JSONArray();
+                        JSONArray devs = new JSONArray();
+                        Set<String> seenHosts = new HashSet<>();
                         for (int i = 0; i < items.length(); i++) {
                             JSONObject it = items.optJSONObject(i);
                             if (it == null) continue;
@@ -1435,15 +1439,34 @@ public class MainActivity extends Activity {
                             String nm = it.optString("name", "").trim();
                             if (nm.isEmpty()) continue;
                             String fullTitle = (icon.isEmpty() ? "" : (icon + " ")) + nm;
-                            boolean isFav = it.optBoolean("favorite", false) || "常用".equals(it.optString("navGroup", ""));
+                            int port = it.optInt("port", 0);
+                            boolean isCorePort = (port == 8099 || port == 8096 || port == 9093 || port == 9000
+                                    || port == 8765 || port == 8098 || port == 8100 || port == 8088);
+                            boolean isFav = it.optBoolean("favorite", false)
+                                    || "常用".equals(it.optString("navGroup", ""))
+                                    || (isCorePort && "服务与端口".equals(it.optString("navGroup", "")));
                             JSONObject entry = new JSONObject();
                             entry.put("name", fullTitle);
                             entry.put("url", tsUrl);
                             entry.put("core", isFav);
                             clean.put(entry);
+
+                            try {
+                                Uri u = Uri.parse(tsUrl);
+                                String hIp = u.getHost();
+                                String hLabel = it.optString("host", "").trim();
+                                if (hIp != null && hIp.startsWith("100.") && !seenHosts.contains(hIp)) {
+                                    seenHosts.add(hIp);
+                                    JSONObject dv = new JSONObject();
+                                    dv.put("name", hLabel.isEmpty() ? ("内网节点 " + hIp) : ("组网节点 · " + hLabel));
+                                    dv.put("ip", hIp);
+                                    devs.put(dv);
+                                }
+                            } catch (Throwable ignored) {}
                         }
                         if (clean.length() > 0) {
                             syncedApps = clean;
+                            syncedDevs = devs;
                             break;
                         }
                     }
@@ -1451,20 +1474,24 @@ public class MainActivity extends Activity {
             }
 
             final JSONArray finalApps = syncedApps;
+            final JSONArray finalDevs = syncedDevs;
             uiHandler.post(() -> {
                 navSyncRunning = false;
                 if (finalApps != null) {
                     String nowStr = nowClockStr();
-                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    SharedPreferences.Editor ed = getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                             .putString(KEY_LIVE_NAV_APPS_JSON, finalApps.toString())
-                            .putString(KEY_LIVE_NAV_SYNC_TIME, nowStr)
-                            .apply();
+                            .putString(KEY_LIVE_NAV_SYNC_TIME, nowStr);
+                    if (finalDevs != null && finalDevs.length() > 0) {
+                        ed.putString(KEY_LIVE_NAV_DEVS_JSON, finalDevs.toString());
+                    }
+                    ed.apply();
                     renderTailnetDirectoryCard();
                     if (!silent) {
                         Toast.makeText(MainActivity.this, "✅ 已从中轴同步 " + finalApps.length() + " 个 Tailscale 应用 IP！", Toast.LENGTH_SHORT).show();
                     }
                 } else if (!silent) {
-                    Toast.makeText(MainActivity.this, "当前处于离线/内置目录模式（请确认 Clash Meta 已开启）", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, "暂未连上内网中轴 (http://nas:8096)，请确认 Clash Meta 已开启", Toast.LENGTH_SHORT).show();
                 }
             });
         }).start();
@@ -1552,6 +1579,22 @@ public class MainActivity extends Activity {
                     }
                 }
             }
+        }
+        String liveDevsJson = sp.getString(KEY_LIVE_NAV_DEVS_JSON, "");
+        if (liveDevsJson != null && !liveDevsJson.isEmpty()) {
+            try {
+                JSONArray dArr = new JSONArray(liveDevsJson);
+                for (int i = 0; i < dArr.length(); i++) {
+                    JSONObject o = dArr.optJSONObject(i);
+                    if (o == null) continue;
+                    String nm = o.optString("name", "").trim();
+                    String ip = o.optString("ip", "").trim();
+                    if (!nm.isEmpty() && !ip.isEmpty() && !seenDevIps.contains(ip)) {
+                        seenDevIps.add(ip);
+                        allDevices.add(new String[]{nm, ip});
+                    }
+                }
+            } catch (Throwable ignored) {}
         }
         String saved = sp.getString(KEY_TAILNET_TEXT, "");
         if (saved != null && !saved.trim().isEmpty()) {
