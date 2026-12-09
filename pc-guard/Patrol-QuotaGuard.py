@@ -36,7 +36,8 @@ RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
 BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
 BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963)", re.I)
-BAD_AI_IP_PREFIXES = ("154.83.", "182.16.69.", "38.143.109.")
+BAD_AI_IP_PREFIXES = ("154.83.", "182.16.", "38.143.", "192.3.101.", "192.255.214.")
+KNOWN_POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
 IPV4_RE = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3})\b")
 DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -523,7 +524,7 @@ def get_tailscale_exit_state():
 def is_eligible_1x_us_node(name: str, proto: str, bad_geo_set: set) -> bool:
     if not name or name in bad_geo_set or name in ("US-VeloCore-Bridge", "US-Workhorse-Auto", "DIRECT"):
         return False
-    if RESI_RE.search(name):
+    if RESI_RE.search(name) or KNOWN_POISONED_NODE_RE.search(name):
         return False
     if proto in ("", "Unknown", "Direct", "Reject", "Selector", "Fallback", "URLTest", "LoadBalance", "Pass", "Rematch", "select", "fallback", "url-test"):
         return False
@@ -590,6 +591,11 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                             "velo_now": velo_now,
                         }
 
+                is_hk_host = bool(load_homelab_cfg().get("enable_cn_homelab", False))
+                hk_pref = ("1082", "1072", "1074", "1076", "98", "802")
+                cn_pref = ("1083", "1073", "1077", "801", "101")
+                my_pref = hk_pref if is_hk_host else cn_pref
+
                 def score_velo(item):
                     nm, pt, _ = item
                     enc = urllib.parse.quote(nm, safe="")
@@ -599,14 +605,15 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                         u2 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://api.openai.com", safe="") + "&timeout=2600"
                         d2 = int(json.loads(DIRECT_OPENER.open(u2, timeout=3.2).read().decode("utf-8"))["delay"])
                         avg_ms = int(round((d1 + d2) / 2.0))
-                        bonus = (-18 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0)
+                        aff = -35 if any(k in nm for k in my_pref) else 0
+                        bonus = (-18 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0) + aff
                         return (avg_ms + bonus, avg_ms, nm, pt)
                     except Exception:
                         return (99999, 99999, nm, pt)
 
                 with ThreadPoolExecutor(max_workers=12) as ex:
                     ranked = [r for r in sorted(ex.map(score_velo, eligible)) if r[0] < 99999]
-                top_masque = [{"name": nm, "proto": pt, "delay_ms": ms, "native": ("原生" in nm), "via": "loopback-velocore"} for _, ms, nm, pt in ranked[:4]]
+                top_masque = [{"name": nm, "proto": pt, "delay_ms": ms, "native": ("原生" in nm), "via": "loopback-velocore"} for _, ms, nm, pt in ranked[:6]]
                 all_healthy = [nm for _, _, nm, _ in ranked]
                 new_cache = {
                     "backend": "velo",
@@ -849,6 +856,23 @@ def list_daily_nodes(force_probe: bool = False):
     }
 
 
+def sever_stale_browser_ai_conns():
+    d = query_mihomo_pipe("/connections") or {}
+    for c in d.get("connections") or []:
+        cid = c.get("id")
+        if not cid:
+            continue
+        chains_s = " ".join(c.get("chains") or [])
+        md = c.get("metadata") or {}
+        host = (md.get("host") or "").lower()
+        proc = (md.get("process") or "").lower()
+        if "1061sk" in chains_s or "1060sk" in chains_s or (
+            proc in ("msedge.exe", "chrome.exe", "antigravity.exe", "language_server.exe", "language_server_windows_x64.exe")
+            and any(k in host for k in ("gemini.google.com", "www.google.com", "googleapis.com", "clients6.google.com"))
+        ):
+            mihomo_pipe_request("DELETE", f"/connections/{cid}")
+
+
 def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
     pool = curate_us_ai_pool(force_probe=force_reprobe)
     backend = pool.get("backend", "velo")
@@ -896,7 +920,7 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
             cfg["updated_at"] = hk_now_str()
             save_local_cfg(cfg)
             if prev_ip and prev_ip != exit_ip:
-                mihomo_pipe_request("DELETE", "/connections")
+                sever_stale_browser_ai_conns()
             return {
                 "ok": True,
                 "id": AUTO_POOL_ID,
@@ -1000,7 +1024,7 @@ def switch_daily_node(target_query: str):
     cfg["updated_at"] = hk_now_str()
     save_local_cfg(cfg)
     if prev_ip and prev_ip != exit_ip:
-        mihomo_pipe_request("DELETE", "/connections")
+        sever_stale_browser_ai_conns()
 
     return {
         "ok": True,
@@ -1132,6 +1156,7 @@ def guard_us_pool_high_inertia() -> str:
 
             now_ts = time.time()
             last_hc = float(cfg.get("last_health_check_ts", 0.0))
+            last_geo_ts = float(cfg.get("last_google_geo_ts", 0.0))
             if now_ts - last_hc >= 45.0:
                 d_ms = probe_velocore_single_node(velo_now, timeout_ms=3200)
                 fail_streak = int(cfg.get("fail_streak", 0))
@@ -1144,6 +1169,18 @@ def guard_us_pool_high_inertia() -> str:
                         res = promote_best_verified_us_node(force_reprobe=True)
                         return res.get("underlying_node") or velo_now
                 else:
+                    if now_ts - last_geo_ts >= 180.0:
+                        try:
+                            eip, eloc, _ = probe_daily_real_exit(strict_google_ai=True)
+                            cfg["last_google_geo_ts"] = now_ts
+                            if eloc != "US":
+                                bad_geo.add(velo_now)
+                                cfg["bad_geo_nodes"] = sorted(bad_geo)
+                                save_local_cfg(cfg)
+                                res = promote_best_verified_us_node(force_reprobe=False)
+                                return res.get("underlying_node") or velo_now
+                        except Exception:
+                            pass
                     cfg["fail_streak"] = 0
                     cfg["last_health_check_ts"] = now_ts
                     save_local_cfg(cfg)

@@ -20,6 +20,7 @@ RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
 BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
 US_RE = re.compile(r"(美国|\bUS\b|United States)", re.I)
+POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
 
 DEFAULT_TUN_EXCLUDES = [
     "100.64.0.0/10",
@@ -166,7 +167,7 @@ def build_workhorse_nodes(cv_dir: str, prof_info: dict):
     for fn in ("local_workhorse_nodes.json", "us_workhorse_nodes.json"):
         loaded = load_json_opt(os.path.join(PANEL_DIR, fn), None)
         if isinstance(loaded, list) and loaded:
-            nodes = loaded
+            nodes = [n for n in loaded if isinstance(n, dict) and not POISONED_NODE_RE.search(str(n.get("name", "")))]
             break
     if not nodes:
         nodes = [default_bridge]
@@ -185,7 +186,7 @@ def build_workhorse_nodes(cv_dir: str, prof_info: dict):
         for nm, yline in extract_inline_proxy_lines(raw):
             if nm in known_names:
                 continue
-            if RESI_RE.search(nm) or NON_US_RE.search(nm) or BAD_MULT_RE.search(nm):
+            if RESI_RE.search(nm) or NON_US_RE.search(nm) or BAD_MULT_RE.search(nm) or POISONED_NODE_RE.search(nm):
                 continue
             if US_RE.search(nm):
                 known_names.add(nm)
@@ -324,12 +325,16 @@ def main():
 
     extra_proxies = []
     cn_dom_proxies = ["DIRECT"]
+    uu_target = "CN-Domestic"
+    uu_proxies = ["DIRECT"]
     if enable_hl:
         if isinstance(homelab.get("cn_nas_fastpath_proxy"), dict):
             extra_proxies.append(homelab["cn_nas_fastpath_proxy"])
         if isinstance(homelab.get("cn_pure_proxy"), dict):
             extra_proxies.append(homelab["cn_pure_proxy"])
             cn_dom_proxies.append(homelab["cn_pure_proxy"]["name"])
+            uu_target = "CN-UU-FastPath"
+            uu_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
 
     extra_hosts = homelab.get("extra_hosts") if (enable_hl and isinstance(homelab.get("extra_hosts"), dict)) else {}
     base_fif = [
@@ -393,36 +398,36 @@ def main():
         "PROCESS-NAME,pservice.exe,DIRECT",
         "PROCESS-NAME,ToDesk.exe,DIRECT",
         "DOMAIN-SUFFIX,todesk.com,DIRECT",
-        "PROCESS-NAME,GameViewer.exe,CN-Domestic",
-        "PROCESS-NAME,GameViewerService.exe,CN-Domestic",
-        "PROCESS-NAME,GameViewerServer.exe,CN-Domestic",
-        "PROCESS-NAME,GameViewerLauncher.exe,CN-Domestic",
-        "PROCESS-NAME,GameViewerHealthd.exe,CN-Domestic",
-        "PROCESS-NAME,FeverGamesService.exe,CN-Domestic",
-        "PROCESS-NAME,uuyc-mux.exe,CN-Domestic",
-        "PROCESS-NAME,uuyc-cli.exe,CN-Domestic",
-        "DOMAIN-SUFFIX,uuremote.com,CN-Domestic",
+        f"PROCESS-NAME,GameViewer.exe,{uu_target}",
+        f"PROCESS-NAME,GameViewerService.exe,{uu_target}",
+        f"PROCESS-NAME,GameViewerServer.exe,{uu_target}",
+        f"PROCESS-NAME,GameViewerLauncher.exe,{uu_target}",
+        f"PROCESS-NAME,GameViewerHealthd.exe,{uu_target}",
+        f"PROCESS-NAME,FeverGamesService.exe,{uu_target}",
+        f"PROCESS-NAME,uuyc-mux.exe,{uu_target}",
+        f"PROCESS-NAME,uuyc-cli.exe,{uu_target}",
+        f"DOMAIN-SUFFIX,uuremote.com,{uu_target}",
     ])
     if enable_hl:
         rules_list.extend([
-            "DOMAIN-SUFFIX,nrd.nie.163.com,CN-Domestic",
-            "DOMAIN-SUFFIX,163.com,CN-Domestic",
-            "DOMAIN-SUFFIX,netease.com,CN-Domestic",
-            "DOMAIN-SUFFIX,netease.im,CN-Domestic",
-            "DOMAIN-SUFFIX,126.net,CN-Domestic",
-            "DOMAIN-SUFFIX,laiqukankan.com,CN-Domestic",
-            "DOMAIN-SUFFIX,easebar.com,CN-Domestic",
-            "IP-CIDR,104.18.49.52/32,CN-Domestic,no-resolve",
-            "IP-CIDR,104.18.53.38/32,CN-Domestic,no-resolve",
-            "IP-CIDR,104.18.30.224/32,CN-Domestic,no-resolve",
-            "IP-CIDR,104.18.31.224/32,CN-Domestic,no-resolve",
-            "IP-CIDR,104.18.10.53/32,CN-Domestic,no-resolve",
-            "IP-CIDR,104.18.11.53/32,CN-Domestic,no-resolve",
-            "IP-CIDR,34.95.122.33/32,CN-Domestic,no-resolve",
-            "IP-CIDR,34.111.121.110/32,CN-Domestic,no-resolve",
-            "IP-CIDR,43.109.171.0/24,CN-Domestic,no-resolve",
-            "IP-CIDR,35.71.137.44/32,CN-Domestic,no-resolve",
-            "IP-CIDR,75.2.58.19/32,CN-Domestic,no-resolve",
+            f"DOMAIN-SUFFIX,nrd.nie.163.com,{uu_target}",
+            f"DOMAIN-SUFFIX,163.com,{uu_target}",
+            f"DOMAIN-SUFFIX,netease.com,{uu_target}",
+            f"DOMAIN-SUFFIX,netease.im,{uu_target}",
+            f"DOMAIN-SUFFIX,126.net,{uu_target}",
+            f"DOMAIN-SUFFIX,laiqukankan.com,{uu_target}",
+            f"DOMAIN-SUFFIX,easebar.com,{uu_target}",
+            f"IP-CIDR,104.18.49.52/32,{uu_target},no-resolve",
+            f"IP-CIDR,104.18.53.38/32,{uu_target},no-resolve",
+            f"IP-CIDR,104.18.30.224/32,{uu_target},no-resolve",
+            f"IP-CIDR,104.18.31.224/32,{uu_target},no-resolve",
+            f"IP-CIDR,104.18.10.53/32,{uu_target},no-resolve",
+            f"IP-CIDR,104.18.11.53/32,{uu_target},no-resolve",
+            f"IP-CIDR,34.95.122.33/32,{uu_target},no-resolve",
+            f"IP-CIDR,34.111.121.110/32,{uu_target},no-resolve",
+            f"IP-CIDR,43.109.171.0/24,{uu_target},no-resolve",
+            f"IP-CIDR,35.71.137.44/32,{uu_target},no-resolve",
+            f"IP-CIDR,75.2.58.19/32,{uu_target},no-resolve",
         ])
 
     rules_list.extend([
@@ -564,7 +569,8 @@ function main(config, profileName) {{
     {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
-    {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }}
+    {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
+    {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }}
   ];
   config.rules = {json.dumps(rules_list, ensure_ascii=False, indent=2)};
   return config;
@@ -699,6 +705,12 @@ proxy-groups:
   - name: CN-Domestic
     type: select
     proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)}
+  - name: CN-UU-FastPath
+    type: fallback
+    url: http://connect.rom.miui.com/generate_204
+    interval: 60
+    lazy: false
+    proxies: {json.dumps(uu_proxies, ensure_ascii=False)}
 rules:
 {rules_yaml}
 """
