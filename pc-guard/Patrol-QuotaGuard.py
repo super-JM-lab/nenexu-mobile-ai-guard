@@ -1541,9 +1541,16 @@ def install_windows_autostart():
     return {"ok": True, "daemon_cmd": daemon_cmd, "panel_exe": panel_exe if os.path.isfile(panel_exe) else ""}
 
 
+_DAEMON_MUTEX_HANDLE = None
+
+
 def run_background_daemon():
-    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NENEXU_BootGuard_Daemon_v2")
-    if ctypes.windll.kernel32.GetLastError() == 183:
+    global _DAEMON_MUTEX_HANDLE
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    _DAEMON_MUTEX_HANDLE = k32.CreateMutexW(None, False, "Local\\NENEXU_BootGuard_Daemon_v2")
+    if ctypes.get_last_error() == 183:
         return
     for _ in range(15):
         if query_mihomo_pipe("/proxies"):
