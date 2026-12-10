@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.4.5 Universal Cleanroom Edition)
+NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.4.8 Universal Cleanroom Edition)
 - Zero hardcoded Windows usernames, profile UIDs, personal airport passwords, or private homelab IPs.
 - Auto-discovers `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\profiles.yaml` residential & daily profiles, plus headless `NetGuard` mihomo config.yaml.
 - Supports optional gitignored `us_workhorse_nodes.json` / `local_workhorse_nodes.json` and `local_homelab.json`.
-- Locks `:7898` (Claude) at top priority above all domestic rules, places `PROBE_ECHO_DOMAINS` (`ip138.com`, `ip.cn`, `ipw.cn`, `ipip.net`, `cip.cc`, `ping0.cc`, etc.) -> `US-Workhorse` above `.cn`/`GEOSITE,cn` with proxy-side DoH, and removes unsafe global 200G residential hijack.
+- Locks `:7898` (Claude) at top priority above all domestic rules, decouples Mainland-GeoIP signaling (`xiaohongshu.com` / `xhslink.com` -> `CN-Mainland-Geo` fail-closed without `HK_DIRECT` fallback) from high-bandwidth domestic CDNs (`xhscdn.com` / `douyin.com` / `taobao.com` -> `CN-Domestic`), and removes unsafe global 200G residential hijack.
 """
 import ctypes
 import json
@@ -47,6 +47,19 @@ PROBE_ECHO_DOMAINS = (
     "ipwho.is",
     "net.coffee",
     "cleanip.io",
+)
+
+MAINLAND_GEO_DOMAINS = (
+    "xiaohongshu.com",
+    "xiaohongshu.net",
+    "xhslink.com",
+)
+
+HTTPDNS_BLOCK_RULES = (
+    "DOMAIN,httpdns.baishancloud.com,REJECT",
+    "DOMAIN,httpdns-sc.aliyuncs.com,REJECT",
+    "IP-CIDR,119.29.29.98/32,REJECT,no-resolve",
+    "IP-CIDR,119.29.29.99/32,REJECT,no-resolve",
 )
 
 
@@ -270,7 +283,18 @@ def upgrade_headless_netguard() -> bool:
     if probe_ns_lines:
         txt = txt.replace("  nameserver-policy:\n", "  nameserver-policy:\n" + "\n".join(probe_ns_lines) + "\n")
 
-    # 3) Insert PROBE_ECHO_DOMAINS -> US-Workhorse & ONCE_HUMAN.exe -> DIRECT above DOMAIN-SUFFIX,cn
+    # 3) Insert local_homelab top_priority_rules, HTTPDNS_BLOCK_RULES, PROBE_ECHO_DOMAINS -> US-Workhorse & ONCE_HUMAN.exe -> DIRECT
+    homelab = load_json_opt(os.path.join(PANEL_DIR, "local_homelab.json"), {})
+    top_inject = []
+    for r_top in (homelab.get("top_priority_rules") or []):
+        if r_top not in txt:
+            top_inject.append(f'  - "{r_top}"')
+    for r_hd in HTTPDNS_BLOCK_RULES:
+        if r_hd not in txt:
+            top_inject.append(f'  - "{r_hd}"')
+    if top_inject:
+        txt = txt.replace("rules:\n", "rules:\n" + "\n".join(top_inject) + "\n", 1)
+
     inject_rules = []
     for d in PROBE_ECHO_DOMAINS:
         r_str = f'  - "DOMAIN-SUFFIX,{d},US-Workhorse"'
@@ -325,6 +349,7 @@ def main():
 
     extra_proxies = []
     cn_dom_proxies = ["DIRECT"]
+    cn_geo_proxies = ["DIRECT"]
     uu_target = "CN-Domestic"
     uu_proxies = ["DIRECT"]
     if enable_hl:
@@ -333,6 +358,7 @@ def main():
         if isinstance(homelab.get("cn_pure_proxy"), dict):
             extra_proxies.append(homelab["cn_pure_proxy"])
             cn_dom_proxies.append(homelab["cn_pure_proxy"]["name"])
+            cn_geo_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
             uu_target = "CN-UU-FastPath"
             uu_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
 
@@ -362,6 +388,12 @@ def main():
     if enable_hl:
         for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
             ns_policy[dom] = ["https://223.5.5.5/dns-query#CN-Domestic"]
+        if isinstance(homelab.get("cn_pure_proxy"), dict):
+            for dom in MAINLAND_GEO_DOMAINS:
+                ns_policy[f"+.{dom}"] = [
+                    "https://223.5.5.5/dns-query#CN-Mainland-Geo",
+                    "https://doh.pub/dns-query#CN-Mainland-Geo",
+                ]
 
     rules_list = []
     if enable_hl:
@@ -440,6 +472,7 @@ def main():
         "DOMAIN,firebaselogging-pa.googleapis.com,REJECT",
         "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
         "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
+        *HTTPDNS_BLOCK_RULES,
         "PROCESS-NAME,Antigravity.exe,US-Workhorse",
         "PROCESS-NAME,language_server.exe,US-Workhorse",
         "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
@@ -453,6 +486,7 @@ def main():
         "DOMAIN,challenges.cloudflare.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
+        *[f"DOMAIN-SUFFIX,{d},CN-Mainland-Geo" for d in MAINLAND_GEO_DOMAINS],
         "PROCESS-NAME,ONCE_HUMAN.exe,DIRECT",
         "PROCESS-NAME,OnceHuman.exe,DIRECT",
         "PROCESS-NAME,douyin.exe,CN-Domestic",
@@ -521,7 +555,7 @@ def main():
     ])
 
     injected_proxies = [*workhorse_nodes, *extra_proxies]
-    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.5 (Auto-compiled for local Clash Verge profile)
+    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.8 (Auto-compiled for local Clash Verge profile)
 function main(config, profileName) {{
   const injectedProxies = {json.dumps(injected_proxies, ensure_ascii=False, indent=2)};
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
@@ -555,7 +589,7 @@ function main(config, profileName) {{
 
   if (config.dns) {{
     config.dns["use-hosts"] = true;
-    const fif = new Set(config.dns["fake-ip-filter"] || []);
+    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink/i.test(String(d))));
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);
     config.dns["respect-rules"] = false;
@@ -570,6 +604,7 @@ function main(config, profileName) {{
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
+    {{ name: "CN-Mainland-Geo", type: "select", proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
     {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }}
   ];
   config.rules = {json.dumps(rules_list, ensure_ascii=False, indent=2)};
@@ -615,7 +650,7 @@ function main(config, profileName) {{
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
 
     tun_excl_yaml = "\n".join(f"    - {c}" for c in tun_excludes)
-    fif_yaml = "\n".join(f'    - "{d}"' for c in [0] for d in base_fif)
+    fif_yaml = "\n".join(f'    - "{d}"' for d in base_fif)
     ns_pol_yaml = "\n".join(f"    '{k}': {json.dumps(v, ensure_ascii=False)}" for k, v in ns_policy.items())
     hosts_block = ""
     if extra_hosts:
@@ -623,7 +658,7 @@ function main(config, profileName) {{
     rules_yaml = "\n".join(f'  - "{r}"' for r in rules_list)
     ec_line = f"external-controller: '{ec_http}'" if ec_http else "external-controller: ''"
 
-    rt_yaml = f"""# Generated by NENEXU v2.4.5 Universal 3-Lane SSOT Compiler
+    rt_yaml = f"""# Generated by NENEXU v2.4.8 Universal 3-Lane SSOT Compiler
 mode: rule
 mixed-port: {mixed_port}
 allow-lan: false
@@ -705,6 +740,9 @@ proxy-groups:
   - name: CN-Domestic
     type: select
     proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)}
+  - name: CN-Mainland-Geo
+    type: select
+    proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)}
   - name: CN-UU-FastPath
     type: fallback
     url: http://connect.rom.miui.com/generate_204
@@ -723,6 +761,8 @@ rules:
 
     if prev_cn_choice in cn_dom_proxies:
         mihomo_control_call("PUT", "/proxies/CN-Domestic", secret, ec_http, json.dumps({"name": prev_cn_choice}).encode("utf-8"))
+    if cn_geo_proxies:
+        mihomo_control_call("PUT", "/proxies/CN-Mainland-Geo", secret, ec_http, json.dumps({"name": cn_geo_proxies[0]}).encode("utf-8"))
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
 
     if os.name == "nt":
@@ -735,7 +775,7 @@ rules:
             wininet.InternetSetOptionW(0, 37, 0, 0)
         except Exception:
             pass
-    print("STAGE2_V245_UNIVERSAL_RELOAD_OK")
+    print("STAGE2_V248_UNIVERSAL_RELOAD_OK")
 
 
 if __name__ == "__main__":

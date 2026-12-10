@@ -1,8 +1,8 @@
 # ==============================================================================
-# NENEXU Mobile AI Guard · V5.1 全球双卡零感知全自动终局版 (Public Sanitized Template)
+# NENEXU Mobile AI Guard · V5.3 全球双卡零感知全自动终局版 (Public Sanitized Template)
 # ------------------------------------------------------------------------------
 # 适用全场景：香港本地 / 双卡秒切(内地卡↔香港卡) / 内地 Wi-Fi / 东南亚漫游 / 美国出差
-# V5.1 五项红队加固：DNS 到期解耦 + 200GB 住宅额度防偷跑 + 熄屏懒加载省电 + CGNAT 认证页避让
+# V5.3 加固：DNS 到期解耦 + 200GB 住宅额度防偷跑 + 熄屏懒加载省电 + CGNAT 认证页避让 + 小红书内地原版防跳区槽位
 # ==============================================================================
 mixed-port: 7890
 allow-lan: false
@@ -222,6 +222,12 @@ proxy-groups:
     type: select
     hidden: true
     proxies:
+      - "DIRECT"
+
+  - name: "📕 小红书内地原版仓"
+    type: select
+    hidden: true
+    proxies:
       - "DIRECT" 
 
 rules:
@@ -230,12 +236,17 @@ rules:
   - "DOMAIN,connectivitycheck.android.com,DIRECT"
   - "DOMAIN,captive.apple.com,DIRECT"
 
-  # 1. 置顶拦截入站 QUIC (UDP 443) 与全部 STUN / WebRTC 端口（根治真实 IP 侧漏）
+  # 1. 置顶拦截入站 QUIC (UDP 443)、移动端 HTTPDNS 抢答与全部 STUN / WebRTC 端口（根治真实 IP 侧漏与域名规则绕行）
   - "AND,((NETWORK,udp),(DST-PORT,443)),REJECT"
+  - "DOMAIN,httpdns.baishancloud.com,REJECT"
+  - "DOMAIN,httpdns-sc.aliyuncs.com,REJECT"
+  - "IP-CIDR,119.29.29.98/32,REJECT,no-resolve"
+  - "IP-CIDR,119.29.29.99/32,REJECT,no-resolve"
   - "DOMAIN-KEYWORD,stun,REJECT"
   - "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT"
   - "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT"
   - "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT"
+
 
   # 2. 局域网与 NENEXU 双地 NAS 公网/沙箱泛域名直连（防 Fake-IP 劫持与防绕美区）
   - "DOMAIN-SUFFIX,nenexu.com,🏠 本地与国内直连仓"
@@ -490,6 +501,13 @@ rules:
   - "DOMAIN-SUFFIX,reuters.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,ip.sb,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,ifconfig.me,🌏 全球日常出海仓"
+
+  # ============================================================================
+  # 6.5 【📕 小红书内地原版防跳仓 · 仅信令/网页/短链走广州 17ms 隧道，xhscdn 媒体流留本地千兆直连，rednote.com 保留海外并存】
+  # ============================================================================
+  - "DOMAIN-SUFFIX,xiaohongshu.com,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,xiaohongshu.net,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,xhslink.com,📕 小红书内地原版仓"
 
   # ============================================================================
   # 7. 【第 3 车道：🏠 本地与国内直连仓 · 微信/支付宝/12306/个税/港陆银行/券商原生直连】

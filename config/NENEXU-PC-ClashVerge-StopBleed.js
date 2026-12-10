@@ -1,5 +1,5 @@
 /**
- * NENEXU PC 端 200GiB 美国静态住宅专线「三车道顶层防漏 + 美区 1x 智能推荐容灾池 v2.4.1」全局扩展脚本
+ * NENEXU PC 端 200GiB 美国静态住宅专线「三车道顶层防漏 + 美区 1x 智能推荐容灾池 v2.4.8」全局扩展脚本
  * (Clash Verge Rev / Mihomo Party / FlClash 通用 · 100% 脱敏零私密信息公开版)
  * ---------------------------------------------------------------------------------------------------------
  * 核心安全保障（LLM Council 10-Agent 终审版）：
@@ -88,7 +88,9 @@ function main(config) {
     ],
   });
 
-  const fif = new Set((config.dns && config.dns["fake-ip-filter"]) || []);
+  const fif = new Set(
+    ((config.dns && config.dns["fake-ip-filter"]) || []).filter((d) => !/xiaohongshu|xhslink/i.test(String(d)))
+  );
   [
     "*.lan",
     "*.local",
@@ -156,6 +158,11 @@ function main(config) {
       type: "select",
       proxies: ["DIRECT"],
     },
+    {
+      name: "CN-Mainland-Geo",
+      type: "select",
+      proxies: ["DIRECT"],
+    },
   ];
 
   config.rules = [
@@ -206,6 +213,10 @@ function main(config) {
     "DOMAIN,firebaselogging-pa.googleapis.com,REJECT",
     "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
     "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
+    "DOMAIN,httpdns.baishancloud.com,REJECT",
+    "DOMAIN,httpdns-sc.aliyuncs.com,REJECT",
+    "IP-CIDR,119.29.29.98/32,REJECT,no-resolve",
+    "IP-CIDR,119.29.29.99/32,REJECT,no-resolve",
 
     // 5. Antigravity Go Backend & Claude Residential Domains
     "PROCESS-NAME,language_server.exe,US-Workhorse",
@@ -220,11 +231,24 @@ function main(config) {
 
     // 6. IP Diagnostic Sub-Probes -> US-Workhorse (prevents split-probe false alarms on ip.net.coffee)
     "DOMAIN-SUFFIX,ip138.com,US-Workhorse",
+    "DOMAIN-SUFFIX,ip.cn,US-Workhorse",
+    "DOMAIN-SUFFIX,ipw.cn,US-Workhorse",
     "DOMAIN-SUFFIX,ipip.net,US-Workhorse",
     "DOMAIN-SUFFIX,cip.cc,US-Workhorse",
     "DOMAIN-SUFFIX,ping0.cc,US-Workhorse",
+    "DOMAIN-SUFFIX,ipchaxun.com,US-Workhorse",
+    "DOMAIN-SUFFIX,speedtest.cn,US-Workhorse",
+    "DOMAIN-SUFFIX,realip.cc,US-Workhorse",
+    "DOMAIN-SUFFIX,vore.top,US-Workhorse",
+    "DOMAIN-SUFFIX,ip.sb,US-Workhorse",
+    "DOMAIN-SUFFIX,ipwho.is,US-Workhorse",
     "DOMAIN-SUFFIX,net.coffee,US-Workhorse",
     "DOMAIN-SUFFIX,cleanip.io,US-Workhorse",
+
+    // 6.5 Mainland-GeoIP Signaling Domains (Xiaohongshu web/API/shortlink; media CDN xhscdn.com stays local CN-Domestic)
+    "DOMAIN-SUFFIX,xiaohongshu.com,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,xiaohongshu.net,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,xhslink.com,CN-Mainland-Geo",
 
     // 7. Lane 2: Domestic & High-Bandwidth Downloads -> CN-Domestic / DIRECT (0 residential quota)
     "PROCESS-NAME,douyin.exe,CN-Domestic",
