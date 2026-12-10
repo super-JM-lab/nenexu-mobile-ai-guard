@@ -767,15 +767,37 @@ rules:
 
     if os.name == "nt":
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 0, winreg.KEY_SET_VALUE) as k:
+            rm_tokens = {str(t).strip().lower() for t in (homelab.get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
+            if rm_tokens:
+                vy_path = os.path.join(cv_dir, "verge.yaml")
+                if os.path.isfile(vy_path):
+                    vy_txt = open(vy_path, "r", encoding="utf-8", errors="replace").read()
+                    vy_txt_new = re.sub(r"(?m)^use_default_bypass:\s*true\b", "use_default_bypass: false", vy_txt)
+                    m_bp = re.search(r"(?m)^system_proxy_bypass:\s*['\"]?([^'\"\r\n]+)['\"]?$", vy_txt_new)
+                    if m_bp:
+                        parts = [p for p in m_bp.group(1).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+                        vy_txt_new = vy_txt_new[:m_bp.start()] + f"system_proxy_bypass: '{';'.join(parts)}'" + vy_txt_new[m_bp.end():]
+                    if vy_txt_new != vy_txt:
+                        open(vy_path, "w", encoding="utf-8").write(vy_txt_new)
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
                 winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, 1)
                 winreg.SetValueEx(k, "ProxyServer", 0, winreg.REG_SZ, f"{LH}:{mixed_port}")
+                if rm_tokens:
+                    try:
+                        cur_ov, _ = winreg.QueryValueEx(k, "ProxyOverride")
+                    except Exception:
+                        cur_ov = ""
+                    if cur_ov:
+                        kept = [p for p in str(cur_ov).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+                        new_ov = ";".join(kept)
+                        if new_ov != cur_ov:
+                            winreg.SetValueEx(k, "ProxyOverride", 0, winreg.REG_SZ, new_ov)
             wininet = ctypes.windll.Wininet
             wininet.InternetSetOptionW(0, 39, 0, 0)
             wininet.InternetSetOptionW(0, 37, 0, 0)
         except Exception:
             pass
-    print("STAGE2_V248_UNIVERSAL_RELOAD_OK")
+    print("STAGE2_V2410_UNIVERSAL_RELOAD_OK")
 
 
 if __name__ == "__main__":

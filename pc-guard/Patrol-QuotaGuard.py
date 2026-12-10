@@ -477,6 +477,7 @@ def ensure_velocore_headless():
 def set_windows_sysproxy(enable: bool):
     _, _, mixed_port = read_mihomo_controller_info()
     target = f"{LH}:{mixed_port}"
+    rm_tokens = {str(t).strip().lower() for t in (load_homelab_cfg().get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
     try:
         key_path = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
@@ -488,11 +489,21 @@ def set_windows_sysproxy(enable: bool):
                 srv, _ = winreg.QueryValueEx(k, "ProxyServer")
             except Exception:
                 srv = ""
+            try:
+                ov, _ = winreg.QueryValueEx(k, "ProxyOverride")
+            except Exception:
+                ov = ""
             want_en = 1 if enable else 0
-            if en != want_en or (enable and str(srv) != target):
+            new_ov = ov
+            if enable and rm_tokens and ov:
+                kept = [p for p in str(ov).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+                new_ov = ";".join(kept)
+            if en != want_en or (enable and str(srv) != target) or (enable and new_ov != ov):
                 winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, want_en)
                 if enable:
                     winreg.SetValueEx(k, "ProxyServer", 0, winreg.REG_SZ, target)
+                    if new_ov != ov:
+                        winreg.SetValueEx(k, "ProxyOverride", 0, winreg.REG_SZ, new_ov)
                 wininet = ctypes.windll.wininet
                 wininet.InternetSetOptionW(0, 39, 0, 0)
                 wininet.InternetSetOptionW(0, 37, 0, 0)
