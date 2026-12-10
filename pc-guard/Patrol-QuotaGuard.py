@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failover Engine (v2.4.1 Universal)
+NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failover Engine (v2.4.9 Universal)
 100% Python Standard Library — Zero hardcoded usernames, profile UIDs, airport credentials, or private LAN IPs.
 """
 import ctypes
@@ -35,9 +35,18 @@ AUTO_POOL_ID = "auto::smart-us-pool"
 RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
 BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
-BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963)", re.I)
-BAD_AI_IP_PREFIXES = ("154.83.", "182.16.", "38.143.", "192.3.101.", "192.255.214.")
-KNOWN_POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
+BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963|bluevps|as62005)", re.I)
+BAD_AI_IP_PREFIXES = ("154.83.", "182.16.", "38.143.", "192.3.101.", "192.255.214.", "62.204.")
+KNOWN_POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
+CHROME_PROBE_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+GOOGLE_GL_PARAM_RE = re.compile(r"(?:[?&;\"']|&amp;|\b)gl=([A-Za-z]{2})\b")
+GOOGLE_WIZ_GL_RE = re.compile(r'"MgUcDb"\s*:\s*"([A-Za-z]{2})"')
+GOOGLE_UTM_GL_RE = re.compile(r"utm_source(?:=|%3D)google-([A-Za-z]{2})\b", re.I)
+GOOGLE_STORE_GL_RE = re.compile(r"store\.google\.com/([A-Za-z]{2})(?:[?%/\"']|\b)")
+GOOGLE_LOCALE_GL_RE = re.compile(r'"GWsdKe"\s*:\s*"[A-Za-z_-]+-([A-Za-z]{2})"')
 IPV4_RE = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3})\b")
 DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -592,7 +601,7 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                         }
 
                 is_hk_host = bool(load_homelab_cfg().get("enable_cn_homelab", False))
-                hk_pref = ("1082", "1072", "1074", "1076", "98", "802")
+                hk_pref = ("1083", "1082", "1073", "1074", "1077", "98", "802")
                 cn_pref = ("1083", "1073", "1077", "801", "101")
                 my_pref = hk_pref if is_hk_host else cn_pref
 
@@ -605,7 +614,7 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                         u2 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://api.openai.com", safe="") + "&timeout=2600"
                         d2 = int(json.loads(DIRECT_OPENER.open(u2, timeout=3.2).read().decode("utf-8"))["delay"])
                         avg_ms = int(round((d1 + d2) / 2.0))
-                        aff = -35 if any(k in nm for k in my_pref) else 0
+                        aff = (-50 if "1083" in nm else -35) if any(k in nm for k in my_pref) else 0
                         bonus = (-18 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0) + aff
                         return (avg_ms + bonus, avg_ms, nm, pt)
                     except Exception:
@@ -707,6 +716,27 @@ def is_clean_us_ai_exit(ip: str, loc: str, org: str = "") -> bool:
     return True
 
 
+def extract_google_real_gl(html: str) -> str:
+    """Extracts Google's authoritative 2-letter GeoIP country code (gl / WIZ MgUcDb / homepage region) from HTML."""
+    if not html:
+        return ""
+    gl_codes = {m.upper() for m in GOOGLE_GL_PARAM_RE.findall(html)}
+    for cc in sorted(gl_codes):
+        if cc != "US":
+            return cc
+    wiz_codes = (
+        {m.upper() for m in GOOGLE_WIZ_GL_RE.findall(html)}
+        | {m.upper() for m in GOOGLE_UTM_GL_RE.findall(html)}
+        | {m.upper() for m in GOOGLE_STORE_GL_RE.findall(html)}
+        | {m.upper() for m in GOOGLE_LOCALE_GL_RE.findall(html)}
+    )
+    all_codes = gl_codes | wiz_codes
+    for cc in sorted(all_codes):
+        if cc != "US":
+            return cc
+    return "US" if "US" in all_codes else ""
+
+
 def probe_daily_real_exit(strict_google_ai: bool = True):
     _, _, mixed_port = read_mihomo_controller_info()
     px = urllib.request.ProxyHandler({"http": f"http://{LH}:{mixed_port}", "https": f"http://{LH}:{mixed_port}"})
@@ -737,12 +767,22 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
                         return ip, "CN_POISONED", colo
                 except Exception:
                     pass
-                g_resp = op.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": "Mozilla/5.0"}), timeout=4.2)
+                g_resp = op.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": CHROME_PROBE_UA}), timeout=4.8)
                 g_host = (urllib.parse.urlparse(g_resp.geturl()).hostname or "").lower()
                 if g_resp.status not in (200, 204):
                     return ip, "GOOGLE_BLOCKED", colo
                 if g_host and g_host != "www.google.com":
                     return ip, "CN_POISONED", colo
+                g_html = g_resp.read(350000).decode("utf-8", errors="replace")
+                g_gl = extract_google_real_gl(g_html)
+                if not g_gl:
+                    p_resp = op.open(
+                        urllib.request.Request("https://www.google.com/preferences?hl=zh-TW", headers={"User-Agent": CHROME_PROBE_UA}),
+                        timeout=4.5,
+                    )
+                    g_gl = extract_google_real_gl(p_resp.read(300000).decode("utf-8", errors="replace"))
+                if g_gl != "US":
+                    return ip, f"GOOGLE_GL_{g_gl or 'NON_US'}", colo
             return ip, loc, colo
         except Exception as e:
             last_err = e
@@ -858,6 +898,7 @@ def list_daily_nodes(force_probe: bool = False):
 
 def sever_stale_browser_ai_conns():
     d = query_mihomo_pipe("/connections") or {}
+    closed = 0
     for c in d.get("connections") or []:
         cid = c.get("id")
         if not cid:
@@ -865,12 +906,19 @@ def sever_stale_browser_ai_conns():
         chains_s = " ".join(c.get("chains") or [])
         md = c.get("metadata") or {}
         host = (md.get("host") or "").lower()
-        proc = (md.get("process") or "").lower()
-        if "1061sk" in chains_s or "1060sk" in chains_s or (
-            proc in ("msedge.exe", "chrome.exe", "antigravity.exe", "language_server.exe", "language_server_windows_x64.exe")
-            and any(k in host for k in ("gemini.google.com", "www.google.com", "googleapis.com", "clients6.google.com"))
+        dst_ip = (md.get("destinationIP") or "").lower()
+        proc_raw = md.get("process") or md.get("processPath") or ""
+        proc = os.path.basename(proc_raw).lower()
+        if any(bad_k in chains_s for bad_k in ("1061sk", "1060sk", "1072原生")) or (
+            proc in ("msedge.exe", "chrome.exe", "brave.exe", "antigravity.exe", "language_server.exe", "language_server_windows_x64.exe")
+            and (
+                any(k in host for k in ("gemini.google.com", "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "clients6.google.com"))
+                or dst_ip.startswith("62.204.")
+            )
         ):
             mihomo_pipe_request("DELETE", f"/connections/{cid}")
+            closed += 1
+    return closed
 
 
 def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
@@ -919,7 +967,7 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
             cfg["fail_streak"] = 0
             cfg["updated_at"] = hk_now_str()
             save_local_cfg(cfg)
-            if prev_ip and prev_ip != exit_ip:
+            if prev_ip != exit_ip:
                 sever_stale_browser_ai_conns()
             return {
                 "ok": True,
@@ -1010,7 +1058,7 @@ def switch_daily_node(target_query: str):
         auto_res = promote_best_verified_us_node(force_reprobe=False)
         return {
             "ok": False,
-            "error": f"已自动拦截 Google 送中/虚标节点：『{node_name}』({exit_ip} / {loc}) 会导致 Antigravity 与 Gemini 报地区不支持(CN)，已自动拉黑并切至纯净美区节点 ({auto_res.get('exit_ip', 'US')})！",
+            "error": f"已自动拦截 Google 非美区/欧盟/送中虚标节点：『{node_name}』({exit_ip} / {loc}) 会导致 Gemini 任务功能不可用或 Antigravity 地区报错，已自动拉黑并切至真美区原生节点 ({auto_res.get('exit_ip', 'US')})！",
         }
 
     cfg = load_local_cfg()
@@ -1023,7 +1071,7 @@ def switch_daily_node(target_query: str):
     cfg["selected_daily_loc"] = loc
     cfg["updated_at"] = hk_now_str()
     save_local_cfg(cfg)
-    if prev_ip and prev_ip != exit_ip:
+    if prev_ip != exit_ip:
         sever_stale_browser_ai_conns()
 
     return {

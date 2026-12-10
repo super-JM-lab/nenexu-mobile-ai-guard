@@ -20,7 +20,7 @@ RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
 BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
 US_RE = re.compile(r"(美国|\bUS\b|United States)", re.I)
-POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
+POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
 
 DEFAULT_TUN_EXCLUDES = [
     "100.64.0.0/10",
