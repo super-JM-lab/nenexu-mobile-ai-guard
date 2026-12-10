@@ -352,7 +352,10 @@ def main():
     cn_geo_proxies = ["DIRECT"]
     uu_target = "CN-Domestic"
     uu_proxies = ["DIRECT"]
+    ts_direct_target = "DIRECT"
     if enable_hl:
+        extra_proxies.append({"name": "TS-Direct", "type": "direct", "interface-name": "Tailscale"})
+        ts_direct_target = "TS-Direct"
         if isinstance(homelab.get("cn_nas_fastpath_proxy"), dict):
             extra_proxies.append(homelab["cn_nas_fastpath_proxy"])
         if isinstance(homelab.get("cn_pure_proxy"), dict):
@@ -422,7 +425,7 @@ def main():
         "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
         "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
         "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-        "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+        f"IP-CIDR,100.64.0.0/10,{ts_direct_target},no-resolve",
         "IN-PORT,7898,ATT-Residential",
         "PROCESS-NAME,Claude.exe,ATT-Residential",
         "PROCESS-NAME,claude.exe,ATT-Residential",
@@ -768,28 +771,36 @@ rules:
     if os.name == "nt":
         try:
             rm_tokens = {str(t).strip().lower() for t in (homelab.get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
-            if rm_tokens:
+            add_tokens = [str(t).strip() for t in (homelab.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]
+            def _rewrite_bypass(raw_bp: str) -> str:
+                parts = [p.strip() for p in str(raw_bp).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+                low_set = {p.lower() for p in parts}
+                for at in add_tokens:
+                    if at.lower() not in low_set:
+                        parts.append(at)
+                        low_set.add(at.lower())
+                return ";".join(parts)
+
+            if rm_tokens or add_tokens:
                 vy_path = os.path.join(cv_dir, "verge.yaml")
                 if os.path.isfile(vy_path):
                     vy_txt = open(vy_path, "r", encoding="utf-8", errors="replace").read()
                     vy_txt_new = re.sub(r"(?m)^use_default_bypass:\s*true\b", "use_default_bypass: false", vy_txt)
                     m_bp = re.search(r"(?m)^system_proxy_bypass:\s*['\"]?([^'\"\r\n]+)['\"]?$", vy_txt_new)
                     if m_bp:
-                        parts = [p for p in m_bp.group(1).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
-                        vy_txt_new = vy_txt_new[:m_bp.start()] + f"system_proxy_bypass: '{';'.join(parts)}'" + vy_txt_new[m_bp.end():]
+                        vy_txt_new = vy_txt_new[:m_bp.start()] + f"system_proxy_bypass: '{_rewrite_bypass(m_bp.group(1))}'" + vy_txt_new[m_bp.end():]
                     if vy_txt_new != vy_txt:
                         open(vy_path, "w", encoding="utf-8").write(vy_txt_new)
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
                 winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, 1)
                 winreg.SetValueEx(k, "ProxyServer", 0, winreg.REG_SZ, f"{LH}:{mixed_port}")
-                if rm_tokens:
+                if rm_tokens or add_tokens:
                     try:
                         cur_ov, _ = winreg.QueryValueEx(k, "ProxyOverride")
                     except Exception:
                         cur_ov = ""
                     if cur_ov:
-                        kept = [p for p in str(cur_ov).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
-                        new_ov = ";".join(kept)
+                        new_ov = _rewrite_bypass(cur_ov)
                         if new_ov != cur_ov:
                             winreg.SetValueEx(k, "ProxyOverride", 0, winreg.REG_SZ, new_ov)
             wininet = ctypes.windll.Wininet

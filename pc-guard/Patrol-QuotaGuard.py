@@ -477,7 +477,9 @@ def ensure_velocore_headless():
 def set_windows_sysproxy(enable: bool):
     _, _, mixed_port = read_mihomo_controller_info()
     target = f"{LH}:{mixed_port}"
-    rm_tokens = {str(t).strip().lower() for t in (load_homelab_cfg().get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
+    hl = load_homelab_cfg()
+    rm_tokens = {str(t).strip().lower() for t in (hl.get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
+    add_tokens = [str(t).strip() for t in (hl.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]
     try:
         key_path = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
@@ -495,8 +497,13 @@ def set_windows_sysproxy(enable: bool):
                 ov = ""
             want_en = 1 if enable else 0
             new_ov = ov
-            if enable and rm_tokens and ov:
-                kept = [p for p in str(ov).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+            if enable and (rm_tokens or add_tokens) and ov:
+                kept = [p.strip() for p in str(ov).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+                low_set = {p.lower() for p in kept}
+                for at in add_tokens:
+                    if at.lower() not in low_set:
+                        kept.append(at)
+                        low_set.add(at.lower())
                 new_ov = ";".join(kept)
             if en != want_en or (enable and str(srv) != target) or (enable and new_ov != ov):
                 winreg.SetValueEx(k, "ProxyEnable", 0, winreg.REG_DWORD, want_en)
@@ -1275,7 +1282,7 @@ def classify_lane(chains):
         return "ATT-Residential"
     if "US-Workhorse" in s or "VeloCore" in s or "Mieru" in s or "日常外网" in s or "原生内核回环" in s:
         return "US-Workhorse"
-    if "DIRECT" in s or "直连" in s or "CN-NAS-FastPath" in s or "CN-Domestic" in s or "内地" in s:
+    if "DIRECT" in s or "TS-Direct" in s or "直连" in s or "CN-NAS-FastPath" in s or "CN-Domestic" in s or "内地" in s:
         return "DIRECT"
     return "OTHER"
 
