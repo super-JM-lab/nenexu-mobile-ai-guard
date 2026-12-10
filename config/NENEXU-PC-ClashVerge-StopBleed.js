@@ -1,5 +1,5 @@
 /**
- * NENEXU PC 端 200GiB 美国静态住宅专线「三车道顶层防漏 + 美区 1x 智能推荐容灾池 v2.4.8」全局扩展脚本
+ * NENEXU PC 端 200GiB 美国静态住宅专线「三车道顶层防漏 + 美区 1x 智能推荐容灾池 v2.4.10」全局扩展脚本
  * (Clash Verge Rev / Mihomo Party / FlClash 通用 · 100% 脱敏零私密信息公开版)
  * ---------------------------------------------------------------------------------------------------------
  * 核心安全保障（LLM Council 10-Agent 终审版）：
@@ -8,7 +8,7 @@
  *   3. 安全 Meta TUN (`stack: mixed`, `strict-route: false`) 接管 Go/Rust 底层进程（如 Antigravity `language_server.exe`），
  *      豁免 Tailscale (`100.64.0.0/10`)、标准局域网 (`192.168.0.0/16`) 与原生内核 DNS (`223.5.5.5/32`, `119.29.29.29/32`)；
  *   4. 统一接管 IP 检测站子探针 (`ip138.com` / `ipip.net` / `net.coffee` / `ping0.cc`) 至美区日常池，消除双栈探测虚惊；
- *   5. 日常车道 (`US-Workhorse`) 仅收纳非住宅 1x 美区节点与本机原生回环桥 (`127.0.0.1:30808`)，物理级杜绝回退烧穿 200G 住宅池。
+ *   5. 日常车道 (`US-Workhorse`) 仅收纳非住宅 1x 真美区节点（自动剔除送中与欧洲广播伪美区节点）与本机原生回环桥 (`127.0.0.1:30808`)，物理级杜绝回退烧穿 200G 住宅池。
  */
 function main(config) {
   if (!config || !Array.isArray(config.proxies)) {
@@ -17,8 +17,10 @@ function main(config) {
 
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
   const badMultRegex = /(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)/i;
-  const nonUsRegex = /(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)/i;
+  const nonUsRegex = /(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|爱沙尼亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b|\bEE\b)/i;
   const usRegex = /(美国|\bUS\b|United States)/i;
+  const poisonedNodeRegex = /(1060sk|1061sk|1072原生|bluevps)/i;
+  const poisonedServerRegex = /^(154\.83\.|182\.16\.69\.|38\.143\.109\.|62\.204\.)/;
 
   const origProxies = config.proxies.filter(
     (p) => p && p.name && !p.name.startsWith("NENEXU-Residential") && !p.name.startsWith("NENEXU-Quota")
@@ -47,7 +49,9 @@ function main(config) {
         !resiRegex.test(p.name) &&
         usRegex.test(p.name) &&
         !nonUsRegex.test(p.name) &&
-        !badMultRegex.test(p.name)
+        !badMultRegex.test(p.name) &&
+        !poisonedNodeRegex.test(p.name) &&
+        !poisonedServerRegex.test(String(p.server || ""))
     )
     .map((p) => p.name);
 
