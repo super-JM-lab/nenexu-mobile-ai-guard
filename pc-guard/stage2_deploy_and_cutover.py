@@ -348,6 +348,7 @@ def main():
         tun_excludes = DEFAULT_TUN_EXCLUDES
 
     extra_proxies = []
+    extra_groups = []
     cn_dom_proxies = ["DIRECT"]
     cn_geo_proxies = ["DIRECT"]
     uu_target = "CN-Domestic"
@@ -357,7 +358,19 @@ def main():
         extra_proxies.append({"name": "TS-Direct", "type": "direct", "interface-name": "Tailscale"})
         ts_direct_target = "TS-Direct"
         if isinstance(homelab.get("cn_nas_fastpath_proxy"), dict):
-            extra_proxies.append(homelab["cn_nas_fastpath_proxy"])
+            raw_nas_px = dict(homelab["cn_nas_fastpath_proxy"])
+            grp_name = raw_nas_px.get("name") or "CN-NAS-FastPath"
+            raw_name = f"{grp_name}-Raw"
+            raw_nas_px["name"] = raw_name
+            extra_proxies.append(raw_nas_px)
+            extra_groups.append({
+                "name": grp_name,
+                "type": "fallback",
+                "url": "http://192.168.0.125:8096/api/nav",
+                "interval": 60,
+                "lazy": False,
+                "proxies": [raw_name, "TS-Direct"],
+            })
         if isinstance(homelab.get("cn_pure_proxy"), dict):
             extra_proxies.append(homelab["cn_pure_proxy"])
             cn_dom_proxies.append(homelab["cn_pure_proxy"]["name"])
@@ -608,7 +621,8 @@ function main(config, profileName) {{
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Mainland-Geo", type: "select", proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
-    {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }}
+    {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }},
+    ...{json.dumps(extra_groups, ensure_ascii=False)}
   ];
   config.rules = {json.dumps(rules_list, ensure_ascii=False, indent=2)};
   return config;
@@ -651,6 +665,16 @@ function main(config, profileName) {{
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
     wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
+    ex_grp_yaml = ""
+    for eg in extra_groups:
+        ex_grp_yaml += (
+            f"\n  - name: {eg['name']}\n"
+            f"    type: {eg['type']}\n"
+            f"    url: {eg['url']}\n"
+            f"    interval: {eg['interval']}\n"
+            f"    lazy: {'true' if eg.get('lazy') else 'false'}\n"
+            f"    proxies: {json.dumps(eg['proxies'], ensure_ascii=False)}"
+        )
 
     tun_excl_yaml = "\n".join(f"    - {c}" for c in tun_excludes)
     fif_yaml = "\n".join(f'    - "{d}"' for d in base_fif)
@@ -751,7 +775,7 @@ proxy-groups:
     url: http://connect.rom.miui.com/generate_204
     interval: 60
     lazy: false
-    proxies: {json.dumps(uu_proxies, ensure_ascii=False)}
+    proxies: {json.dumps(uu_proxies, ensure_ascii=False)}{ex_grp_yaml}
 rules:
 {rules_yaml}
 """
