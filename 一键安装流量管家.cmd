@@ -1,13 +1,21 @@
 @echo off
 chcp 65001 >nul
-title NENEXU 200G 流量管家 v2.4.1 一键安装与升级向导
+title NENEXU 200G 流量管家 v2.4.8 一键安装与升级向导
 cd /d "%~dp0"
 echo ======================================================================
-echo   NENEXU 电脑 200GiB 静态住宅防烧穿 + 美区智能推荐容灾池 一键安装
-echo   - 无需敲命令行，自动读取 Clash Verge 已导入的住宅订阅与日常机场
-echo   - 自动配置 :7898 Claude 顶层防漏专窗 + 美区 1x 高惯性容灾池
+echo   NENEXU 电脑 200GiB 静态住宅防烧穿 + 美区智能推荐容灾池 一键安装 (v2.4.8)
+echo   - 无需敲命令行，自动拉取最新规则并读取 Clash Verge 已导入的订阅
+echo   - 自动配置 :7898 Claude 顶层防漏专窗 + 美区防送中智能容灾池
 echo ======================================================================
 echo.
+if exist ".git" (
+    where git >nul 2>nul
+    if %errorlevel%==0 (
+        echo [同步] 正在从 GitHub 自动拉取最新安全规则...
+        git pull --ff-only
+        echo.
+    )
+)
 where py >nul 2>nul
 if %errorlevel%==0 (
     py -3 "pc-guard\install_pc_guard.py"
