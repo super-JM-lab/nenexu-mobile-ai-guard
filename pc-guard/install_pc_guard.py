@@ -67,8 +67,12 @@ def generate_shield_ico(path: str):
     img_data = bih + bytes(pixels) + and_mask
     ico_hdr = struct.pack("<HHH", 0, 1, 1)
     ico_dir = struct.pack("<BBBBHHII", w, h, 0, 0, 1, 32, len(img_data), 6 + 16)
-    with open(path, "wb") as f:
-        f.write(ico_hdr + ico_dir + img_data)
+    try:
+        with open(path, "wb") as f:
+            f.write(ico_hdr + ico_dir + img_data)
+    except PermissionError:
+        if not (os.path.isfile(path) and os.path.getsize(path) > 0):
+            raise
 
 
 def find_csc() -> str:
@@ -105,6 +109,9 @@ def main():
     cfg["python_exe"] = runner
     with open(CFG_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/IM", "NENEXU流量管家.exe"], capture_output=True)
 
     print("1. Generating multi-DPI shield icon...")
     generate_shield_ico(ICO_FILE)
