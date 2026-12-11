@@ -60,7 +60,7 @@ namespace NenexuWpfDashboard
         private static readonly string PythonExe = ResolvePythonExe();
         private static readonly string LocalIp = "127." + "0.0.1";
         private static Window win;
-        private static TextBlock txtSub, txtTodayAtt, txtTodayAttSub, txtTodaySaved, txtPoolRemain, txtPoolSub, txtFooterStatus, txtDailyCurrent;
+        private static TextBlock txtSub, txtTodayAtt, txtTodayAttSub, txtTodaySaved, txtTodaySavedSub, txtPoolRemain, txtPoolSub, txtFooterStatus, txtDailyCurrent;
         private static TextBlock txtLaneClaude, txtLaneDaily, txtLaneDomestic;
         private static ComboBox cmbDailyNodes;
         private static ProgressBar barPool;
@@ -81,7 +81,7 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4 · 美区智能容灾版 (Ctrl+Alt+Q)'
+        Title='NENEXU 200G 流量看板 v2.4.12 · 精准去重归因版 (Ctrl+Alt+Q)'
         Width='1040' Height='750' MinWidth='900' MinHeight='620'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
@@ -103,7 +103,7 @@ namespace NenexuWpfDashboard
                 <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text='NENEXU 电脑流量管家 v2.4 · 美区智能推荐容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
+                <TextBlock Text='NENEXU 电脑流量管家 v2.4.12 · 精准去重对账与美区容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
                 <TextBlock Name='TxtSub' Text='正在读取三车道实时出口与账单数据...' FontSize='12.5' Foreground='#94A3B8' Margin='0,4,0,0'/>
             </StackPanel>
             <Button Name='BtnRefresh' Grid.Column='1' Content='立即刷新并验真' Padding='18,9' VerticalAlignment='Center'
@@ -121,7 +121,7 @@ namespace NenexuWpfDashboard
                     <ColumnDefinition Width='1.05*'/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column='0'>
-                    <TextBlock Text='🔒 车道1 · Claude 防封专线 (:7898)' FontSize='11.5' Foreground='#34D399' FontWeight='Bold'/>
+                    <TextBlock Text='🔒 车道1 · 静态住宅防封舱 (:7898 / Claude / Muse)' FontSize='11.5' Foreground='#34D399' FontWeight='Bold'/>
                     <TextBlock Name='TxtLaneClaude' Text='正在核验美国静态住宅专线...' FontSize='12' Foreground='#E2E8F0' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
                 <StackPanel Grid.Column='2'>
@@ -149,15 +149,15 @@ namespace NenexuWpfDashboard
                 <StackPanel>
                     <TextBlock Text='今日这台电脑消耗 200G 住宅额度' FontSize='12.5' Foreground='#94A3B8'/>
                     <TextBlock Name='TxtTodayAtt' Text='0.00 MB' FontSize='26' FontWeight='Bold' Foreground='#34D399' Margin='0,5,0,4'/>
-                    <TextBlock Name='TxtTodayAttSub' Text='仅 Claude 走此线 · 已物理隔离防误烧穿' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtTodayAttSub' Text='仅 :7898 专窗 / Claude / Muse 走此线' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
             </Border>
 
             <Border Grid.Column='2' Background='#1E293B' BorderBrush='#334155' BorderThickness='1' CornerRadius='10' Padding='16,12'>
                 <StackPanel>
-                    <TextBlock Text='今日这台电脑自动省下免流额度' FontSize='12.5' Foreground='#94A3B8'/>
+                    <TextBlock Text='今日美区日常池分担免扣流量' FontSize='12.5' Foreground='#94A3B8'/>
                     <TextBlock Name='TxtTodaySaved' Text='0.00 MB' FontSize='26' FontWeight='Bold' Foreground='#38BDF8' Margin='0,5,0,4'/>
-                    <TextBlock Text='Antigravity / Gemini / GPT / 视频 / 国内（0扣200G）' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtTodaySavedSub' Text='国内与内网直连另计：0.00 MB（隧道已去重 · 均0扣200G）' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
             </Border>
 
@@ -433,8 +433,12 @@ namespace NenexuWpfDashboard
             }
 
             txtTodayAtt.Text = FmtMB(todayAtt);
-            txtTodayAttSub.Text = string.Format("本机累计扣额：{0}（仅 Claude 走此线）", FmtMB(totalAtt));
-            txtTodaySaved.Text = FmtMB(todayWh + todayDir);
+            txtTodayAttSub.Text = string.Format("本机累计扣额：{0}（仅 :7898 专窗 / Claude / Muse）", FmtMB(totalAtt));
+            txtTodaySaved.Text = FmtMB(todayWh);
+            if (txtTodaySavedSub != null)
+            {
+                txtTodaySavedSub.Text = string.Format("国内/内网直连另计 {0}（隧道已去重 · 均0扣200G）", FmtMB(todayDir));
+            }
 
             if (q != null && q.ContainsKey("remain_gib") && q.ContainsKey("remain_pct"))
             {
@@ -639,6 +643,7 @@ namespace NenexuWpfDashboard
             txtTodayAtt = (TextBlock)win.FindName("TxtTodayAtt");
             txtTodayAttSub = (TextBlock)win.FindName("TxtTodayAttSub");
             txtTodaySaved = (TextBlock)win.FindName("TxtTodaySaved");
+            txtTodaySavedSub = (TextBlock)win.FindName("TxtTodaySavedSub");
             txtPoolRemain = (TextBlock)win.FindName("TxtPoolRemain");
             txtPoolSub = (TextBlock)win.FindName("TxtPoolSub");
             txtDailyCurrent = (TextBlock)win.FindName("TxtDailyCurrent");

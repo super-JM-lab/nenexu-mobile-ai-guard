@@ -1296,6 +1296,67 @@ def normalize_proc_map(mp):
     return out
 
 
+TUNNEL_CARRIER_PROCS = {
+    "velocore.exe",
+    "v2rayn.exe",
+    "xray.exe",
+    "sing-box.exe",
+    "verge-mihomo.exe",
+    "mihomo.exe",
+    "clash-verge.exe",
+}
+
+
+def is_carrier_double_count(pr: str, ln: str) -> bool:
+    return ln == "DIRECT" and pr.strip().lower() in TUNNEL_CARRIER_PROCS
+
+
+def resolve_conn_proc_label(c: dict, lane: str) -> str:
+    meta = c.get("metadata") or {}
+    raw_proc = os.path.basename(meta.get("processPath") or meta.get("process") or "").strip()
+    if raw_proc == ":System":
+        return "系统内核/内网SMB (:System)"
+    if not raw_proc or raw_proc.lower() == "system":
+        in_port = str(meta.get("inboundPort") or "")
+        in_name = str(meta.get("inboundName") or "")
+        host = str(meta.get("host") or meta.get("sniffHost") or meta.get("destinationIP") or "").strip().lower()
+        rpl = str(c.get("rulePayload") or "").strip().lower()
+        if in_port == "7898" or "7898" in in_name or rpl == "7898":
+            return "防漏专窗 (:7898)"
+        if lane == "ATT-Residential":
+            if any(k in host for k in ("claude", "anthropic", "160.79.104.")):
+                return "Claude接口 (WSL/子进程)"
+            if "muse.ai" in host:
+                return "Muse接口 (子进程)"
+            if "challenges.cloudflare" in host:
+                return "CF验证组件 (历史规则)"
+            tag = host[:24] if host else (rpl[:24] or "住宅通道")
+            return f"无PID连接 ({tag})"
+        return "WSL/沙盒/瞬时连接"
+    return raw_proc
+
+
+def prettify_stored_proc(pr: str, ln: str) -> str:
+    s = pr.strip()
+    if s == ":System":
+        return "系统内核/内网SMB (:System)"
+    if s.lower() == "system":
+        return "未归属连接/WSL/历史CF验证" if ln == "ATT-Residential" else "WSL/沙盒/瞬时连接"
+    return s
+
+
+def clean_day_direct_bytes(rec: dict) -> int:
+    raw_dir = int(rec.get("direct_bytes", 0))
+    p_map = rec.get("procs") or {}
+    carrier_bytes = 0
+    for k, v in p_map.items():
+        if "|" in k:
+            pr, ln = k.split("|", 1)
+            if is_carrier_double_count(pr, ln):
+                carrier_bytes += int(v)
+    return max(0, raw_dir - carrier_bytes)
+
+
 def update_ledger_snapshot(fast_ui_only: bool = False):
     today = hk_now_str("%Y-%m-%d")
     state = {
@@ -1338,7 +1399,10 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
             if delta > 0:
                 chains = c.get("chains", [])
                 lane = classify_lane(chains)
-                proc = os.path.basename(c.get("metadata", {}).get("processPath") or c.get("metadata", {}).get("process") or "system")
+                proc = resolve_conn_proc_label(c, lane)
+                if is_carrier_double_count(proc, lane):
+                    day_rec["carrier_bytes"] = int(day_rec.get("carrier_bytes", 0)) + delta
+                    continue
                 lanes[lane] = int(lanes.get(lane, 0)) + delta
                 pkey = f"{proc}|{lane}"
                 procs[pkey] = int(procs.get(pkey, 0)) + delta
@@ -1368,10 +1432,27 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
     state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
     save_json_file(LEDGER_FILE, state)
 
-    top_today_procs = []
-    for k, v in sorted(day_procs.items(), key=lambda x: -x[1])[:12]:
+    agg_today = {}
+    for k, v in day_procs.items():
         pr, ln = k.split("|", 1) if "|" in k else (k, "US-Workhorse")
-        top_today_procs.append({"proc": pr, "lane": ln, "bytes": v, "mb": round(v / (1024 * 1024), 2)})
+        if is_carrier_double_count(pr, ln):
+            continue
+        disp = prettify_stored_proc(pr, ln)
+        ak = (disp, ln)
+        agg_today[ak] = agg_today.get(ak, 0) + int(v)
+
+    att_items = sorted(
+        [(disp, ln, b) for (disp, ln), b in agg_today.items() if ln == "ATT-Residential" and b >= 10240],
+        key=lambda x: -x[2],
+    )
+    other_items = sorted(
+        [(disp, ln, b) for (disp, ln), b in agg_today.items() if ln != "ATT-Residential"],
+        key=lambda x: -x[2],
+    )[:30]
+
+    top_today_procs = []
+    for disp, ln, b in att_items + other_items:
+        top_today_procs.append({"proc": disp, "lane": ln, "bytes": b, "mb": round(b / (1024 * 1024), 2)})
 
     daily_rows = []
     for dt in sorted(daily.keys(), reverse=True)[:7]:
@@ -1381,14 +1462,15 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
             "is_today": (dt == today),
             "att_mb": round(int(r.get("att_bytes", 0)) / (1024 * 1024), 2),
             "workhorse_mb": round(int(r.get("workhorse_bytes", 0)) / (1024 * 1024), 2),
-            "direct_mb": round(int(r.get("direct_bytes", 0)) / (1024 * 1024), 2),
+            "direct_mb": round(clean_day_direct_bytes(r) / (1024 * 1024), 2),
         })
 
+    clean_today_dir = clean_day_direct_bytes(day_rec)
     return {
         "today_date": today,
         "today_att_mb": round(int(day_rec.get("att_bytes", 0)) / (1024 * 1024), 2),
         "today_workhorse_mb": round(int(day_rec.get("workhorse_bytes", 0)) / (1024 * 1024), 2),
-        "today_direct_mb": round(int(day_rec.get("direct_bytes", 0)) / (1024 * 1024), 2),
+        "today_direct_mb": round(clean_today_dir / (1024 * 1024), 2),
         "total_att_mb": round(int(lanes.get("ATT-Residential", 0)) / (1024 * 1024), 2),
         "total_workhorse_mb": round(int(lanes.get("US-Workhorse", 0)) / (1024 * 1024), 2),
         "total_direct_mb": round(int(lanes.get("DIRECT", 0)) / (1024 * 1024), 2),

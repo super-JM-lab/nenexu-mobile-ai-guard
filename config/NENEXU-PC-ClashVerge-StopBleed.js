@@ -1,5 +1,5 @@
 /**
- * NENEXU PC 端 200GiB 美国静态住宅专线「三车道顶层防漏 + 美区 1x 智能推荐容灾池 v2.4.11」全局扩展脚本
+ * NENEXU PC 端 200GiB 美国静态住宅专线「三车道顶层防漏 + 美区 1x 智能推荐容灾池 v2.4.12」全局扩展脚本
  * (Clash Verge Rev / Mihomo Party / FlClash 通用 · 100% 脱敏零私密信息公开版)
  * ---------------------------------------------------------------------------------------------------------
  * 核心安全保障（LLM Council 10-Agent 终审版）：
@@ -286,7 +286,6 @@ function main(config) {
     "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
     "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
     "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
-    "DOMAIN,challenges.cloudflare.com,ATT-Residential",
     "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
 
     // 6. IP Diagnostic Sub-Probes -> US-Workhorse (prevents split-probe false alarms on ip.net.coffee)

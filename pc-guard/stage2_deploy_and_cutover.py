@@ -291,11 +291,13 @@ def upgrade_headless_netguard() -> bool:
     secret = m_sec.group(1).strip().strip("'\"") if m_sec else ""
     ec_http = m_ec.group(1).strip() if m_ec else f"{LH}:9097"
 
-    # 1) Strip legacy DIRECT rules on IP-echo probes & Google-CN-poisoned Mieru nodes (1060sk / 1061sk)
+    # 1) Strip legacy DIRECT rules on IP-echo probes, global CF challenge burn & Google-CN-poisoned Mieru nodes
     cleaned_lines = []
     for line in txt.splitlines():
         s = line.strip()
         if s.startswith("-") and ("US-Mieru-美国1060sk" in s or "US-Mieru-美国1061sk" in s):
+            continue
+        if "challenges.cloudflare.com,ATT-Residential" in s:
             continue
         if any(f",{d},DIRECT" in s or f",{d},CN-Domestic" in s for d in PROBE_ECHO_DOMAINS):
             continue
@@ -304,6 +306,12 @@ def upgrade_headless_netguard() -> bool:
             line = re.sub(rf'["\']?{re.escape(bad_m)}["\']?\s*,\s*', "", line)
         cleaned_lines.append(line)
     txt = "\n".join(cleaned_lines) + "\n"
+
+    # 1.5) Enforce find-process-mode: always so headless NetGuard never misattributes processes as 'system'
+    if re.search(r"(?m)^find-process-mode:\s*\S+", txt):
+        txt = re.sub(r"(?m)^find-process-mode:\s*\S+", "find-process-mode: always", txt)
+    elif "mode: rule\n" in txt:
+        txt = txt.replace("mode: rule\n", "mode: rule\nfind-process-mode: always\n", 1)
 
     # 2) Ensure proxy-side DoH in nameserver-policy for PROBE_ECHO_DOMAINS
     probe_ns_lines = []
@@ -314,7 +322,8 @@ def upgrade_headless_netguard() -> bool:
     if probe_ns_lines:
         txt = txt.replace("  nameserver-policy:\n", "  nameserver-policy:\n" + "\n".join(probe_ns_lines) + "\n")
 
-    # 3) Insert local_homelab top_priority_rules, HTTPDNS_BLOCK_RULES, PROBE_ECHO_DOMAINS -> US-Workhorse & ONCE_HUMAN.exe -> DIRECT
+    # 3) Insert local_homelab top_priority_rules, HTTPDNS_BLOCK_RULES, seller/domestic guards & US-AI rules
+    dom_target = "CN-Domestic" if "name: CN-Domestic" in txt else "DIRECT"
     homelab = load_json_opt(os.path.join(PANEL_DIR, "local_homelab.json"), {})
     top_inject = []
     for r_top in (homelab.get("top_priority_rules") or []):
@@ -327,19 +336,34 @@ def upgrade_headless_netguard() -> bool:
         txt = txt.replace("rules:\n", "rules:\n" + "\n".join(top_inject) + "\n", 1)
 
     inject_rules = []
+    for p_cn in CN_DOMESTIC_EXTRA_PROCS:
+        if f"PROCESS-NAME,{p_cn}," not in txt:
+            inject_rules.append(f'  - "PROCESS-NAME,{p_cn},{dom_target}"')
+    for p_us in ("Antigravity.exe", "language_server.exe", "language_server_windows_x64.exe", "ChatGPT.exe", "Codex.exe", "codex.exe", "opencode.exe", "openclaw.exe", "amp.exe", "omp.exe", "Cursor.exe", "Windsurf.exe"):
+        if f"PROCESS-NAME,{p_us}," not in txt:
+            inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
+    if "DOMAIN-SUFFIX,muse.ai," not in txt:
+        inject_rules.append('  - "DOMAIN-SUFFIX,muse.ai,ATT-Residential"')
     for d in PROBE_ECHO_DOMAINS:
         r_str = f'  - "DOMAIN-SUFFIX,{d},US-Workhorse"'
         if f"DOMAIN-SUFFIX,{d},US-Workhorse" not in txt:
             inject_rules.append(r_str)
+    for d_cn in CN_DOMESTIC_EXTRA_DOMAINS:
+        if f"DOMAIN-SUFFIX,{d_cn}," not in txt:
+            inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_cn},{dom_target}"')
     for g_exe in ("ONCE_HUMAN.exe", "OnceHuman.exe"):
         if f"PROCESS-NAME,{g_exe}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{g_exe},DIRECT"')
     if inject_rules:
-        anchor = '  - "DOMAIN-SUFFIX,cn,DIRECT"'
+        anchor = f'  - "DOMAIN-SUFFIX,cn,{dom_target}"'
+        if anchor not in txt:
+            anchor = '  - "DOMAIN-SUFFIX,cn,DIRECT"'
         if anchor in txt:
-            txt = txt.replace(anchor, "\n".join(inject_rules) + "\n" + anchor)
+            txt = txt.replace(anchor, "\n".join(inject_rules) + "\n" + anchor, 1)
         else:
-            txt = txt.replace("rules:\n", "rules:\n" + "\n".join(inject_rules) + "\n")
+            txt = txt.replace("rules:\n", "rules:\n" + "\n".join(inject_rules) + "\n", 1)
+    if "DOMAIN-SUFFIX,ai,US-Workhorse" not in txt and '  - "MATCH,' in txt:
+        txt = txt.replace('  - "MATCH,', '  - "DOMAIN-SUFFIX,ai,US-Workhorse"\n  - "MATCH,', 1)
 
     open(cfg_p, "w", encoding="utf-8").write(txt)
     resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"path": cfg_p}).encode("utf-8"))
@@ -397,7 +421,7 @@ def main():
             extra_groups.append({
                 "name": grp_name,
                 "type": "fallback",
-                "url": "http://192.168.0.125:8096/api/nav",
+                "url": homelab.get("cn_nas_fastpath_health_url") or "http://connect.rom.miui.com/generate_204",
                 "interval": 60,
                 "lazy": False,
                 "proxies": [raw_name, "TS-Direct"],
@@ -547,7 +571,6 @@ def main():
         "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
         "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
-        "DOMAIN,challenges.cloudflare.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},CN-Mainland-Geo" for d in MAINLAND_GEO_DOMAINS],
@@ -597,7 +620,6 @@ def main():
         "DOMAIN-SUFFIX,x.ai,US-Workhorse",
         "DOMAIN-SUFFIX,grok.com,US-Workhorse",
         "DOMAIN-SUFFIX,perplexity.ai,US-Workhorse",
-        "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
         "DOMAIN-SUFFIX,meta.ai,US-Workhorse",
         "DOMAIN-SUFFIX,ai,US-Workhorse",
         "MATCH,US-Workhorse",
