@@ -97,6 +97,10 @@ dns:
     "+.x.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.grok.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.perplexity.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.muse.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.meta.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.auth.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.ipinfo.io": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.ipleak.net": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.browserleaks.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
@@ -119,6 +123,8 @@ dns:
     "+.cdninstagram.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.facebook.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.fbcdn.net": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.fbsbx.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.meta.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.whatsapp.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.whatsapp.net": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.telegram.org": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
@@ -277,6 +283,7 @@ rules:
   - "PROCESS-NAME,com.google.android.googlequicksearchbox,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,ai.x.grok,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,ai.perplexity.app.android,🇺🇸 AI 纯净住宅铁锁仓"
+  - "PROCESS-NAME,com.facebook.aura,🇺🇸 AI 纯净住宅铁锁仓"
 
   # ============================================================================
   # 3.5 【加密交易所与香港原生专属仓 · 全球锁死自家香港 HKT 家宽，去美国/回内地均零风控！】
@@ -391,6 +398,10 @@ rules:
   - "DOMAIN-SUFFIX,perplexity.ai,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,pplx.ai,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,copilot.microsoft.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,muse.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,meta.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,auth.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,accountscenter.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,ipinfo.io,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,ipleak.net,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,browserleaks.com,🇺🇸 AI 纯净住宅铁锁仓"
@@ -457,6 +468,8 @@ rules:
   - "DOMAIN-SUFFIX,threads.net,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,facebook.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,fbcdn.net,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,fbsbx.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,meta.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,fb.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,messenger.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,whatsapp.com,🌏 全球日常出海仓"

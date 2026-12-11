@@ -567,6 +567,8 @@ def main():
         "DOMAIN-SUFFIX,x.ai,US-Workhorse",
         "DOMAIN-SUFFIX,grok.com,US-Workhorse",
         "DOMAIN-SUFFIX,perplexity.ai,US-Workhorse",
+        "DOMAIN-SUFFIX,muse.ai,US-Workhorse",
+        "DOMAIN-SUFFIX,meta.ai,US-Workhorse",
         "MATCH,US-Workhorse",
     ])
 
