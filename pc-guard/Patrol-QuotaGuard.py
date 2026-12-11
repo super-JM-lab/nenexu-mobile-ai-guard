@@ -1316,23 +1316,25 @@ def resolve_conn_proc_label(c: dict, lane: str) -> str:
     raw_proc = os.path.basename(meta.get("processPath") or meta.get("process") or "").strip()
     if raw_proc == ":System":
         return "系统内核/内网SMB (:System)"
+    in_port = str(meta.get("inboundPort") or "")
+    in_name = str(meta.get("inboundName") or "")
+    host = str(meta.get("host") or meta.get("sniffHost") or meta.get("destinationIP") or "").strip().lower()
+    rpl = str(c.get("rulePayload") or "").strip().lower()
+    src_ip = str(meta.get("sourceIP") or "").strip()
+    short_host = host[-26:] if len(host) > 26 else host
+
     if not raw_proc or raw_proc.lower() == "system":
-        in_port = str(meta.get("inboundPort") or "")
-        in_name = str(meta.get("inboundName") or "")
-        host = str(meta.get("host") or meta.get("sniffHost") or meta.get("destinationIP") or "").strip().lower()
-        rpl = str(c.get("rulePayload") or "").strip().lower()
-        if in_port == "7898" or "7898" in in_name or rpl == "7898":
-            return "防漏专窗 (:7898)"
         if lane == "ATT-Residential":
-            if any(k in host for k in ("claude", "anthropic", "160.79.104.")):
-                return "Claude接口 (WSL/子进程)"
-            if "muse.ai" in host:
-                return "Muse接口 (子进程)"
-            if "challenges.cloudflare" in host:
-                return "CF验证组件 (历史规则)"
-            tag = host[:24] if host else (rpl[:24] or "住宅通道")
-            return f"无PID连接 ({tag})"
+            origin = "专窗(:7898)" if (in_port == "7898" or "7898" in in_name or rpl == "7898") else (
+                "WSL/虚拟网卡" if src_ip.startswith(("172.", "10.")) else "无PID进程"
+            )
+            return f"{origin} → {short_host or rpl or '住宅通道'}"
+        if in_port == "7898" or "7898" in in_name:
+            return "防漏专窗 (:7898)"
         return "WSL/沙盒/瞬时连接"
+
+    if lane == "ATT-Residential" and short_host:
+        return f"{raw_proc} → {short_host}"
     return raw_proc
 
 

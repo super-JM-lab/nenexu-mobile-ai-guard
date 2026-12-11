@@ -307,7 +307,9 @@ def upgrade_headless_netguard() -> bool:
         cleaned_lines.append(line)
     txt = "\n".join(cleaned_lines) + "\n"
 
-    # 1.5) Enforce find-process-mode: always so headless NetGuard never misattributes processes as 'system'
+    # 1.5) Enforce find-process-mode: always & allow-lan: false so headless NetGuard never leaks to LAN or hides PIDs
+    if re.search(r"(?m)^allow-lan:\s*\S+", txt):
+        txt = re.sub(r"(?m)^allow-lan:\s*\S+", "allow-lan: false", txt)
     if re.search(r"(?m)^find-process-mode:\s*\S+", txt):
         txt = re.sub(r"(?m)^find-process-mode:\s*\S+", "find-process-mode: always", txt)
     elif "mode: rule\n" in txt:
