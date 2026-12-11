@@ -93,6 +93,15 @@ HTTPDNS_BLOCK_RULES = (
     "IP-CIDR,119.29.29.99/32,REJECT,no-resolve",
 )
 
+# Prevents 300-400MB Claude Desktop MSIX/BITS auto-updates (svchost.exe -> downloads.claude.ai) & telemetry from burning 200G residential quota
+CLAUDE_QUOTA_SHIELD_RULES = (
+    "DOMAIN,downloads.claude.ai,US-Workhorse",
+    "DOMAIN,downloads.anthropic.com,US-Workhorse",
+    "DOMAIN,a-cdn.anthropic.com,US-Workhorse",
+    "DOMAIN-SUFFIX,sentry.io,REJECT",
+    "DOMAIN-SUFFIX,datadoghq.com,REJECT",
+)
+
 
 def load_json_opt(path, default):
     if os.path.isfile(path):
@@ -331,6 +340,9 @@ def upgrade_headless_netguard() -> bool:
     for r_top in (homelab.get("top_priority_rules") or []):
         if r_top not in txt:
             top_inject.append(f'  - "{r_top}"')
+    for r_qs in CLAUDE_QUOTA_SHIELD_RULES:
+        if r_qs not in txt:
+            top_inject.append(f'  - "{r_qs}"')
     for r_hd in HTTPDNS_BLOCK_RULES:
         if r_hd not in txt:
             top_inject.append(f'  - "{r_hd}"')
@@ -496,6 +508,7 @@ def main():
         "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
         "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
         f"IP-CIDR,100.64.0.0/10,{ts_direct_target},no-resolve",
+        *CLAUDE_QUOTA_SHIELD_RULES,
         "IN-PORT,7898,ATT-Residential",
         "PROCESS-NAME,Claude.exe,ATT-Residential",
         "PROCESS-NAME,claude.exe,ATT-Residential",

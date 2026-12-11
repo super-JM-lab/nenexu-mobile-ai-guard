@@ -190,6 +190,13 @@ function main(config) {
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
     "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
 
+    // 1.8 Quota Shield: Bypass 370MB Claude Desktop MSIX installer updates (downloads.claude.ai) & telemetry to US-Workhorse / REJECT
+    "DOMAIN,downloads.claude.ai,US-Workhorse",
+    "DOMAIN,downloads.anthropic.com,US-Workhorse",
+    "DOMAIN,a-cdn.anthropic.com,US-Workhorse",
+    "DOMAIN-SUFFIX,sentry.io,REJECT",
+    "DOMAIN-SUFFIX,datadoghq.com,REJECT",
+
     // 2. Lane 1 TOP-PRIORITY HERMETIC CAGE: Port 7898 & Standalone Claude -> ATT-Residential
     "IN-PORT,7898,ATT-Residential",
     "PROCESS-NAME,Claude.exe,ATT-Residential",
