@@ -426,13 +426,22 @@ public class VpnGuardService extends Service {
         nm.createNotificationChannel(ch2);
     }
 
+    private String resolveAppVersion() {
+        try {
+            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (vn != null && !vn.isEmpty()) return vn;
+        } catch (Throwable ignored) {}
+        return "2.2.0";
+    }
+
     private Notification buildStatusNotif(boolean online) {
         Intent i = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE);
+        String ver = resolveAppVersion();
         Notification.Builder nb = new Notification.Builder(this, CH_GUARD)
                 .setSmallIcon(online ? android.R.drawable.ic_lock_idle_lock : android.R.drawable.stat_sys_warning)
-                .setContentTitle(online ? "🛡️ NENEXU 专线守卫 v2.0：五车道实时记账中" : "⚠️ NENEXU 专线守卫：当前未开启 VPN")
-                .setContentText(online ? "200G 住宅流量秒级分应用统计 + 防掉后台已就绪" : "打开 Claude 前请确保 Clash Meta 运行中")
+                .setContentTitle(online ? "🛡️ NENEXU 专线守卫 v" + ver + "：实时防漏守护中" : "⚠️ NENEXU 专线守卫 v" + ver + "：当前未开启 VPN")
+                .setContentText(online ? "住宅专线防烧穿 + 美区 9TB 容灾与秒级分应用统计已就绪" : "打开 Claude / Muse 前请确保 Clash Meta 运行中")
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setOngoing(true)
                 .setContentIntent(pi);
