@@ -1,10 +1,12 @@
-# 🛡️ NENEXU Mobile & PC AI Guard (v2.5.8 · 三车道顶层防漏 + Google `gl=US` 真美区容灾池 + 港陆信令/内网满速专线)
+# 🛡️ NENEXU Mobile & PC AI Guard (v2.6.0 · 全量未来 `*.ai` 零配置通杀 + Google `gl=US` 真美区容灾池 + 电商/国产大模型防绕美护栏)
 
-专为 **多人/多设备共用 200GiB 美国纯净静态住宅专线** 安全使用 **Claude / ChatGPT / Codex / Gemini (AI Ultra Tasks) / Antigravity / Grok / Perplexity** 打造的全套防封号、防偷跑止血、零 DNS 泄露与**内置真美区智能推荐容灾池 + 分应用实时流量对账双端面板**。
+专为 **多人/多设备共用 200GiB 美国纯净静态住宅专线** 安全使用 **Claude / Meta Muse / ChatGPT / Codex / Gemini (AI Ultra) / Antigravity / Cursor / Windsurf / Grok / Perplexity 及未来新出 AI** 打造的全套防封号、防偷跑止血、零 DNS 泄露与**双层 AI 智能分流 + 分应用实时流量对账双端面板**。
 
-## 一、v2.5.8 核心能力（LLM Council 终审 · 朋友共创 100% 脱敏通用版）
+## 一、v2.6.0 核心能力（LLM Council 10-Agent 终审 · 朋友共创 100% 脱敏通用版）
 
-- **电脑端 `pc-guard v2.4.10` 彻底根除误烧穿、伪美区（欧盟 EEA / 送中）与内网慢速中继隐患**：
+- **电脑端 `pc-guard v2.4.11` 与移动端 `V5.5` 双层 AI 通杀 + 国产电商/大模型防绕美闭环**：
+  - **高敏身份与日常算力彻底解耦（未来新 AI 零配置开箱即用）**：将严查静态家宽/单 IP 锁号的平台（`Claude` 与 `Meta Muse`）及 `:7898` 首登开户专窗独立焊死在 200G 静态住宅专线；其余 90+ 全球主流 AI、第三方 OAuth/验证依赖（`Auth0` / `Clerk` / `WorkOS` / `Supabase` / `Stripe` / `Arkose`）、CLI 编程代理（`Antigravity` / `Codex` / `OpenCode` / `OpenClaw` / `Amp` / `Cursor` / `Windsurf`）及**全部未来 `*.ai` 域名**统一走大流量真美区主力池（移动端支持优先复用内网美区主力网关并在离线时 1 秒自动回退静态住宅，同时将音视频/LFS 权重 CDN 旁路防烧穿）。
+  - **千牛电商与国产大模型零绕美直连护栏**：置顶隔离千牛卖家工作台（`AliWorkbench.exe` 全家桶）、飞书、企微进程族及非 `.cn` 国产电商/大模型域名（`taobao.com`、`alicdn.com`、`larksuite.com`、`deepseek.com`、`kimi.com`、`doubao.com`、`tongyi.com`、`hailuoai.com`），根除电商后台误走美区 IP 风控与国产 API 绕美延迟。
   - **永久废除危险的全局「临时全走 200G」劫持开关**：杜绝忘记关闭开关把 200GiB 共用住宅池烧干或切换时强杀全局 TCP 连接断流。
   - **正向 Google `gl == US` 真美区门禁 + 高惯性防乱跳自动容灾**：自动识别本机 `v2rayN`（`velocore` MASQUE 回环）或 `Clash Verge` 日常美区订阅，剔除死节点、非美区节点、高倍率（2x/10x）陷阱、Google 送中机房（`Akile` / `N963`）及**欧洲广播伪美区节点（如 `BlueVPS AS62005` 在 Cloudflare/ipinfo 显示 `US`、但 Google 内部 `gl`/`MgUcDb` 判为欧盟 `EE` 导致 Gemini 任务功能报错）**；平时锁定最优真美区原生节点不乱跳，连续 2 次断死才平滑切换并精准回收浏览器残留旧长连接。
   - **顶部三车道实时出口防漏状态栏 + `:7898` Claude 顶层焊死**：端口 `:7898` 与 `Claude` 规则置于所有国内/应用规则之上，启动前动态核验静态住宅出口，并统一接管 14 个国内纯回显探针（`ip138.com` / `ip.cn` / `ipip.net` / `net.coffee` 等）走美区日常池，彻底消除双栈检测红旗误报。
@@ -19,7 +21,7 @@
 
 ```text
 ├── 一键安装流量管家.cmd                      # 【朋友/新电脑零命令行入口】双击自动 git pull + 部署三车道规则 + 编译桌面看板
-├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.4.10（通用脱敏内核）
+├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.4.11（通用脱敏内核）
 │   ├── NenexuQuotaApp.cs                   # 高分屏自适应 WPF 看板源码（三车道实时出口防漏栏 + 智能美区推荐下拉框）
 │   ├── stage2_deploy_and_cutover.py        # 自适应三车道规则与 :7898 顶层防漏编译器（自动识别本机 Clash Verge 配置）
 │   ├── Patrol-QuotaGuard.py                # 流量对账 + 美区 1x 智能筛选高惯性容灾 + 动态住宅出口门禁校验

@@ -29,6 +29,7 @@ pc-guard/local_*.json
 pc-guard/local_*.conf
 pc-guard/us_workhorse_nodes.json
 pc-guard/pc_lane_ledger.json
+*同步平板*.cmd
 .env
 __pycache__/
 .DS_Store

@@ -1,8 +1,10 @@
 # ==============================================================================
-# NENEXU Mobile AI Guard · V5.3 全球双卡零感知全自动终局版 (Public Sanitized Template)
+# NENEXU Mobile AI Guard · V5.5 全球双卡零感知全自动终局版 (Public Sanitized Template)
 # ------------------------------------------------------------------------------
 # 适用全场景：香港本地 / 双卡秒切(内地卡↔香港卡) / 内地 Wi-Fi / 东南亚漫游 / 美国出差
-# V5.3 加固：DNS 到期解耦 + 200GB 住宅额度防偷跑 + 熄屏懒加载省电 + CGNAT 认证页避让 + 小红书内地原版防跳区槽位
+# V5.5 LLM Council 终裁加固：
+#   - 双层 AI 隔离：高敏锁号平台 (Claude / Meta Muse) 独占静态住宅；其余 90+ AI/OAuth 与 *.ai 通配走美区主力池+自动容灾
+#   - 大流量媒体 CDN 防烧穿护盾 + 国产大模型/电商直连防绕美 + 零外部 geosite 库内地冷启动秒开
 # ==============================================================================
 mixed-port: 7890
 allow-lan: false
@@ -79,31 +81,135 @@ dns:
     "+.claude.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.claude.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.openai.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.chatgpt.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.oaistatic.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.oaiusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.auth0.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.arkoselabs.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.gemini.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.aistudio.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.notebooklm.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.notebooklm.google": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.accounts.google.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.oauth2.googleapis.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.generativelanguage.googleapis.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.deepmind.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.deepmind.google": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.x.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.grok.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.perplexity.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.meta.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.auth.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.ipinfo.io": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.ipleak.net": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
-    "+.browserleaks.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.oaistatic.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.oaiusercontent.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.sora.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.gemini.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.bard.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.aistudio.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.makersuite.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.deepmind.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.deepmind.google": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.notebooklm.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.notebooklm.google": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.labs.google": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.jules.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.antigravity.google": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.idx.dev": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.firebase.studio": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.stitch.withgoogle.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.generativelanguage.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.proactivebackend-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.alkalimakersuite-pa.clients6.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.robin-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.assistant-s3-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.accounts.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.oauth2.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.ogs.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.x.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.grok.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.perplexity.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.pplx.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.copilot.microsoft.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.you.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.phind.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.genspark.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.manus.im": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.poe.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.character.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.pi.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.inflection.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.mistral.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cohere.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.meta.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.huggingface.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.hf.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cursor.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cursor.sh": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cursorapi.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.windsurf.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.codeium.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.exafunction.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.ampcode.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.sourcegraph.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.openrouter.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.together.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.fireworks.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.groq.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cerebras.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.replicate.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.fal.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.fal.run": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.baseten.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.modal.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.v0.dev": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.v0.app": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.lovable.dev": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.bolt.new": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.stackblitz.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.replit.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.devin.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cognition.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.openhands.dev": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.e2b.dev": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.browser-use.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.midjourney.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.runwayml.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.lumalabs.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.pika.art": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.klingai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.heygen.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.synthesia.io": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.suno.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.suno.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.udio.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.elevenlabs.io": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cartesia.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.deepgram.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.assemblyai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.civitai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.leonardo.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.ideogram.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.recraft.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.blackforestlabs.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.gamma.app": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.tome.app": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.linear.app": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.auth0.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.clerk.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.clerk.accounts.dev": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.workos.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.stytch.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.privy.io": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.supabase.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.firebaseapp.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.arkoselabs.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.funcaptcha.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.hcaptcha.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.stripe.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.stripe.network": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.lemonsqueezy.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.paddle.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.statsig.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.statsigapi.net": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.featuregates.org": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.livekit.cloud": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.intercom.io": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.intercomcdn.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.revenuecat.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.ipinfo.io": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.ipleak.net": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.browserleaks.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.dnsleaktest.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.scamalytics.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.net.coffee": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.cleanip.io": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.google.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
     "+.googleapis.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
     "+.gstatic.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
@@ -135,6 +241,10 @@ dns:
     "+.reddit.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.discord.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.notion.so": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.figma.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.canva.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.vercel.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.vercel.app": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.github.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.githubusercontent.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.binance.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
@@ -151,27 +261,23 @@ hosts:
   "hk-truenas": 100.64.0.20
 
 proxies:
-  # [1] 美国纯净静态住宅节点（仅 AI 对话与鉴权独占）
+  # [1] 美国纯净静态住宅节点（Claude / Meta Muse 高敏身份独占 + 美区容灾兜底）
   - {name: '🇺🇸 美国纯净住宅 · 主线', type: vless, server: your-us-residential-entry.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000, network: tcp, udp: false, tls: true, flow: xtls-rprx-vision, servername: swdist.apple.com, client-fingerprint: chrome, reality-opts: {public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, short-id: "00000000"}}
   - {name: '🇺🇸 美国纯净住宅 · 备用', type: vless, server: your-us-residential-backup.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000, network: tcp, udp: false, tls: true, flow: xtls-rprx-vision, servername: swdist.apple.com, client-fingerprint: chrome, reality-opts: {public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, short-id: "00000000"}}
 
-  # [2] 日常出海高速节点
-  - {name: '⚡ 高速日常机 (Hysteria2)', type: hysteria2, server: your-daily-vps.example.com, port: 443, password: 'REPLACE_WITH_YOUR_HY2_PASSWORD', sni: your-daily-vps.example.com, alpn: ['h3'], skip-cert-verify: true, up: '100 Mbps', down: '100 Mbps'}
-
-  # [3] 可选：Clash Meta 原生内置 Tailscale 节点 + 自家香港家宽内网回港网关
-  # - {name: '🔗 Tailscale 内网原生直通', type: tailscale, hostname: my-phone-clash, auth-key: 'tskey-auth-xxxx', state-dir: ./tailscale, ephemeral: false, udp: true, accept-routes: true}
-  # - {name: '🇭🇰 自家香港千兆家宽 (HKT)', type: socks5, server: 100.64.0.20, port: 11080, username: user, password: 'REPLACE_PASSWORD', udp: false, dialer-proxy: '🔗 Tailscale 内网原生直通'}
+  # [2] 美区大流量日常节点 / 全球出海节点
+  - {name: '⚡ 美区日常主力机 (US-Workhorse)', type: hysteria2, server: your-us-daily-vps.example.com, port: 443, password: 'REPLACE_WITH_YOUR_HY2_PASSWORD', sni: your-us-daily-vps.example.com, alpn: ['h3'], skip-cert-verify: true, up: '100 Mbps', down: '100 Mbps'}
 
 proxy-groups:
-  # Tab 1：全球日常出海仓（默认全自动：海外/港卡直连 -> 内地自动秒切代理，过关换卡零手动操作！）
+  # Tab 1：全球日常出海仓
   - name: "🌏 全球日常出海仓"
     type: select
     proxies:
       - "⚡ 港陆全球智能无感切换"
       - "DIRECT"
-      - "⚡ 高速日常机 (Hysteria2)"
+      - "⚡ 美区日常主力机 (US-Workhorse)"
 
-  # Tab 2：Play 商店独立选区（默认全自动；需绑美卡或下特定区 App 时可一键临时锁定，下载安装包自动旁路 0 耗住宅流量）
+  # Tab 2：Play 商店独立选区
   - name: "🛍️ Play商店与谷歌选区"
     type: select
     proxies:
@@ -179,13 +285,23 @@ proxy-groups:
       - "🔒 住宅同IP主备自动容灾"
       - "DIRECT"
 
-  # Tab 3：AI 纯净住宅铁锁仓（Fail-Closed 死锁美国静态住宅）
+  # Tab 3：高敏 AI 静态住宅铁锁仓（Claude / Meta Muse 固定 IP 防锁号）
   - name: "🇺🇸 AI 纯净住宅铁锁仓"
     type: select
     proxies:
       - "🔒 住宅同IP主备自动容灾"
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
+
+  # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，离线自动无感回退静态住宅）
+  - name: "🤖 美区全量AI通杀仓"
+    type: fallback
+    url: "https://www.gstatic.com/generate_204"
+    interval: 90
+    lazy: true
+    proxies:
+      - "⚡ 美区日常主力机 (US-Workhorse)"
+      - "🔒 住宅同IP主备自动容灾"
 
   - name: "⚡ 港陆全球智能无感切换"
     type: fallback
@@ -197,7 +313,7 @@ proxy-groups:
     lazy: true
     proxies:
       - "DIRECT"
-      - "⚡ 高速日常机 (Hysteria2)"
+      - "⚡ 美区日常主力机 (US-Workhorse)"
 
   - name: "🔒 住宅同IP主备自动容灾"
     type: fallback
@@ -237,12 +353,12 @@ proxy-groups:
       - "DIRECT" 
 
 rules:
-  # 0. 安卓连通性检查放行（双卡切换与连 Wi-Fi 瞬间秒消叹号）
+  # 0. 安卓连通性检查放行
   - "DOMAIN,connectivitycheck.gstatic.com,DIRECT"
   - "DOMAIN,connectivitycheck.android.com,DIRECT"
   - "DOMAIN,captive.apple.com,DIRECT"
 
-  # 1. 置顶拦截入站 QUIC (UDP 443)、移动端 HTTPDNS 抢答与全部 STUN / WebRTC 端口（根治真实 IP 侧漏与域名规则绕行）
+  # 1. 置顶拦截 QUIC (UDP 443)、移动端 HTTPDNS 抢答与 STUN / WebRTC 端口
   - "AND,((NETWORK,udp),(DST-PORT,443)),REJECT"
   - "DOMAIN,httpdns.baishancloud.com,REJECT"
   - "DOMAIN,httpdns-sc.aliyuncs.com,REJECT"
@@ -254,7 +370,7 @@ rules:
   - "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT"
 
 
-  # 2. 局域网与 NENEXU 双地 NAS 公网/沙箱泛域名直连（防 Fake-IP 劫持与防绕美区）
+  # 2. 局域网与 NENEXU 双地 NAS 公网/沙箱泛域名直连
   - "DOMAIN-SUFFIX,nenexu.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,nip.io,🏠 本地与国内直连仓"
   - "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"
@@ -266,28 +382,39 @@ rules:
   - "IP-CIDR6,fc00::/7,DIRECT,no-resolve"
   - "IP-CIDR6,fe80::/10,DIRECT,no-resolve"
 
-  # ============================================================================
-  # 2.5 【第 4 车道：🔗 Tailscale 内网直通仓 · 免开 App 秒开内网服务】
-  # ============================================================================
+  # 2.5 【第 4 车道：🔗 Tailscale 内网直通仓】
   - "DOMAIN,nas,🔗 Tailscale 内网直通仓"
   - "DOMAIN,hk-truenas,🔗 Tailscale 内网直通仓"
   - "IP-CIDR,100.64.0.10/32,🔗 Tailscale 内网直通仓,no-resolve"
   - "IP-CIDR,100.64.0.20/32,🔗 Tailscale 内网直通仓,no-resolve" 
 
-  # ============================================================================
-  # 3. 【第 1 车道：🔒 AI 客户端包名置顶死锁美国 AT&T 静态住宅】
-  # ============================================================================
+  # 3. 【Tier 1 高敏身份锁号仓：Claude & Meta Muse 独占固定美国纯净静态住宅 IP，零跳区】
   - "PROCESS-NAME,com.anthropic.claude,🇺🇸 AI 纯净住宅铁锁仓"
-  - "PROCESS-NAME,com.openai.chatgpt,🇺🇸 AI 纯净住宅铁锁仓"
-  - "PROCESS-NAME,com.google.android.apps.bard,🇺🇸 AI 纯净住宅铁锁仓"
-  - "PROCESS-NAME,com.google.android.googlequicksearchbox,🇺🇸 AI 纯净住宅铁锁仓"
-  - "PROCESS-NAME,ai.x.grok,🇺🇸 AI 纯净住宅铁锁仓"
-  - "PROCESS-NAME,ai.perplexity.app.android,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,com.facebook.aura,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,anthropic.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,claude.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,claude.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,claudeusercontent.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
+  - "DOMAIN-SUFFIX,muse.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,auth.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,accountscenter.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
 
-  # ============================================================================
-  # 3.5 【加密交易所与香港原生专属仓 · 全球锁死自家香港 HKT 家宽，去美国/回内地均零风控！】
-  # ============================================================================
+  # 3.2 【Tier 2 通用 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅）】
+  - "PROCESS-NAME,com.openai.chatgpt,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.google.android.apps.bard,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.google.android.googlequicksearchbox,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,ai.x.grok,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,ai.perplexity.app.android,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.microsoft.copilot,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.quora.poe,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,ai.character.app,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.suno.android,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,io.elevenlabs.app,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.github.android,🤖 美区全量AI通杀仓"
+
+  # 3.5 【加密交易所与香港原生专属仓】
   - "PROCESS-NAME,com.binance.dev,🪙 加密与港区铁锁仓"
   - "PROCESS-NAME,com.okinc.okex.gp,🪙 加密与港区铁锁仓"
   - "PROCESS-NAME,com.coinmarketcap.android,🪙 加密与港区铁锁仓"
@@ -306,9 +433,13 @@ rules:
   - "DOMAIN-SUFFIX,scmp.com,🪙 加密与港区铁锁仓"
   - "DOMAIN,ident.me,🪙 加密与港区铁锁仓"
 
-  # ============================================================================
-  # 4. 【省流剥离：Play 安装包大下载 + Google 非 AI 大流量 App -> 🌏 全球日常出海仓（0 耗 200GB 住宅额度）】
-  # ============================================================================
+  # 4. 【大流量媒体 / 模型权重 CDN 省流旁路护盾 -> 🌏 全球日常出海仓（彻底杜绝音视频与大模型文件烧穿 200GB 住宅池）】
+  - "DOMAIN,cdn.midjourney.com,🌏 全球日常出海仓"
+  - "DOMAIN,cdn1.suno.ai,🌏 全球日常出海仓"
+  - "DOMAIN,cdn2.suno.ai,🌏 全球日常出海仓"
+  - "DOMAIN,cdn-lfs.hf.co,🌏 全球日常出海仓"
+  - "DOMAIN,cdn-lfs-us-1.hf.co,🌏 全球日常出海仓"
+  - "DOMAIN,cas-bridge.xethub.hf.co,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,gvt1.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,gvt2.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,gvt3.com,🌏 全球日常出海仓"
@@ -331,60 +462,205 @@ rules:
   - "PROCESS-NAME,com.google.android.apps.translate,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.google.android.apps.books,🌏 全球日常出海仓"
 
-  # ============================================================================
-  # 4.5 【🛍️ Play 商店选区独立接管（安装包本体已在上方第4步旁路省流）】
-  # ============================================================================
+  # 4.5 【🛍️ Play 商店选区独立接管】
   - "PROCESS-NAME,com.android.vending,🛍️ Play商店与谷歌选区"
   - "DOMAIN-SUFFIX,play.googleapis.com,🛍️ Play商店与谷歌选区"
   - "DOMAIN,play.google.com,🛍️ Play商店与谷歌选区"
 
-  # ============================================================================
-  # 5. 【第 1 车道：🔒 全浏览器 AI 域名与 OAuth 登录认证链死锁美国住宅】
-  # ============================================================================
-  - "DOMAIN-SUFFIX,anthropic.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,claude.ai,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,claude.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,claudeusercontent.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
-  - "DOMAIN-SUFFIX,openai.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,chatgpt.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,oaistatic.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,oaiusercontent.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,sora.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,auth0.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,arkoselabs.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-KEYWORD,arkose,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,funcaptcha.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN,challenges.cloudflare.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,statsig.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,statsigapi.net,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,featuregates.org,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,livekit.cloud,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,intercom.io,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,intercomcdn.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,workos.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,revenuecat.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,gemini.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,bard.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,aistudio.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,makersuite.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,deepmind.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,deepmind.google,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,notebooklm.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,notebooklm.google,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,labs.google,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,jules.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,antigravity.google,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,idx.dev,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,robin-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,assistant-s3-pa.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,accounts.google.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,oauth2.googleapis.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,ogs.google.com,🇺🇸 AI 纯净住宅铁锁仓"
+  # 4.8 【📕 小红书内地原版防跳仓】
+  - "DOMAIN-SUFFIX,xiaohongshu.com,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,xiaohongshu.net,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,xhslink.com,📕 小红书内地原版仓"
+
+  # 4.9 【国产大模型 (DeepSeek/Kimi/豆包/通义/海螺) 与国内电商办公直连护栏（置于 *.ai 通配之前，防绕美延迟）】
+  - "DOMAIN-SUFFIX,deepseek.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,kimi.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,moonshot.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,doubao.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,volces.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,volcengine.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,tongyi.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,qianwen.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,minimaxi.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,hailuoai.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,baichuan-ai.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,zhipuai.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,bigmodel.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,siliconflow.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,metaso.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,taobao.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,tmall.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,alicdn.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,alibaba.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,1688.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,aliyun.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,aliyuncs.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,alipay.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,alipayobjects.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,dingtalk.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,feishu.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,feishu.net,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,larksuite.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,larkoffice.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,jd.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,360buyimg.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,pinduoduo.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,yangkeduo.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,douyin.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,iesdouyin.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,snssdk.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,pstatp.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,byteimg.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,jianying.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,xhscdn.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,kuaishou.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,yximgs.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,qq.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,gtimg.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,myqcloud.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,weibo.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,zhihu.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,baidu.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,bdstatic.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,bilibili.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,bilivideo.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,hdslb.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,163.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,126.net,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,netease.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,cn,🏠 本地与国内直连仓"
+
+  # 5. 【Tier 2 全球 90+ AI / OAuth 生态 + 未来全部 *.ai 零配置通杀层 -> 🤖 美区全量AI通杀仓】
+  - "DOMAIN-KEYWORD,arkose,🤖 美区全量AI通杀仓"
+  - "DOMAIN,challenges.cloudflare.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,openai.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,chatgpt.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,oaistatic.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,oaiusercontent.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,sora.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,gemini.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,bard.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,aistudio.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,makersuite.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,deepmind.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,deepmind.google,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,notebooklm.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,notebooklm.google,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,labs.google,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,jules.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,antigravity.google,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,idx.dev,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,firebase.studio,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,stitch.withgoogle.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,robin-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,assistant-s3-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,accounts.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,oauth2.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,ogs.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,x.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,grok.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,perplexity.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,pplx.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,copilot.microsoft.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,you.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,phind.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,genspark.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,manus.im,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,poe.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,character.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,pi.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,inflection.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,mistral.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cohere.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,meta.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,huggingface.co,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,hf.co,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cursor.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cursor.sh,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cursorapi.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,windsurf.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,codeium.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,exafunction.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,ampcode.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,sourcegraph.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,openrouter.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,together.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,fireworks.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,groq.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cerebras.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,replicate.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,fal.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,fal.run,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,baseten.co,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,modal.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,v0.dev,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,v0.app,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,lovable.dev,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,bolt.new,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,stackblitz.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,replit.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,devin.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cognition.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,openhands.dev,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,e2b.dev,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,browser-use.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,midjourney.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,runwayml.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,lumalabs.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,pika.art,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,klingai.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,heygen.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,synthesia.io,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,suno.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,suno.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,udio.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,elevenlabs.io,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cartesia.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,deepgram.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,assemblyai.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,civitai.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,leonardo.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,ideogram.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,recraft.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,blackforestlabs.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,gamma.app,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,tome.app,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,linear.app,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,auth0.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,clerk.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,clerk.accounts.dev,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,workos.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,stytch.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,privy.io,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,supabase.co,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,firebaseapp.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,arkoselabs.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,funcaptcha.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,hcaptcha.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,stripe.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,stripe.network,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,lemonsqueezy.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,paddle.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,statsig.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,statsigapi.net,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,featuregates.org,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,livekit.cloud,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,intercom.io,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,intercomcdn.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,revenuecat.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,ipinfo.io,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,ipleak.net,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,browserleaks.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,dnsleaktest.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,scamalytics.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,net.coffee,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,cleanip.io,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,ai,🤖 美区全量AI通杀仓"
+
+  # 5.5 【Google 通用搜索与静态资源】
   - "DOMAIN-SUFFIX,google.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,google.com.hk,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,googleapis.com,🌏 全球日常出海仓"
@@ -393,24 +669,8 @@ rules:
   - "DOMAIN-SUFFIX,1e100.net,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,g.co,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,goo.gl,🌏 全球日常出海仓"
-  - "DOMAIN-SUFFIX,x.ai,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,grok.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,perplexity.ai,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,pplx.ai,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,copilot.microsoft.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,muse.ai,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,meta.ai,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,auth.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,accountscenter.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,ipinfo.io,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,ipleak.net,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,browserleaks.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,dnsleaktest.com,🇺🇸 AI 纯净住宅铁锁仓"
-  - "DOMAIN-SUFFIX,scamalytics.com,🇺🇸 AI 纯净住宅铁锁仓"
 
-  # ============================================================================
-  # 6. 【第 2 车道：🌏 全球日常出海仓（全量海外社交 / 工具 / 游戏商店补齐）】
-  # ============================================================================
+  # 6. 【🌏 全球日常出海仓（海外社交 / 设计协作 / 开发者平台）】
   - "PROCESS-NAME,org.telegram.messenger,🌏 全球日常出海仓"
   - "PROCESS-NAME,org.telegram.messenger.web,🌏 全球日常出海仓"
   - "PROCESS-NAME,tw.nekomimi.nekogram,🌏 全球日常出海仓"
@@ -439,7 +699,6 @@ rules:
   - "PROCESS-NAME,com.cnbc.client,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.fusionmedia.investing,🌏 全球日常出海仓"
 
-  # Telegram 域名 + 全 DC 原生 IP 段
   - "DOMAIN-SUFFIX,t.me,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,tdesktop.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,telegra.ph,🌏 全球日常出海仓"
@@ -457,7 +716,6 @@ rules:
   - "IP-CIDR,149.154.160.0/20,🌏 全球日常出海仓,no-resolve"
   - "IP-CIDR,185.76.151.0/24,🌏 全球日常出海仓,no-resolve"
 
-  # 海外主流域名补齐
   - "DOMAIN-SUFFIX,x.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,twitter.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,twimg.com,🌏 全球日常出海仓"
@@ -489,6 +747,11 @@ rules:
   - "DOMAIN-SUFFIX,discord.gg,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,notion.so,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,notion.site,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,figma.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,canva.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,vercel.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,vercel.app,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,cloudflare.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,docusign.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,docusign.net,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,steampowered.com,🌏 全球日常出海仓"
@@ -507,6 +770,7 @@ rules:
   - "DOMAIN-SUFFIX,tiktokcdn.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,yahoo.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,medium.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,substack.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,nytimes.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,bbc.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,wsj.com,🌏 全球日常出海仓"
@@ -515,14 +779,5 @@ rules:
   - "DOMAIN-SUFFIX,ip.sb,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,ifconfig.me,🌏 全球日常出海仓"
 
-  # ============================================================================
-  # 6.5 【📕 小红书内地原版防跳仓 · 仅信令/网页/短链走广州 17ms 隧道，xhscdn 媒体流留本地千兆直连，rednote.com 保留海外并存】
-  # ============================================================================
-  - "DOMAIN-SUFFIX,xiaohongshu.com,📕 小红书内地原版仓"
-  - "DOMAIN-SUFFIX,xiaohongshu.net,📕 小红书内地原版仓"
-  - "DOMAIN-SUFFIX,xhslink.com,📕 小红书内地原版仓"
-
-  # ============================================================================
-  # 7. 【第 3 车道：🏠 本地与国内直连仓 · 微信/支付宝/12306/个税/港陆银行/券商原生直连】
-  # ============================================================================
+  # 7. 【第 3 车道：🏠 本地与国内直连仓】
   - "MATCH,🏠 本地与国内直连仓"
