@@ -873,6 +873,24 @@ def list_daily_nodes(force_probe: bool = False):
             b_idx += 1
 
     if enable_hl and cn_pure_name and cn_pure_name in cn_dom_all:
+        oh_grp = px_map.get("OnceHuman-Region") or {}
+        oh_now = oh_grp.get("now", "DIRECT")
+        oh_all = oh_grp.get("all") or []
+        if cn_pure_name in oh_all:
+            items.append({
+                "id": "oh-region::DIRECT",
+                "name": "🎮 七日世界 → 国际服/港澳台服",
+                "proto": "香港原生直连",
+                "via": "oncehuman-hk",
+                "display": f"🎮 七日世界 → 国际服/港澳台服  [香港宽频0加速费{' · 当前已选' if oh_now == 'DIRECT' else ''}]",
+            })
+            items.append({
+                "id": f"oh-region::{cn_pure_name}",
+                "name": "🎮 七日世界 → 中国大陆国服",
+                "proto": "广州移动专线",
+                "via": "oncehuman-cn",
+                "display": f"🎮 七日世界 → 中国大陆国服  [广州移动0加速费{' · 当前已选' if oh_now == cn_pure_name else ''}]",
+            })
         items.append({
             "id": f"cn-pure::{cn_pure_name}",
             "name": cn_pure_name,
@@ -1008,6 +1026,27 @@ def switch_daily_node(target_query: str):
     daily_group = info["daily_group"]
     if not daily_group:
         return {"ok": False, "error": "未检测到 US-Workhorse 分流组，请点右下角『一键自检修复』。"}
+
+    if target_query.startswith("oh-region::"):
+        oh_target = target_query.split("oh-region::", 1)[1]
+        mihomo_pipe_request("PUT", "/proxies/OnceHuman-Region", {"name": oh_target})
+        d_conns = query_mihomo_pipe("/connections") or {}
+        for c in d_conns.get("connections") or []:
+            mp = str((c.get("metadata") or {}).get("processPath") or (c.get("metadata") or {}).get("process") or "")
+            if "once human" in mp.lower() or "once_human" in mp.lower() or "ccmini" in mp.lower():
+                cid = c.get("id")
+                if cid:
+                    mihomo_pipe_request("DELETE", f"/connections/{cid}")
+        cfg = load_local_cfg()
+        mode_lbl = "🌏七日世界:国际服(香港直连)" if oh_target == "DIRECT" else "🇨🇳七日世界:国服(广州专线)"
+        return {
+            "ok": True,
+            "id": info["active_id"],
+            "name": f"{info['active_name']} | {mode_lbl}",
+            "proto": "重开Steam七日世界即生效",
+            "exit_ip": cfg.get("selected_daily_exit_ip", "--"),
+            "loc": cfg.get("selected_daily_loc", "US"),
+        }
 
     if target_query == "cn-pure::DIRECT":
         mihomo_pipe_request("PUT", "/proxies/CN-Domestic", {"name": "DIRECT"})

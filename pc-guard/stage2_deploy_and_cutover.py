@@ -422,6 +422,7 @@ def main():
     cn_geo_proxies = ["DIRECT"]
     uu_target = "CN-Domestic"
     uu_proxies = ["DIRECT"]
+    oh_proxies = ["DIRECT", "US-Workhorse"]
     ts_direct_target = "DIRECT"
     if enable_hl:
         extra_proxies.append({"name": "TS-Direct", "type": "direct", "interface-name": "Tailscale"})
@@ -446,6 +447,7 @@ def main():
             cn_geo_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
             uu_target = "CN-UU-FastPath"
             uu_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
+            oh_proxies = ["DIRECT", homelab["cn_pure_proxy"]["name"]]
 
     extra_hosts = homelab.get("extra_hosts") if (enable_hl and isinstance(homelab.get("extra_hosts"), dict)) else {}
     base_fif = [
@@ -516,6 +518,10 @@ def main():
         "PROCESS-NAME,pservice.exe,DIRECT",
         "PROCESS-NAME,ToDesk.exe,DIRECT",
         "DOMAIN-SUFFIX,todesk.com,DIRECT",
+        "PROCESS-PATH-REGEX,(?i).*Once Human.*,OnceHuman-Region",
+        "PROCESS-NAME,ONCE_HUMAN.exe,OnceHuman-Region",
+        "PROCESS-NAME,OnceHuman.exe,OnceHuman-Region",
+        "PROCESS-NAME,CCMini.exe,OnceHuman-Region",
         f"PROCESS-NAME,GameViewer.exe,{uu_target}",
         f"PROCESS-NAME,GameViewerService.exe,{uu_target}",
         f"PROCESS-NAME,GameViewerServer.exe,{uu_target}",
@@ -559,8 +565,6 @@ def main():
         "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
         "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
         *HTTPDNS_BLOCK_RULES,
-        "PROCESS-NAME,ONCE_HUMAN.exe,DIRECT",
-        "PROCESS-NAME,OnceHuman.exe,DIRECT",
         "PROCESS-NAME,OneDrive.exe,DIRECT",
         "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
         "PROCESS-NAME,steam.exe,DIRECT",
@@ -692,6 +696,7 @@ function main(config, profileName) {{
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Mainland-Geo", type: "select", proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
     {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }},
+    {{ name: "OnceHuman-Region", type: "select", proxies: {json.dumps(oh_proxies, ensure_ascii=False)} }},
     ...{json.dumps(extra_groups, ensure_ascii=False)}
   ];
   config.rules = {json.dumps(rules_list, ensure_ascii=False, indent=2)};
@@ -716,6 +721,7 @@ function main(config, profileName) {{
     mixed_port = int(mp_m.group(1)) if mp_m else 7897
 
     prev_cn_choice = "DIRECT"
+    prev_oh_choice = "DIRECT"
     try:
         raw_cn = mihomo_control_call("GET", "/proxies/CN-Domestic", secret, ec_http)
         body_cn = raw_cn.split("\r\n\r\n", 1)[-1]
@@ -724,6 +730,16 @@ function main(config, profileName) {{
             cand_cn = json.loads(body_cn[i : j + 1]).get("now") or "DIRECT"
             if cand_cn in cn_dom_proxies:
                 prev_cn_choice = cand_cn
+    except Exception:
+        pass
+    try:
+        raw_oh = mihomo_control_call("GET", "/proxies/OnceHuman-Region", secret, ec_http)
+        body_oh = raw_oh.split("\r\n\r\n", 1)[-1]
+        i, j = body_oh.find("{"), body_oh.rfind("}")
+        if i != -1 and j != -1:
+            cand_oh = json.loads(body_oh[i : j + 1]).get("now") or "DIRECT"
+            if cand_oh in oh_proxies:
+                prev_oh_choice = cand_oh
     except Exception:
         pass
 
@@ -845,7 +861,10 @@ proxy-groups:
     url: http://connect.rom.miui.com/generate_204
     interval: 60
     lazy: false
-    proxies: {json.dumps(uu_proxies, ensure_ascii=False)}{ex_grp_yaml}
+    proxies: {json.dumps(uu_proxies, ensure_ascii=False)}
+  - name: OnceHuman-Region
+    type: select
+    proxies: {json.dumps(oh_proxies, ensure_ascii=False)}{ex_grp_yaml}
 rules:
 {rules_yaml}
 """
@@ -858,6 +877,8 @@ rules:
 
     if prev_cn_choice in cn_dom_proxies:
         mihomo_control_call("PUT", "/proxies/CN-Domestic", secret, ec_http, json.dumps({"name": prev_cn_choice}).encode("utf-8"))
+    if prev_oh_choice in oh_proxies:
+        mihomo_control_call("PUT", "/proxies/OnceHuman-Region", secret, ec_http, json.dumps({"name": prev_oh_choice}).encode("utf-8"))
     if cn_geo_proxies:
         mihomo_control_call("PUT", "/proxies/CN-Mainland-Geo", secret, ec_http, json.dumps({"name": cn_geo_proxies[0]}).encode("utf-8"))
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
