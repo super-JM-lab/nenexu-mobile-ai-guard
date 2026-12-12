@@ -40,6 +40,8 @@ def find_adb() -> str:
         os.path.expanduser("~/Library/Android/sdk"),
         os.path.expanduser("~/Android/Sdk"),
         os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk"),
+        r"C:\Android\Sdk",
+        r"D:\DevTools\Android\Sdk",
     ]
     for base in candidates:
         if base:
@@ -220,11 +222,13 @@ def main():
 
     sh(
         "am startservice -a com.nenexu.vpnguard.PAUSE_60S -n com.nenexu.vpnguard/.VpnGuardService >/dev/null 2>&1 || true; "
-        "am start -a com.github.metacubex.clash.meta.action.STOP_CLASH -n com.github.metacubex.clash.meta/com.github.kr328.clash.ExternalControlActivity >/dev/null; "
-        "sleep 0.8; "
+        "am start -a com.github.metacubex.clash.meta.action.STOP_CLASH -n com.github.metacubex.clash.meta/com.github.kr328.clash.ExternalControlActivity >/dev/null 2>&1 || true; "
+        "sleep 0.6; "
+        "am force-stop com.github.metacubex.clash.meta >/dev/null 2>&1 || true; "
+        "sleep 0.6; "
         "am start -a com.github.metacubex.clash.meta.action.START_CLASH -n com.github.metacubex.clash.meta/com.github.kr328.clash.ExternalControlActivity >/dev/null; "
-        "sleep 2.0",
-        timeout=15,
+        "sleep 2.5",
+        timeout=18,
     )
 
     tailnet_json_path = os.path.join(ROOT, "private", "tailnet_devices.json")
@@ -247,8 +251,8 @@ def main():
     if rt_final is not None:
         for n in rt_final.iter("node"):
             tx = n.attrib.get("text", "")
-            if "实时内核级账本" in tx or "尚未接通" in tx:
-                print("\n=== LIVE GUARD v2.0.0 SCREEN ===\n" + tx)
+            if "实时内核级账本" in tx or "9090 内核叶子节点级三层账本" in tx or "五源出口雷达" in tx or "尚未接通" in tx:
+                print("\n=== LIVE GUARD v2.3.0 SCREEN ===\n" + tx)
                 break
 
 

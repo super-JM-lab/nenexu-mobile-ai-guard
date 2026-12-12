@@ -306,12 +306,14 @@ proxy-groups:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
 
-  # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，离线自动无感回退静态住宅）
+  # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，后台主动探活，离线无感回退静态住宅）
   - name: "🤖 美区全量AI通杀仓"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 90
-    lazy: true
+    interval: 60
+    timeout: 1800
+    max-failed-times: 2
+    lazy: false
     proxies:
       - "⚡ 美区日常主力机 (US-Workhorse)"
       - "🔒 住宅同IP主备自动容灾"
