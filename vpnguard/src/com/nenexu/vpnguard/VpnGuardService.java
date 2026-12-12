@@ -43,6 +43,7 @@ import java.io.File;
 public class VpnGuardService extends Service {
     private static final String TAG = "NENEXU_GUARD";
     public static final String ACTION_PAUSE_GUARD = "com.nenexu.vpnguard.PAUSE_60S";
+    public static final String ACTION_PAUSE_3MIN = "com.nenexu.vpnguard.PAUSE_180S";
     public static final String ACTION_TEST_SHIELD = "com.nenexu.vpnguard.TEST_SHIELD";
     private static final String CH_GUARD = "nenexu_vpn_guard_status";
     private static final String CH_ALARM = "nenexu_vpn_guard_alarm";
@@ -112,6 +113,10 @@ public class VpnGuardService extends Service {
         GuardJobService.schedulePeriodic(this);
         if (intent != null && ACTION_PAUSE_GUARD.equals(intent.getAction())) {
             pausedUntilMs = System.currentTimeMillis() + 60_000L;
+            protectionActive = false;
+            hideShield();
+        } else if (intent != null && ACTION_PAUSE_3MIN.equals(intent.getAction())) {
+            pausedUntilMs = System.currentTimeMillis() + 180_000L;
             protectionActive = false;
             hideShield();
         } else if (intent != null && ACTION_TEST_SHIELD.equals(intent.getAction())) {

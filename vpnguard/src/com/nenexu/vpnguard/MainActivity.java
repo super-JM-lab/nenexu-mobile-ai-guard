@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView titleTv = new TextView(this);
-        titleTv.setText("🛡️ NENEXU 专线守卫 v2.3.0");
+        titleTv.setText("🛡️ NENEXU 专线守卫 v2.3.1");
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setTextColor(Color.WHITE);
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
 
         topBadgeView = new TextView(this);
-        topBadgeView.setText("🟢 V5.6.1 守护中");
+        topBadgeView.setText("🟢 V5.7 全域守护");
         topBadgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         topBadgeView.setTypeface(Typeface.DEFAULT_BOLD);
         topBadgeView.setTextColor(Color.parseColor("#A7F3D0"));
@@ -304,11 +304,11 @@ public class MainActivity extends Activity {
         routeSummary.setTextColor(Color.parseColor("#CBD5E1"));
         routeSummary.setPadding(dp(12), dp(10), dp(12), dp(10));
         routeSummary.setBackground(roundedBox("#111827", "#1E293B", 12));
-        routeSummary.setText("🧭 V5.6.1 全机丝滑分流定式 (主动保活 · 零热重载死锁)\n"
-                + "• 200G 静态住宅：仅 Claude 与 Meta Muse 独占 (合盖时兜底)\n"
-                + "• 9TB 美区主力：ChatGPT / Gemini / Grok / 90+ *.ai 零扣住宅\n"
-                + "• 0ms 本地直连：小红书 / 微信 / 港银直通 + 港穗光纤双桥容灾\n"
-                + "• 内置 Tailscale：免装独立客户端，直连全量 NAS 与工作站");
+        routeSummary.setText("🧭 V5.7 全域差旅丝滑分流定式 (MTU 1360 · 零热重载死锁)\n"
+                + "• 200G 静态住宅：仅 Claude / Meta Muse 独占 (合盖兜底)\n"
+                + "• 9TB 美区主力：ChatGPT / Gemini / 90+ *.ai 零扣住宅\n"
+                + "• 港银加密铁锁：币安/长桥/富途/港银全境锁香港家宽防冻结\n"
+                + "• 差旅全境直通：相机图传/交易台免隧 + 高铁酒店认证秒弹 + 海外一键回国");
         box.addView(routeSummary);
 
         return sv;
@@ -416,6 +416,13 @@ public class MainActivity extends Activity {
                     Intent t = new Intent(this, VpnGuardService.class);
                     t.setAction(VpnGuardService.ACTION_TEST_SHIELD);
                     startService(t);
+                });
+        addActionButton(toolboxContainer, "⏸️ 出勤排障：临时暂停红盾 3 分钟 (供特殊酒店/航班认证)", "#0F766E", "#FFFFFF",
+                v -> {
+                    Intent p = new Intent(this, VpnGuardService.class);
+                    p.setAction(VpnGuardService.ACTION_PAUSE_3MIN);
+                    startService(p);
+                    Toast.makeText(this, "⏸️ 已临时暂停防误触红盾 3 分钟（期满自动恢复保护）", Toast.LENGTH_LONG).show();
                 });
         addActionButton(toolboxContainer, "🔒 检查系统级常驻绑定 (防后台回收)", "#1E293B", "#E2E8F0",
                 v -> {
@@ -849,28 +856,38 @@ public class MainActivity extends Activity {
         boolean battOk = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         GuardLedgerTracker.OemProfile oem = GuardLedgerTracker.detectOemProfile(this);
 
+        String hygieneWarn = GuardLedgerTracker.detectSystemTunnelHygieneWarning(this);
+        boolean hasHygieneWarn = !hygieneWarn.isEmpty();
+
         if (vpnOk && overlayOk) {
             if (topBadgeView != null) {
-                topBadgeView.setText("🟢 V5.6.1 守护中");
-                topBadgeView.setTextColor(Color.parseColor("#A7F3D0"));
-                topBadgeView.setBackground(roundedBox("#064E3B", "#10B981", 99));
+                topBadgeView.setText(hasHygieneWarn ? "🟡 待关附加代理" : "🟢 V5.7 全域守护");
+                topBadgeView.setTextColor(Color.parseColor(hasHygieneWarn ? "#FEF08A" : "#A7F3D0"));
+                topBadgeView.setBackground(roundedBox(hasHygieneWarn ? "#713F12" : "#064E3B",
+                        hasHygieneWarn ? "#EAB308" : "#10B981", 99));
             }
             if (healthStripView != null) {
-                healthStripView.setText("✅ 隧道与防误触红盾就绪 · 活跃 "
-                        + GuardLedgerTracker.activeConnCount + " 连接"
-                        + (battOk ? " · 电池无限制" : "") + " · 工具箱 ▸");
-                healthStripView.setTextColor(Color.parseColor("#D1FAE5"));
-                healthStripView.setBackground(roundedBox("#064E3B", "#059669", 10));
+                if (hasHygieneWarn) {
+                    healthStripView.setText(hygieneWarn);
+                    healthStripView.setTextColor(Color.parseColor("#FEF9C3"));
+                    healthStripView.setBackground(roundedBox("#713F12", "#EAB308", 10));
+                } else {
+                    healthStripView.setText("✅ 隧道与防误触红盾就绪 · 纯净无双重代理 · 活跃 "
+                            + GuardLedgerTracker.activeConnCount + " 连接 · 工具箱 ▸");
+                    healthStripView.setTextColor(Color.parseColor("#D1FAE5"));
+                    healthStripView.setBackground(roundedBox("#064E3B", "#059669", 10));
+                }
             }
             if (statusDetailCard != null) {
                 statusDetailCard.setBackground(roundedBox("#065F46", "#10B981", 12));
-                statusDetailCard.setText("✅ V5.6.1 四车道双层 AI 隔离 + 9090 叶子级三层记账生效中\n"
+                statusDetailCard.setText("✅ V5.7 全域差旅架构 + 9090 叶子级三层记账生效中\n"
                         + "• 识别机型：" + oem.brandTitle + "\n"
                         + "• 住宅铁锁仓：Claude / Meta Muse 独占美国静态住宅\n"
                         + "• 美区主力仓：ChatGPT / Gemini / 90+ *.ai 走 9TB 桥 (60s 主动自愈)\n"
-                        + "• 直连与港穗：小红书 / 港银 0ms 本地直连 + 港穗双桥容灾\n"
+                        + "• 港银加密仓：币安 / 长桥 / 富途 / 港银全境锁香港家宽防冻结\n"
                         + "• 常驻保护：" + (nlsOk ? "已绑定 system_server" : "前台服务守护")
-                        + (battOk ? " + 电池白名单" : ""));
+                        + (battOk ? " + 电池白名单" : "")
+                        + (hasHygieneWarn ? ("\n" + hygieneWarn) : ""));
             }
         } else {
             if (topBadgeView != null) {

@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.ProxyInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
@@ -678,6 +680,27 @@ final class GuardLedgerTracker {
         } catch (InterruptedException ignored) {}
         pool.shutdownNow();
         return new ProbeItem[]{pClaude, pChatgpt, pGlobal, pRawIp, pLocal};
+    }
+
+    static String detectSystemTunnelHygieneWarning(Context ctx) {
+        StringBuilder warn = new StringBuilder();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                ProxyInfo pi = cm.getDefaultProxy();
+                if (pi != null && pi.getHost() != null && !pi.getHost().isEmpty()) {
+                    warn.append("⚠️ 检测到 Clash 附加 HTTP 代理(").append(pi.getHost()).append(")，请在 Clash『设置→网络→系统代理』关闭！");
+                }
+            }
+        } catch (Throwable ignored) {}
+        try {
+            String pdns = Settings.Global.getString(ctx.getContentResolver(), "private_dns_mode");
+            if ("hostname".equalsIgnoreCase(pdns)) {
+                if (warn.length() > 0) warn.append("\n");
+                warn.append("⚠️ 系统『私人 DNS』已开启自定义域名，可能绕过分流规则！");
+            }
+        } catch (Throwable ignored) {}
+        return warn.toString();
     }
 
     static final class OemProfile {
