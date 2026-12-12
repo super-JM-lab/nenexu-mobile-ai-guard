@@ -1,10 +1,11 @@
 # ==============================================================================
-# NENEXU Mobile AI Guard · V5.5 全球双卡零感知全自动终局版 (Public Sanitized Template)
+# NENEXU Mobile AI Guard · V5.6 全机 450+ App 丝滑极速终局版 (Public Sanitized Template)
 # ------------------------------------------------------------------------------
 # 适用全场景：香港本地 / 双卡秒切(内地卡↔香港卡) / 内地 Wi-Fi / 东南亚漫游 / 美国出差
-# V5.5 LLM Council 终裁加固：
-#   - 双层 AI 隔离：高敏锁号平台 (Claude / Meta Muse) 独占静态住宅；其余 90+ AI/OAuth 与 *.ai 通配走美区主力池+自动容灾
-#   - 大流量媒体 CDN 防烧穿护盾 + 国产大模型/电商直连防绕美 + 零外部 geosite 库内地冷启动秒开
+# V5.6 核心升级：
+#   - 小红书原生 App 本地 0 延迟直连（评论区秒开）+ 网页/短链自动容灾
+#   - 港银/券商/日常出海在港 0ms 直连 + 回内地 1s 自动切香港家宽；国内银行/相机图传直连防风控
+#   - 双层 AI 隔离：Claude / Meta Muse 独占静态住宅；其余 90+ AI/OAuth 与 *.ai 通配走美区主力池+自动容灾
 # ==============================================================================
 mixed-port: 7890
 allow-lan: false
@@ -14,6 +15,9 @@ log-level: warning
 ipv6: false
 unified-delay: true
 tcp-concurrent: true
+disable-keep-alive: false
+keep-alive-idle: 30
+keep-alive-interval: 15
 find-process-mode: always
 
 profile:
@@ -23,6 +27,7 @@ profile:
 tun:
   enable: true
   stack: mixed
+  mtu: 1400
   dns-hijack:
     - any:53
     - tcp://any:53
@@ -34,6 +39,13 @@ sniffer:
   parse-pure-ip: true
   override-destination: false
   force-dns-mapping: true
+  skip-domain:
+    - "+.nenexu.com"
+    - "+.nip.io"
+    - "+.hihonor.com"
+    - "+.hihonorcloud.com"
+    - "+.push.apple.com"
+    - "Mijia Cloud"
   sniff:
     TLS:
       ports: [443, 8443]
@@ -107,6 +119,7 @@ dns:
     "+.proactivebackend-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.alkalimakersuite-pa.clients6.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.robin-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.robinfrontend-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.assistant-s3-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.accounts.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.oauth2.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -388,6 +401,137 @@ rules:
   - "IP-CIDR,100.64.0.10/32,🔗 Tailscale 内网直通仓,no-resolve"
   - "IP-CIDR,100.64.0.20/32,🔗 Tailscale 内网直通仓,no-resolve" 
 
+  # 2.8 【小红书原生 App / 国内银行政务 / 国产 AI 客户端 / 电商 / 相机图传 / 远控置顶直连护盾（0 延迟防误绕）】
+  - "PROCESS-NAME,com.xingin.xhs,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.moonshot.kimichat,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.aliyun.tongyi,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.larus.doubaom,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.bytedance.dreamina,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.hailuoai.video,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.hunyuan.app.chat,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.coze.space,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.bytedance.trae.cn,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.antgroup.aijk.android,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.bytedance.android.doubaoime,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.wetype,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.mm,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.wework,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.mobileqq,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.wemeet.app,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.docs,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.androidqqmail,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.ss.android.lark,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.larksuite.suite,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.alibaba.android.rimet,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.ss.android.ugc.aweme,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.ss.android.ugc.livelite,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.ss.android.article.news,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,tv.danmaku.bili,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.sina.weibo,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.zhihu.android,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.soulapp.android,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.netease.cloudmusic,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.luna.music,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.baidu.tieba,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.baidu.netdisk,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.alicloud.databox,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.wps.yun,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.taobao.qianniu,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.taobao.taobao,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.taobao.idlefish,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.taobao.live,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.taobao.aliAuction,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.taobao.trip,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.terminus.tmall,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.alibaba.wireless,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.alibaba.aliyun,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.xunmeng.pinduoduo,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.xunmeng.merchant,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.jingdong.app.mall,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.jd.jmworkstation,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.jd.jrapp,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.jd.jdlogistic,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.kuaishou.merchantshop,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.kwai.hisense,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.ss.android.merchant,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.shizhuang.duapp,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.wuba.zhuanzhuan,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,aihuishou.aihuishouapp,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.cainiao.wireless,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.cainiao.cnintl4android,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.sf.activity,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.sankuai.meituan,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.sankuai.meituan.takeoutnew,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,me.ele,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.dianping.v1,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.wudaokou.hippo,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.pupumall.customer,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.walmart.app,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.mcdonalds.gma.cn,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.yek.android.kfc.activitys,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.eg.android.AlipayGphone,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.unionpay,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.gov.pbc.dcep,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cmb.pb,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.icbc,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.icbc.wapc,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.chinamworld.bocmbci,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.boc.bocsoft.phone.enterprise,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.android.bankabc,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.com.spdb.mobilebank.per,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.pingan.paces.ccms,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.cmschina.stock,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.htsc.cftlight,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.hundsun.winner.pazq,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.xueqiu.android,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.gov.chinatax.gt4.app,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.gov.tax.its,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,cn.cyberIdentity.certification,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.service.android.gov.cn,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.digitalgd.yst,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.MobileTicket,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tmri.app.main,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.autonavi.minimap,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.baidu.BaiduMap,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.sdu.didi.psnger,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.huaxiaozhu.rider,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.csair.mbp,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.umetrip.android.msky.app,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,ctrip.android.view,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tongcheng.android,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.lianjia.beike,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.anjuke.android.app,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.hpbr.bosszhipin,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.sinovatech.unicom.ui,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.greenpoint.android.mc10086.activity,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.ct.client,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.nikon.nxmoba,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.nikon.snapbridge.cmru,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.panasonic.ACCsmart,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,jp.co.tamron.lensutility.mobile,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,dji.mimo,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.uhi.monitorplusflutter.gstore,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.sony.songpal.mdr,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.zhitai.zhitaiapp,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.xiaomi.smarthome,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.xiaomi.mico,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.xiaomi.midrop,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tuya.smartlife,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.midea.ai.appliances,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tplink.ipc,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.netease.uuremote,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,youqu.android.todesk,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,tv.parsec.client,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.valvesoftware.steamlink,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.mumu.remote,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.tencent.tmgp.sgame,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.netease.qrsj,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.netease.h73hmt,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.netease.gl,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.netease.race,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.max.xiaoheihe,🏠 本地与国内直连仓"
+  - "PROCESS-NAME,com.taptap,🏠 本地与国内直连仓"
+
   # 3. 【Tier 1 高敏身份锁号仓：Claude & Meta Muse 独占固定美国纯净静态住宅 IP，零跳区】
   - "PROCESS-NAME,com.anthropic.claude,🇺🇸 AI 纯净住宅铁锁仓"
   - "PROCESS-NAME,com.facebook.aura,🇺🇸 AI 纯净住宅铁锁仓"
@@ -401,10 +545,9 @@ rules:
   - "DOMAIN-SUFFIX,auth.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
 
-  # 3.2 【Tier 2 通用 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅）】
+  # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】
   - "PROCESS-NAME,com.openai.chatgpt,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,com.google.android.apps.bard,🤖 美区全量AI通杀仓"
-  - "PROCESS-NAME,com.google.android.googlequicksearchbox,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,ai.x.grok,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,ai.perplexity.app.android,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,com.microsoft.copilot,🤖 美区全量AI通杀仓"
@@ -413,8 +556,12 @@ rules:
   - "PROCESS-NAME,com.suno.android,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,io.elevenlabs.app,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,com.github.android,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.typeless.mobile,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.grammarly.android.keyboard,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.smartapps.poseai,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.larus.nova,🤖 美区全量AI通杀仓"
 
-  # 3.5 【加密交易所与香港原生专属仓】
+  # 3.5 【加密交易所与香港银行 / 券商 / 八达通 / 政务专属仓（在港 0ms 直连，回内地 1s 自动切香港家宽）】
   - "PROCESS-NAME,com.binance.dev,🪙 加密与港区铁锁仓"
   - "PROCESS-NAME,com.okinc.okex.gp,🪙 加密与港区铁锁仓"
   - "PROCESS-NAME,com.coinmarketcap.android,🪙 加密与港区铁锁仓"
@@ -422,7 +569,47 @@ rules:
   - "PROCESS-NAME,com.hk01.news_app,🪙 加密与港区铁锁仓"
   - "PROCESS-NAME,com.scmp.newspulse,🪙 加密与港区铁锁仓"
   - "PROCESS-NAME,hk.gov.ogcio.iamsmart,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,hk.gov.immd.contactless,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,hk.gov.youthapp,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,hk.org.empf,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,hk.com.hsbc.hsbchkmobilebanking,🪙 加密与港区铁锁仓"
   - "PROCESS-NAME,hk.com.hsbc.paymefromhsbc,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.bochk.app.aos,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.bochk.bocpay,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.scb.breezebanking.hk,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.hangseng.rbmobile,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.mox.app,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.zhongan.ibank,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.fusionbank.vb,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.alipay.antbank.hk.portal,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,hk.alipay.wallet,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.bea.lrs,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.mtel.androidbea,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.citic.inmotion,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.americanexpress.android.acctsvcs.hk,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,hk.com.aeoncredit.mobile,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,cn.futu.trader,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.tigerbrokers.stock,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.huasheng.stock.gg,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,org.dayup.stocks.hk,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.octopuscards.nfc_reader,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.mtr.mtrmobile,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.loohp.hkbuseta,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.mygolbs.mybus,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.hongkongairport.app.myflight,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.flytaxi.hktaxi,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.hkt.clubsim.postpaid,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.pccw.clubsim,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.pccw.myhkt,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.one2free.cs,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.hktv.android.hktvmall,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.openrice.android,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.global.foodpanda.android,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.sankuai.sailor.afooddelivery,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.yuurewards.app,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.jobsdb,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.hket.android.ctjobs,🪙 加密与港区铁锁仓"
+  - "PROCESS-NAME,com.hse28.hse28_2,🪙 加密与港区铁锁仓"
   - "DOMAIN-SUFFIX,binance.com,🪙 加密与港区铁锁仓"
   - "DOMAIN-SUFFIX,bnbstatic.com,🪙 加密与港区铁锁仓"
   - "DOMAIN-SUFFIX,okx.com,🪙 加密与港区铁锁仓"
@@ -467,10 +654,11 @@ rules:
   - "DOMAIN-SUFFIX,play.googleapis.com,🛍️ Play商店与谷歌选区"
   - "DOMAIN,play.google.com,🛍️ Play商店与谷歌选区"
 
-  # 4.8 【📕 小红书内地原版防跳仓】
-  - "DOMAIN-SUFFIX,xiaohongshu.com,📕 小红书内地原版仓"
-  - "DOMAIN-SUFFIX,xiaohongshu.net,📕 小红书内地原版仓"
+  # 4.8 【📕 小红书网页版防跳 rednote 与微信短链仓（原生 App 已在 2.8 置顶直连；仅浏览器 www 与 xhslink 走港穗光纤中继容灾）】
+  - "DOMAIN,www.xiaohongshu.com,📕 小红书内地原版仓"
   - "DOMAIN-SUFFIX,xhslink.com,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,xiaohongshu.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,xiaohongshu.net,🏠 本地与国内直连仓"
 
   # 4.9 【国产大模型 (DeepSeek/Kimi/豆包/通义/海螺) 与国内电商办公直连护栏（置于 *.ai 通配之前，防绕美延迟）】
   - "DOMAIN-SUFFIX,deepseek.com,🏠 本地与国内直连仓"
@@ -506,13 +694,29 @@ rules:
   - "DOMAIN-SUFFIX,360buyimg.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,pinduoduo.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,yangkeduo.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,meituan.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,meituan.net,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,dpfile.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,dianping.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,ele.me,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,xiaojukeji.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,amap.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,autonavi.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,ctrip.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,c-ctrip.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,douyin.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,iesdouyin.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,douyinpic.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,douyincdn.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,snssdk.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,pstatp.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,byteimg.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,zijieapi.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,toutiao.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,bytegoofy.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,jianying.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,xhscdn.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,xhscdn.net,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,kuaishou.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,yximgs.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,qq.com,🏠 本地与国内直连仓"
@@ -528,6 +732,18 @@ rules:
   - "DOMAIN-SUFFIX,163.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,126.net,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,netease.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,hihonor.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,hihonorcloud.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,honor.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,vmall.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,dbankcloud.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,dbankcloud.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,12306.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,95516.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,cmbchina.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,icbc.com.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,boc.cn,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,abchina.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,cn,🏠 本地与国内直连仓"
 
   # 5. 【Tier 2 全球 90+ AI / OAuth 生态 + 未来全部 *.ai 零配置通杀层 -> 🤖 美区全量AI通杀仓】
@@ -556,6 +772,7 @@ rules:
   - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,robin-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,robinfrontend-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,assistant-s3-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,accounts.google.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,oauth2.googleapis.com,🤖 美区全量AI通杀仓"
@@ -698,6 +915,26 @@ rules:
   - "PROCESS-NAME,com.apkpure.aegon,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.cnbc.client,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.fusionmedia.investing,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.linkedin.android,🌏 全球日常出海仓"
+  - "PROCESS-NAME,us.zoom.videomeetings,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.bumble.app,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.tinder,🌏 全球日常出海仓"
+  - "PROCESS-NAME,sg.omi,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.ted.android,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.adobe.lrmobile,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.google.android.calendar,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.google.android.apps.authenticator2,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.google.android.apps.walletnfcrel,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.google.android.apps.subscriptions.red,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.google.android.apps.docs.editors.docs,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.azure.authenticator,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.microsoft.skydrive,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.paypal.android.p2pmobile,🌏 全球日常出海仓"
+  - "PROCESS-NAME,ctrip.english,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.shopback.app,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.citymapper.app.release,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.sparkslab.dcardreader,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.xingin.eva,🌏 全球日常出海仓"
 
   - "DOMAIN-SUFFIX,t.me,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,tdesktop.com,🌏 全球日常出海仓"
