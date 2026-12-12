@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failover Engine (v2.4.9 Universal)
+NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failover Engine (v2.4.16 Universal)
 100% Python Standard Library — Zero hardcoded usernames, profile UIDs, airport credentials, or private LAN IPs.
 """
 import ctypes
@@ -809,6 +809,71 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
     return "", "", ""
 
 
+def build_once_human_state(px_map: dict, homelab: dict = None) -> dict:
+    if homelab is None:
+        homelab = load_homelab_cfg()
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
+    oh_grp = (px_map or {}).get("OnceHuman-Region") or {}
+    oh_now = oh_grp.get("now", "DIRECT")
+    oh_all = oh_grp.get("all") or []
+    if not (enable_hl and cn_pure_name and cn_pure_name in oh_all):
+        return {"available": False, "mode": "global", "now": "DIRECT", "label": "", "tooltip": ""}
+    if oh_now == cn_pure_name:
+        return {
+            "available": True,
+            "mode": "cn",
+            "now": oh_now,
+            "label": "🎮 七日世界：国服 (广州专线)",
+            "tooltip": "当前锁定：中国大陆国服（广州移动专线 · 0加速器费）\n点击一键秒切 → 国际服/港澳台服（香港直连），不影响任何 AI 进程（重开游戏生效）",
+        }
+    return {
+        "available": True,
+        "mode": "global",
+        "now": "DIRECT",
+        "label": "🎮 七日世界：国际服 (香港直连)",
+        "tooltip": "当前锁定：国际服/港澳台服（香港原生直连 · 0加速器费）\n点击一键秒切 → 中国大陆国服（广州移动专线），不影响任何 AI 进程（重开游戏生效）",
+    }
+
+
+def toggle_once_human_region(explicit_mode: str = "") -> dict:
+    homelab = load_homelab_cfg()
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
+    px_map = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+    cur = build_once_human_state(px_map, homelab)
+    if not cur.get("available"):
+        return {"ok": False, "available": False, "error": "当前未检测到 OnceHuman-Region 策略组，请先点右下角『一键自检修复』。"}
+
+    if explicit_mode == "global":
+        oh_target = "DIRECT"
+    elif explicit_mode == "cn":
+        oh_target = cn_pure_name
+    else:
+        oh_target = "DIRECT" if cur.get("mode") == "cn" else cn_pure_name
+
+    _, code = mihomo_pipe_request("PUT", "/proxies/OnceHuman-Region", {"name": oh_target})
+    if code not in (200, 204):
+        return {"ok": False, "available": True, "error": f"切换 OnceHuman-Region 失败 (HTTP {code})"}
+
+    closed = 0
+    d_conns = query_mihomo_pipe("/connections") or {}
+    for c in d_conns.get("connections") or []:
+        md = c.get("metadata") or {}
+        mp = str(md.get("processPath") or md.get("process") or "").lower()
+        if "once human" in mp or "once_human" in mp or "ccmini" in mp:
+            cid = c.get("id")
+            if cid:
+                mihomo_pipe_request("DELETE", f"/connections/{cid}")
+                closed += 1
+
+    px_after = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+    nxt = build_once_human_state(px_after, homelab)
+    nxt["ok"] = True
+    nxt["closed_conns"] = closed
+    return nxt
+
+
 def list_daily_nodes(force_probe: bool = False):
     pool = curate_us_ai_pool(force_probe=force_probe)
     m_data = query_mihomo_pipe("/proxies") or {}
@@ -873,24 +938,6 @@ def list_daily_nodes(force_probe: bool = False):
             b_idx += 1
 
     if enable_hl and cn_pure_name and cn_pure_name in cn_dom_all:
-        oh_grp = px_map.get("OnceHuman-Region") or {}
-        oh_now = oh_grp.get("now", "DIRECT")
-        oh_all = oh_grp.get("all") or []
-        if cn_pure_name in oh_all:
-            items.append({
-                "id": "oh-region::DIRECT",
-                "name": "🎮 七日世界 → 国际服/港澳台服",
-                "proto": "香港原生直连",
-                "via": "oncehuman-hk",
-                "display": f"🎮 七日世界 → 国际服/港澳台服  [香港宽频0加速费{' · 当前已选' if oh_now == 'DIRECT' else ''}]",
-            })
-            items.append({
-                "id": f"oh-region::{cn_pure_name}",
-                "name": "🎮 七日世界 → 中国大陆国服",
-                "proto": "广州移动专线",
-                "via": "oncehuman-cn",
-                "display": f"🎮 七日世界 → 中国大陆国服  [广州移动0加速费{' · 当前已选' if oh_now == cn_pure_name else ''}]",
-            })
         items.append({
             "id": f"cn-pure::{cn_pure_name}",
             "name": cn_pure_name,
@@ -906,6 +953,8 @@ def list_daily_nodes(force_probe: bool = False):
                 "via": "cn-domestic-direct",
                 "display": "🇭🇰 恢复国内流量本地宽带直连  [关闭广州回国线 / AI照常锁美区]",
             })
+
+    once_human_state = build_once_human_state(px_map, homelab)
 
     if saved_mode == "auto" and (mihomo_now in ("US-Workhorse-Auto", "US-VeloCore-Bridge") or backend == "mihomo"):
         active_id = AUTO_POOL_ID
@@ -929,6 +978,7 @@ def list_daily_nodes(force_probe: bool = False):
         "active_name": active_name,
         "active_id": active_id,
         "nodes": items,
+        "once_human": once_human_state,
     }
 
 
@@ -1645,6 +1695,7 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         "daily": daily_badge,
         "domestic": cn_label,
     }
+    snap["once_human"] = nodes_info.get("once_human") or {"available": False}
     snap["daily_selector"] = {
         "active_id": nodes_info["active_id"],
         "active_name": nodes_info["active_name"],
@@ -1714,6 +1765,10 @@ if __name__ == "__main__":
         run_background_daemon()
     elif "--list-daily" in sys.argv:
         print(json.dumps(list_daily_nodes(force_probe=("--reprobe" in sys.argv)), ensure_ascii=False))
+    elif "--toggle-oncehuman" in sys.argv:
+        idx = sys.argv.index("--toggle-oncehuman")
+        mode_arg = sys.argv[idx + 1] if (idx + 1 < len(sys.argv) and not sys.argv[idx + 1].startswith("--")) else ""
+        print(json.dumps(toggle_once_human_region(mode_arg), ensure_ascii=False))
     elif "--switch-daily" in sys.argv:
         idx = sys.argv.index("--switch-daily")
         target = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else ""

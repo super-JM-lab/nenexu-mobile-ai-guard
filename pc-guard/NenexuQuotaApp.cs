@@ -65,9 +65,10 @@ namespace NenexuWpfDashboard
         private static ComboBox cmbDailyNodes;
         private static ProgressBar barPool;
         private static StackPanel listDaily, listProcs;
-        private static Button btnRefresh, btnSwitchDaily, btnClaudeWeb, btnClaudeCli, btnRepair;
+        private static Button btnRefresh, btnSwitchDaily, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
         private static bool isBusy = false;
         private static bool isSwitching = false;
+        private static bool isTogglingOh = false;
         private static bool repairRunning = false;
         private static bool suppressComboEvent = false;
         private static bool userSelectionDirty = false;
@@ -81,7 +82,7 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4.12 · 精准去重归因版 (Ctrl+Alt+Q)'
+        Title='NENEXU 200G 流量看板 v2.4.16 · 精准去重归因版 (Ctrl+Alt+Q)'
         Width='1040' Height='750' MinWidth='900' MinHeight='620'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
@@ -103,7 +104,7 @@ namespace NenexuWpfDashboard
                 <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text='NENEXU 电脑流量管家 v2.4.12 · 精准去重对账与美区容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
+                <TextBlock Text='NENEXU 电脑流量管家 v2.4.16 · 精准去重对账与美区容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
                 <TextBlock Name='TxtSub' Text='正在读取三车道实时出口与账单数据...' FontSize='12.5' Foreground='#94A3B8' Margin='0,4,0,0'/>
             </StackPanel>
             <Button Name='BtnRefresh' Grid.Column='1' Content='立即刷新并验真' Padding='18,9' VerticalAlignment='Center'
@@ -259,14 +260,16 @@ namespace NenexuWpfDashboard
                 <ColumnDefinition Width='*'/>
                 <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
-            <TextBlock Name='TxtFooterStatus' Grid.Column='0' VerticalAlignment='Center' FontSize='12' Foreground='#94A3B8' Margin='0,0,16,0' TextTrimming='CharacterEllipsis'
+            <TextBlock Name='TxtFooterStatus' Grid.Column='0' VerticalAlignment='Center' FontSize='12' Foreground='#94A3B8' Margin='0,0,12,0' TextTrimming='CharacterEllipsis'
                        Text='正在核验双端口状态…'/>
             <StackPanel Grid.Column='1' Orientation='Horizontal'>
-                <Button Name='BtnClaudeWeb' Content='打开 Claude 防漏专窗' Padding='14,8' Margin='0,0,10,0'
+                <Button Name='BtnOnceHuman' Content='🎮 七日世界：国际服 (香港直连)' Padding='13,8' Margin='0,0,10,0' Visibility='Collapsed'
+                        Background='#0D9488' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                <Button Name='BtnClaudeWeb' Content='打开 Claude 防漏专窗' Padding='13,8' Margin='0,0,10,0'
                         Background='#059669' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                <Button Name='BtnClaudeCli' Content='打开 Claude Code 终端' Padding='14,8' Margin='0,0,10,0'
+                <Button Name='BtnClaudeCli' Content='打开 Claude Code 终端' Padding='13,8' Margin='0,0,10,0'
                         Background='#2563EB' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                <Button Name='BtnRepair' Content='一键自检修复' Padding='14,8'
+                <Button Name='BtnRepair' Content='一键自检修复' Padding='13,8'
                         Background='#334155' Foreground='#E2E8F0' FontSize='12.5' BorderThickness='0' Cursor='Hand'/>
             </StackPanel>
         </Grid>
@@ -348,6 +351,70 @@ namespace NenexuWpfDashboard
                     isBusy = false;
                     btnRefresh.Content = "立即刷新并验真";
                     if (parsed != null) RenderData(parsed);
+                }));
+            });
+        }
+
+        private static void ApplyOnceHumanUi(Dictionary<string, object> oh)
+        {
+            if (btnOnceHuman == null) return;
+            bool avail = oh != null && oh.ContainsKey("available") && Convert.ToBoolean(oh["available"]);
+            if (!avail)
+            {
+                btnOnceHuman.Visibility = Visibility.Collapsed;
+                return;
+            }
+            btnOnceHuman.Visibility = Visibility.Visible;
+            if (isTogglingOh) return;
+            string mode = GetStr(oh, "mode", "global");
+            string lbl = GetStr(oh, "label", mode == "cn" ? "🎮 七日世界：国服 (广州专线)" : "🎮 七日世界：国际服 (香港直连)");
+            string tip = GetStr(oh, "tooltip", "");
+            btnOnceHuman.Content = lbl;
+            btnOnceHuman.Background = BrushHex(mode == "cn" ? "#D97706" : "#0D9488");
+            if (!string.IsNullOrEmpty(tip)) btnOnceHuman.ToolTip = tip;
+        }
+
+        private static void ToggleOnceHumanRegion()
+        {
+            if (isTogglingOh || repairRunning) return;
+            isTogglingOh = true;
+            btnOnceHuman.IsEnabled = false;
+            btnOnceHuman.Content = "🎮 正在秒切区服...";
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Dictionary<string, object> res = null;
+                try
+                {
+                    res = RunPythonJson("--toggle-oncehuman", 8000);
+                }
+                catch (Exception ex)
+                {
+                    res = new Dictionary<string, object>();
+                    res["ok"] = false;
+                    res["error"] = ex.Message;
+                }
+
+                win.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    isTogglingOh = false;
+                    btnOnceHuman.IsEnabled = true;
+                    bool ok = res != null && res.ContainsKey("ok") && Convert.ToBoolean(res["ok"]);
+                    if (ok)
+                    {
+                        ApplyOnceHumanUi(res);
+                        string mode = GetStr(res, "mode", "global");
+                        txtFooterStatus.Text = mode == "cn"
+                            ? "🎮 七日世界已秒切至【中国大陆国服 · 广州专线】（重开游戏生效 · AI零影响）"
+                            : "🎮 七日世界已秒切至【国际服/港澳台服 · 香港直连】（重开游戏生效 · AI零影响）";
+                        txtFooterStatus.Foreground = BrushHex(mode == "cn" ? "#FBBF24" : "#34D399");
+                    }
+                    else
+                    {
+                        string err = GetStr(res, "error", "切换七日世界区服失败，请点击右下角『一键自检修复』。");
+                        MessageBox.Show(err, "七日世界双服切换提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        TriggerRefresh(false);
+                    }
                 }));
             });
         }
@@ -495,7 +562,13 @@ namespace NenexuWpfDashboard
                 }
             }
 
-            txtFooterStatus.Text = string.Format("7898 (Claude住宅): {0}   ·   7897 (美区日常AI): {1}   ·   系统代理: {2}", p7898, p7897, sysProxy);
+            var oh = (d.ContainsKey("once_human") && d["once_human"] is Dictionary<string, object>)
+                ? (Dictionary<string, object>)d["once_human"] : null;
+            ApplyOnceHumanUi(oh);
+
+            txtFooterStatus.Text = sysOk
+                ? string.Format("7898住宅: {0}  ·  7897美区: {1}", p7898, p7897)
+                : string.Format("7898住宅: {0}  ·  系统代理待修复: {1}", p7898, sysProxy);
             txtFooterStatus.Foreground = sysOk ? BrushHex("#94A3B8") : BrushHex("#FBBF24");
 
             listDaily.Children.Clear();
@@ -605,7 +678,7 @@ namespace NenexuWpfDashboard
         {
             if (args != null && args.Length > 0 && args[0] == "--selftest")
             {
-                Console.WriteLine("SELFTEST_OK_V2_4_3");
+                Console.WriteLine("SELFTEST_OK_V2_4_16");
                 return 0;
             }
 
@@ -654,6 +727,7 @@ namespace NenexuWpfDashboard
             listDaily = (StackPanel)win.FindName("ListDaily");
             listProcs = (StackPanel)win.FindName("ListProcs");
             btnRefresh = (Button)win.FindName("BtnRefresh");
+            btnOnceHuman = (Button)win.FindName("BtnOnceHuman");
             btnClaudeWeb = (Button)win.FindName("BtnClaudeWeb");
             btnClaudeCli = (Button)win.FindName("BtnClaudeCli");
             btnRepair = (Button)win.FindName("BtnRepair");
@@ -661,6 +735,7 @@ namespace NenexuWpfDashboard
             cmbDailyNodes.SelectionChanged += delegate { if (!suppressComboEvent) userSelectionDirty = true; };
             btnRefresh.Click += delegate { userSelectionDirty = false; TriggerRefresh(true); };
             btnSwitchDaily.Click += (s, e) => SwitchDailyNodeSelected();
+            btnOnceHuman.Click += (s, e) => ToggleOnceHumanRegion();
             btnClaudeWeb.Click += (s, e) =>
             {
                 string resiIp;
