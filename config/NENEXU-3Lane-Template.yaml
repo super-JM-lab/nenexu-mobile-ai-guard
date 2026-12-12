@@ -376,7 +376,9 @@ proxy-groups:
     hidden: true
     url: "https://www.gstatic.com/generate_204"
     interval: 60
-    lazy: true
+    timeout: 2800
+    max-failed-times: 2
+    lazy: false
     proxies:
       - "DIRECT"
 
@@ -398,8 +400,13 @@ proxy-groups:
       - "DIRECT"
 
   - name: "📕 小红书内地原版仓"
-    type: select
+    type: fallback
     hidden: true
+    url: "http://connect.rom.miui.com/generate_204"
+    interval: 60
+    timeout: 2800
+    max-failed-times: 2
+    lazy: false
     proxies:
       - "DIRECT" 
 
