@@ -77,13 +77,14 @@ CN_DOMESTIC_EXTRA_PROCS = (
     "AlibabaProtect.exe", "AlibabaProtectCon.exe", "AliProtectUpdate.exe",
     # Domestic Office, IM, Input & Cloud Drives
     "Feishu.exe", "Lark.exe", "DingTalk.exe",
-    "douyin.exe", "douyin_tray.exe", "Doubao.exe", "jimeng-novel.exe", "JianyingPro.exe",
-    "BaiduNetdisk.exe", "BaiduNetdiskHost.exe", "baidunetdiskhost.exe", "BaiduNetdiskUnite.exe",
+    "douyin.exe", "douyin_tray.exe", "Doubao.exe", "ImeService.exe", "jimeng-novel.exe", "JianyingPro.exe",
+    "BaiduNetdisk.exe", "BaiduNetdiskHost.exe", "baidunetdiskhost.exe", "BaiduNetdiskUnite.exe", "YunDetectService.exe",
     "WeChat.exe", "WeChatAppEx.exe", "Weixin.exe",
     "WXWork.exe", "WXWorkWeb.exe", "WXDrive.exe", "wecom-agent.exe", "WeMail.exe", "WeMailNode.exe",
     "wetype_renderer.exe", "wetype_server.exe", "wetype_update.exe",
     "QQ.exe", "TIM.exe", "cloudmusic.exe",
     "quark.exe", "quark_swap_util.exe", "Thunder.exe",
+    "HnOfficeCenterTray.exe", "HnCloudService.exe", "Servyoubgup.exe",
 )
 
 HTTPDNS_BLOCK_RULES = (
@@ -581,13 +582,14 @@ def main():
         ])
 
     rules_list.extend([
-        "PROCESS-NAME,WeChat.exe,CN-Domestic",
-        "PROCESS-NAME,WeChatAppEx.exe,CN-Domestic",
-        "PROCESS-NAME,Weixin.exe,CN-Domestic",
-        "PROCESS-NAME,WXWork.exe,CN-Domestic",
-        "PROCESS-NAME,WXWorkWeb.exe,CN-Domestic",
-        "PROCESS-NAME,WXDrive.exe,CN-Domestic",
-        "PROCESS-NAME,wecom-agent.exe,CN-Domestic",
+        # Domestic / Direct apps placed ABOVE browser/AI UDP:443 QUIC + STUN + HTTPDNS REJECT
+        # so WeChat/QQ/Feishu/DingTalk/Doubao/Netdisk/Steam/OneDrive run at millisecond speed
+        # while browsers and overseas AI clients stay strictly behind anti-leak REJECT rules.
+        "PROCESS-NAME,OneDrive.exe,DIRECT",
+        "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
+        "PROCESS-NAME,steam.exe,DIRECT",
+        "PROCESS-NAME,steamwebhelper.exe,DIRECT",
+        *[f"PROCESS-NAME,{p},CN-Domestic" for p in CN_DOMESTIC_EXTRA_PROCS],
         "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
         "DOMAIN-KEYWORD,stun,REJECT",
         "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
@@ -598,11 +600,6 @@ def main():
         "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
         "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
         *HTTPDNS_BLOCK_RULES,
-        "PROCESS-NAME,OneDrive.exe,DIRECT",
-        "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
-        "PROCESS-NAME,steam.exe,DIRECT",
-        "PROCESS-NAME,steamwebhelper.exe,DIRECT",
-        *[f"PROCESS-NAME,{p},CN-Domestic" for p in CN_DOMESTIC_EXTRA_PROCS],
         "PROCESS-NAME,Antigravity.exe,US-Workhorse",
         "PROCESS-NAME,language_server.exe,US-Workhorse",
         "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
@@ -904,6 +901,29 @@ rules:
 {rules_yaml}
 """
     open(rt_path, "w", encoding="utf-8").write(rt_yaml)
+
+    # Auto-harden Clash Verge top-level config.yaml (stack: gvisor, ipv6: false) & profiles.yaml (update_interval >= 1440)
+    # so fresh installs & friends never suffer Windows Public-firewall mixed-stack TUN blackholes or hourly reload churn.
+    try:
+        cv_cfg_path = os.path.join(cv_dir, "config.yaml")
+        if os.path.isfile(cv_cfg_path):
+            c_txt = open(cv_cfg_path, "r", encoding="utf-8", errors="replace").read()
+            c_new = re.sub(r"(?m)^(\s*stack:\s*)(?:mixed|system)\s*$", r"\1gvisor", c_txt, flags=re.I)
+            c_new = re.sub(r"(?m)^ipv6:\s*true\s*$", "ipv6: false", c_new, flags=re.I)
+            if c_new != c_txt:
+                open(cv_cfg_path, "w", encoding="utf-8").write(c_new)
+        cv_prof_path = os.path.join(cv_dir, "profiles.yaml")
+        if os.path.isfile(cv_prof_path):
+            p_txt = open(cv_prof_path, "r", encoding="utf-8", errors="replace").read()
+            p_new = re.sub(
+                r"(?m)^(\s*update_interval:\s*)(\d+)\s*$",
+                lambda m: f"{m.group(1)}1440" if 0 < int(m.group(2)) < 720 else m.group(0),
+                p_txt,
+            )
+            if p_new != p_txt:
+                open(cv_prof_path, "w", encoding="utf-8").write(p_new)
+    except Exception:
+        pass
 
     resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"payload": rt_yaml}).encode("utf-8"))
     mihomo_control_call("POST", "/cache/fakeip/flush", secret, ec_http)

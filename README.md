@@ -14,6 +14,7 @@
   - **PC 端 Steam《七日世界》独立双态一键跨服（`pc-guard v2.4.16`）**：将 `OnceHuman-Region` 从日常出海总仓彻底解耦至看板底栏独立一键双态按钮（`🎮 七日世界: 🏠 国服直连` ⇄ `🌏 亚太跨服`，支持 `--toggle-oncehuman` CLI 调用），切服零干扰 Claude / ChatGPT / Gemini 专线。
   - **千牛电商与国产大模型零绕美直连护栏**：置顶隔离千牛卖家工作台（`AliWorkbench.exe` 全家桶）、飞书、企微进程族及非 `.cn` 国产电商/大模型域名（`taobao.com`、`alicdn.com`、`larksuite.com`、`deepseek.com`、`kimi.com`、`doubao.com`、`tongyi.com`、`hailuoai.com`），根除电商后台误走美区 IP 风控与国产 API 绕美延迟。
   - **永久废除危险的全局「临时全走 200G」劫持开关** + **正向 Google `gl == US` 真美区门禁**。
+  - **PC 端 Windows TUN `gVisor` 防黑洞自愈 + 全量国内/办公 App 毫秒直通（`pc-guard v2.4.17`）**：自动将 Clash Verge 顶层 `config.yaml` 固化为 `stack: gvisor` 与 `ipv6: false`（彻底规避 Windows 公用防火墙拦截 `mixed/system` TCP 栈导致 Antigravity 语音转写超时与假 IPv6 拖慢 DNS），自动拉长订阅更新周期至 `1440` 分钟，每 2 分钟计划任务内置 `ensure_tun_healthy()` TUN 黑洞自愈看门狗；并将微信 4.0（`Weixin.exe`）、QQ、飞书、钉钉、豆包语音输入法（`ImeService.exe`）、百度网盘、剪映、千牛、Steam、OneDrive、电子税务局等全部国内/直连进程提权至浏览器/AI 防泄露 `UDP:443 / STUN / HTTPDNS REJECT` 之上，兼顾 AI 零泄露与国内 App 毫秒秒发（**朋友机器只需双击 `一键安装流量管家.cmd` 并重启一次 Clash Verge，零手动配置**）。
   - **双人/朋友共用 100% 物理脱敏隔离 + 双击自动拉新**：仓库内**零私人订阅链接、零机场密码、零写死用户名或私人内网 IP**；双击 `一键安装流量管家.cmd` 自动执行 `git pull` 拉取最新无尘规则并热重载。
 - **移动端 `NENEXU 专线守卫 v2.3.1` 三页签一屏差旅座舱**：
   - **三页签零滚动设计（`🌐 出口雷达` / `📊 流量与守护` / `🔗 内网速查`）**：实时巡检双重系统代理（`HttpProxy`）、系统私人 DNS（`Private DNS`）、悬浮窗红盾授权与 5 大独立源并发出口校对，并提供酒店认证 3 分钟临时暂停快捷入口与内网服务三栏速查。

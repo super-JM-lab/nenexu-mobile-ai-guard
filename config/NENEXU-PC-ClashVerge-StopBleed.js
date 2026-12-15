@@ -232,31 +232,13 @@ function main(config) {
     "PROCESS-NAME,GameViewerHealthd.exe,CN-Domestic",
     "DOMAIN-SUFFIX,uuremote.com,CN-Domestic",
 
-    // 3.5 WeChat / WeCom Ultra-Low-Latency Fast-Lane (must stay ABOVE UDP:443 QUIC & 119.29.29.98 HTTPDNS REJECT rules)
-    "PROCESS-NAME,WeChat.exe,CN-Domestic",
-    "PROCESS-NAME,WeChatAppEx.exe,CN-Domestic",
-    "PROCESS-NAME,Weixin.exe,CN-Domestic",
-    "PROCESS-NAME,WXWork.exe,CN-Domestic",
-    "PROCESS-NAME,WXWorkWeb.exe,CN-Domestic",
-    "PROCESS-NAME,WXDrive.exe,CN-Domestic",
-    "PROCESS-NAME,wecom-agent.exe,CN-Domestic",
-
-    // 4. Anti-QUIC, Anti-WebRTC STUN & Google Telemetry Hard-Block
-    "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
-    "DOMAIN-KEYWORD,stun,REJECT",
-    "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
-    "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
-    "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
-    "DOMAIN,play.googleapis.com,REJECT",
-    "DOMAIN,firebaselogging-pa.googleapis.com,REJECT",
-    "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
-    "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
-    "DOMAIN,httpdns.baishancloud.com,REJECT",
-    "DOMAIN,httpdns-sc.aliyuncs.com,REJECT",
-    "IP-CIDR,119.29.29.98/32,REJECT,no-resolve",
-    "IP-CIDR,119.29.29.99/32,REJECT,no-resolve",
-
-    // 5. Domestic Seller / Office Process Hard-Fence (placed above general domains so WebView2/seller apps never leak to US IP)
+    // 3.5 Domestic Seller / Office / IM / Drive / Direct Process Fast-Lane
+    // Placed ABOVE browser/AI anti-leak UDP:443 QUIC + STUN + HTTPDNS REJECT rules so WeChat/QQ/Feishu/DingTalk/Doubao/Netdisk/Steam/OneDrive
+    // achieve millisecond latency while browsers & overseas AI apps remain strictly protected below.
+    "PROCESS-NAME,OneDrive.exe,DIRECT",
+    "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
+    "PROCESS-NAME,steam.exe,DIRECT",
+    "PROCESS-NAME,steamwebhelper.exe,DIRECT",
     "PROCESS-NAME,AliWorkbench.exe,CN-Domestic",
     "PROCESS-NAME,AliRender.exe,CN-Domestic",
     "PROCESS-NAME,AliApp.exe,CN-Domestic",
@@ -270,12 +252,14 @@ function main(config) {
     "PROCESS-NAME,douyin.exe,CN-Domestic",
     "PROCESS-NAME,douyin_tray.exe,CN-Domestic",
     "PROCESS-NAME,Doubao.exe,CN-Domestic",
+    "PROCESS-NAME,ImeService.exe,CN-Domestic",
     "PROCESS-NAME,jimeng-novel.exe,CN-Domestic",
     "PROCESS-NAME,JianyingPro.exe,CN-Domestic",
     "PROCESS-NAME,BaiduNetdisk.exe,CN-Domestic",
     "PROCESS-NAME,BaiduNetdiskHost.exe,CN-Domestic",
     "PROCESS-NAME,baidunetdiskhost.exe,CN-Domestic",
     "PROCESS-NAME,BaiduNetdiskUnite.exe,CN-Domestic",
+    "PROCESS-NAME,YunDetectService.exe,CN-Domestic",
     "PROCESS-NAME,WeChat.exe,CN-Domestic",
     "PROCESS-NAME,WeChatAppEx.exe,CN-Domestic",
     "PROCESS-NAME,Weixin.exe,CN-Domestic",
@@ -294,10 +278,24 @@ function main(config) {
     "PROCESS-NAME,quark.exe,CN-Domestic",
     "PROCESS-NAME,quark_swap_util.exe,CN-Domestic",
     "PROCESS-NAME,Thunder.exe,CN-Domestic",
-    "PROCESS-NAME,OneDrive.exe,DIRECT",
-    "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
-    "PROCESS-NAME,steam.exe,DIRECT",
-    "PROCESS-NAME,steamwebhelper.exe,DIRECT",
+    "PROCESS-NAME,HnOfficeCenterTray.exe,CN-Domestic",
+    "PROCESS-NAME,HnCloudService.exe,CN-Domestic",
+    "PROCESS-NAME,Servyoubgup.exe,CN-Domestic",
+
+    // 4. Anti-QUIC, Anti-WebRTC STUN & Google Telemetry Hard-Block (Browsers & Overseas AI clients only)
+    "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
+    "DOMAIN-KEYWORD,stun,REJECT",
+    "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
+    "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT",
+    "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT",
+    "DOMAIN,play.googleapis.com,REJECT",
+    "DOMAIN,firebaselogging-pa.googleapis.com,REJECT",
+    "DOMAIN,clientmetrics-pa.googleapis.com,REJECT",
+    "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
+    "DOMAIN,httpdns.baishancloud.com,REJECT",
+    "DOMAIN,httpdns-sc.aliyuncs.com,REJECT",
+    "IP-CIDR,119.29.29.98/32,REJECT,no-resolve",
+    "IP-CIDR,119.29.29.99/32,REJECT,no-resolve",
 
     // 5.5 Antigravity, Coding Harnesses & Strict Residential AI Domains (Claude & Meta Muse)
     "PROCESS-NAME,Antigravity.exe,US-Workhorse",
