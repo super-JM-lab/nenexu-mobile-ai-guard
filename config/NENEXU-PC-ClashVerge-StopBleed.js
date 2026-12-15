@@ -5,7 +5,7 @@
  * 核心安全保障（LLM Council 10-Agent 终审版）：
  *   1. 永久废除危险的全局「临时全走 200G」劫持组与全局 UDP 黑洞，杜绝忘记关开关烧穿共用 200GiB 住宅池；
  *   2. 端口 :7898 与 Claude 独立进程置顶焊死在所有国内/网易/应用规则之上，确保 Claude Web 专窗与 Claude Code 100% 锁定美国纯净静态住宅；
- *   3. 安全 Meta TUN (`stack: mixed`, `strict-route: false`) 接管 Go/Rust 底层进程（如 Antigravity `language_server.exe`），
+ *   3. 安全 Meta TUN (`stack: gvisor`, `strict-route: false`) 接管 Go/Rust 底层进程（如 Antigravity `language_server.exe` 与语音流），避免 Windows 公用防火墙拦截 `mixed/system` TCP 栈；
  *      豁免 Tailscale (`100.64.0.0/10`)、标准局域网 (`192.168.0.0/16`) 与原生内核 DNS (`223.5.5.5/32`, `119.29.29.29/32`)；
  *   4. 统一接管 IP 检测站子探针 (`ip138.com` / `ipip.net` / `net.coffee` / `ping0.cc`) 至美区日常池，消除双栈探测虚惊；
  *   5. 日常车道 (`US-Workhorse`) 仅收纳非住宅 1x 真美区节点（自动剔除送中与欧洲广播伪美区节点）与本机原生回环桥 (`127.0.0.1:30808`)，物理级杜绝回退烧穿 200G 住宅池。
@@ -76,7 +76,7 @@ function main(config) {
 
   config.tun = Object.assign({}, config.tun || {}, {
     enable: true,
-    stack: "mixed",
+    stack: "gvisor",
     "auto-route": true,
     "strict-route": false,
     "auto-detect-interface": true,
@@ -100,6 +100,11 @@ function main(config) {
     "*.local",
     "*.ts.net",
     "+.ts.net",
+    "+.tailscale.com",
+    "+.tailscale.io",
+    "controlplane.tailscale.com",
+    "log.tailscale.io",
+    "login.tailscale.com",
     "+.nenexu.com",
     "+.nip.io",
     "*.docker.internal",
@@ -170,14 +175,19 @@ function main(config) {
   ];
 
   config.rules = [
-    // 1. Core Proxy/Mesh Anti-Loop & Standard RFC1918/Tailscale Direct Protection
+    // 0. Rule 0 Tailscale Anti-Deadlock Bypass (never trapped by TUN / Fake-IP at boot)
+    "PROCESS-NAME,tailscaled.exe,DIRECT",
+    "PROCESS-NAME,tailscale.exe,DIRECT",
+    "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+    "DOMAIN-SUFFIX,tailscale.com,DIRECT",
+    "DOMAIN-SUFFIX,tailscale.io,DIRECT",
+    "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+
+    // 1. Core Proxy/Mesh Anti-Loop & Standard RFC1918 Direct Protection
     "PROCESS-NAME,velocore.exe,DIRECT",
     "PROCESS-NAME,v2rayN.exe,DIRECT",
     "PROCESS-NAME,xray.exe,DIRECT",
     "PROCESS-NAME,sing-box.exe,DIRECT",
-    "PROCESS-NAME,tailscaled.exe,DIRECT",
-    "PROCESS-NAME,tailscale.exe,DIRECT",
-    "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
     "DOMAIN,localhost,DIRECT",
     "DOMAIN-SUFFIX,lan,DIRECT",
     "DOMAIN-SUFFIX,local,DIRECT",
@@ -188,7 +198,6 @@ function main(config) {
     "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-    "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
 
     // 1.8 Quota Shield: Bypass 370MB Claude Desktop MSIX installer updates (downloads.claude.ai) & telemetry to US-Workhorse / REJECT
     "DOMAIN,downloads.claude.ai,US-Workhorse",

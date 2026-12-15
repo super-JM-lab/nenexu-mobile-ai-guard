@@ -102,6 +102,24 @@ CLAUDE_QUOTA_SHIELD_RULES = (
     "DOMAIN-SUFFIX,datadoghq.com,REJECT",
 )
 
+# Rule 0 anti-deadlock bypass so Clash Verge TUN/Fake-IP never traps Tailscale control plane or 100.64.0.0/10 at boot
+TAILSCALE_FAKE_IP_FILTER = (
+    "+.tailscale.com",
+    "+.tailscale.io",
+    "+.ts.net",
+    "controlplane.tailscale.com",
+    "log.tailscale.io",
+    "login.tailscale.com",
+)
+
+TAILSCALE_RULE0_DIRECT = (
+    "PROCESS-NAME,tailscaled.exe,DIRECT",
+    "PROCESS-NAME,tailscale.exe,DIRECT",
+    "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+    "DOMAIN-SUFFIX,tailscale.com,DIRECT",
+    "DOMAIN-SUFFIX,tailscale.io,DIRECT",
+)
+
 
 def load_json_opt(path, default):
     if os.path.isfile(path):
@@ -333,13 +351,18 @@ def upgrade_headless_netguard() -> bool:
     if probe_ns_lines:
         txt = txt.replace("  nameserver-policy:\n", "  nameserver-policy:\n" + "\n".join(probe_ns_lines) + "\n")
 
-    # 3) Insert local_homelab top_priority_rules, HTTPDNS_BLOCK_RULES, seller/domestic guards & US-AI rules
+    # 3) Insert Rule 0 Tailscale anti-deadlock, local_homelab top_priority_rules, HTTPDNS_BLOCK_RULES, seller/domestic guards & US-AI rules
     dom_target = "CN-Domestic" if "name: CN-Domestic" in txt else "DIRECT"
     homelab = load_json_opt(os.path.join(PANEL_DIR, "local_homelab.json"), {})
     top_inject = []
+    for r_ts in TAILSCALE_RULE0_DIRECT:
+        if r_ts not in txt:
+            top_inject.append(f'  - "{r_ts}"')
     for r_top in (homelab.get("top_priority_rules") or []):
         if r_top not in txt:
             top_inject.append(f'  - "{r_top}"')
+    if "IP-CIDR,100.64.0.0/10," not in txt:
+        top_inject.append('  - "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"')
     for r_qs in CLAUDE_QUOTA_SHIELD_RULES:
         if r_qs not in txt:
             top_inject.append(f'  - "{r_qs}"')
@@ -412,9 +435,11 @@ def main():
         return
 
     workhorse_nodes, extra_wh_names, extra_wh_yaml_lines = build_workhorse_nodes(cv_dir, prof_info)
-    tun_excludes = homelab.get("tun_route_exclude_address") if enable_hl else DEFAULT_TUN_EXCLUDES
+    tun_excludes = list(homelab.get("tun_route_exclude_address") or []) if enable_hl else list(DEFAULT_TUN_EXCLUDES)
     if not tun_excludes:
-        tun_excludes = DEFAULT_TUN_EXCLUDES
+        tun_excludes = list(DEFAULT_TUN_EXCLUDES)
+    if "100.64.0.0/10" not in tun_excludes:
+        tun_excludes.insert(0, "100.64.0.0/10")
 
     extra_proxies = []
     extra_groups = []
@@ -451,10 +476,12 @@ def main():
 
     extra_hosts = homelab.get("extra_hosts") if (enable_hl and isinstance(homelab.get("extra_hosts"), dict)) else {}
     base_fif = [
-        "*.lan", "*.local", "*.ts.net", "+.ts.net", "+.nenexu.com", "+.nip.io", "*.docker.internal",
+        "*.lan", "*.local", "*.ts.net", *TAILSCALE_FAKE_IP_FILTER, "+.nenexu.com", "+.nip.io", "*.docker.internal",
         "+.pool.ntp.org", "time.*.com", "ntp.*.com",
         "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
     ]
+    # Deduplicate while preserving order
+    base_fif = list(dict.fromkeys(base_fif))
     if enable_hl:
         for d in homelab.get("extra_fake_ip_filter") or []:
             if d not in base_fif:
@@ -482,18 +509,16 @@ def main():
                     "https://doh.pub/dns-query#CN-Mainland-Geo",
                 ]
 
-    rules_list = []
+    rules_list = list(TAILSCALE_RULE0_DIRECT)
     if enable_hl:
         rules_list.extend(homelab.get("top_priority_rules") or [])
 
     rules_list.extend([
+        f"IP-CIDR,100.64.0.0/10,{ts_direct_target},no-resolve",
         "PROCESS-NAME,velocore.exe,DIRECT",
         "PROCESS-NAME,v2rayN.exe,DIRECT",
         "PROCESS-NAME,xray.exe,DIRECT",
         "PROCESS-NAME,sing-box.exe,DIRECT",
-        "PROCESS-NAME,tailscaled.exe,DIRECT",
-        "PROCESS-NAME,tailscale.exe,DIRECT",
-        "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
         "DOMAIN,localhost,DIRECT",
         "DOMAIN-SUFFIX,lan,DIRECT",
         "DOMAIN-SUFFIX,local,DIRECT",
@@ -509,7 +534,6 @@ def main():
         "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
         "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
         "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-        f"IP-CIDR,100.64.0.0/10,{ts_direct_target},no-resolve",
         *CLAUDE_QUOTA_SHIELD_RULES,
         "IN-PORT,7898,ATT-Residential",
         "PROCESS-NAME,Claude.exe,ATT-Residential",
@@ -668,7 +692,7 @@ function main(config, profileName) {{
   config["find-process-mode"] = "always";
   config.tun = Object.assign({{}}, config.tun || {{}}, {{
     enable: true,
-    stack: "mixed",
+    stack: "gvisor",
     "auto-route": true,
     "strict-route": false,
     "auto-detect-interface": true,
@@ -783,7 +807,7 @@ unified-delay: true
 {ec_pipe_line}
 tun:
   enable: true
-  stack: mixed
+  stack: gvisor
   auto-route: true
   strict-route: false
   auto-detect-interface: true

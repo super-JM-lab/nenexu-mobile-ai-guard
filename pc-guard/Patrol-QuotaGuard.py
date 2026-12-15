@@ -52,6 +52,9 @@ DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 _LAST_HEALTH_CHECK_TS = 0.0
 _ACTIVE_FAIL_STREAK = 0
+_LAST_TUN_CHECK_TS = 0.0
+_LAST_TUN_HEAL_TS = 0.0
+_TUN_FAIL_STREAK = 0
 
 
 def hk_now_str(fmt="%Y-%m-%d %H:%M:%S"):
@@ -1214,12 +1217,59 @@ def ensure_mihomo_3lane_guard():
     return False
 
 
+def _tcp_port_open(host: str, port: int, timeout: float = 1.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def _probe_or_wake_smb_share(drv: str, share: str) -> bool:
+    drv = drv.rstrip("\\")
+    root = drv + "\\"
+    try:
+        os.listdir(root)
+        return True
+    except Exception:
+        pass
+    # Non-destructive wake-up: prefer HKCU\Network saved RemotePath without deleting cached Windows credentials
+    target_share = share
+    if len(drv) == 2 and drv[1] == ":":
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Network\{drv[0].upper()}") as k:
+                rp, _ = winreg.QueryValueEx(k, "RemotePath")
+                if rp:
+                    target_share = str(rp).strip()
+        except Exception:
+            pass
+    if target_share:
+        try:
+            subprocess.run(["net", "use", drv, target_share, "/persistent:yes"], creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=6)
+        except Exception:
+            pass
+        try:
+            os.listdir(root)
+            return True
+        except Exception:
+            pass
+        try:
+            subprocess.run(["net", "use", target_share], creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=6)
+            os.listdir(root)
+            return True
+        except Exception:
+            pass
+    return False
+
+
 def ensure_optional_homelab_hooks(state: dict):
     """Executes optional gitignored local_homelab.json / local_config.json hooks (SMB NAS mounts & tray apps) ONLY when configured locally."""
     if os.name != "nt":
         return
     now_ts = time.time()
-    if now_ts - float(state.get("ts_nas_check_ts", 0)) < 90:
+    all_ok_before = bool(state.get("nas_shares_probed_ok", False))
+    interval = 90.0 if all_ok_before else 15.0
+    if now_ts - float(state.get("ts_nas_check_ts", 0)) < interval:
         return
     state["ts_nas_check_ts"] = now_ts
 
@@ -1228,23 +1278,44 @@ def ensure_optional_homelab_hooks(state: dict):
     tray_task = str(homelab.get("tailscale_tray_task", "")).strip()
     if tray_task:
         ts_ipn = r"C:\Program Files\Tailscale\tailscale-ipn.exe"
+        ts_cli = r"C:\Program Files\Tailscale\tailscale.exe"
         if os.path.isfile(ts_ipn):
             try:
                 tl = subprocess.check_output(["tasklist", "/FI", "IMAGENAME eq tailscale-ipn.exe", "/NH"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW)
-                if "tailscale-ipn.exe" not in tl.lower():
+                need_tray_revive = ("tailscale-ipn.exe" not in tl.lower())
+                if (not need_tray_revive) and os.path.isfile(ts_cli):
+                    st_r = subprocess.run([ts_cli, "status", "--json"], capture_output=True, text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=3)
+                    if '"BackendState": "NoState"' in (st_r.stdout or "") or '"BackendState":"NoState"' in (st_r.stdout or ""):
+                        need_tray_revive = True
+                        subprocess.run(["schtasks", "/end", "/tn", tray_task], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=4)
+                        subprocess.run(["taskkill", "/F", "/IM", "tailscale-ipn.exe"], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=4)
+                if need_tray_revive:
                     subprocess.run(["schtasks", "/run", "/tn", tray_task], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=4)
             except Exception:
                 pass
 
     shares = (homelab.get("auto_mount_shares") or []) + (icfg.get("auto_mount_shares") or [])
+    if not shares:
+        return
+
+    host_ready_cache = {}
+    all_ready = True
     for item in shares:
         drv = str(item.get("drive", "")).strip()
         share = str(item.get("share", "")).strip()
-        if drv and share and not os.path.isdir(drv + "\\"):
-            try:
-                subprocess.run(["net", "use", drv, share, "/persistent:yes"], creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=5)
-            except Exception:
-                pass
+        if not drv or not share:
+            continue
+        m_host = re.match(r"^\\\\([^\\]+)\\", share)
+        smb_host = m_host.group(1) if m_host else ""
+        if smb_host:
+            if smb_host not in host_ready_cache:
+                host_ready_cache[smb_host] = _tcp_port_open(smb_host, 445, timeout=1.5)
+            if not host_ready_cache[smb_host]:
+                all_ready = False
+                continue
+        if not _probe_or_wake_smb_share(drv, share):
+            all_ready = False
+    state["nas_shares_probed_ok"] = all_ready
 
 
 def sync_tailscale_exitnode_mode():
@@ -1736,6 +1807,105 @@ def install_windows_autostart():
 _DAEMON_MUTEX_HANDLE = None
 
 
+def _probe_http_code_curl(url: str, proxy_url: str = "", timeout_sec: int = 3) -> str:
+    curl_exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "curl.exe")
+    if not os.path.isfile(curl_exe):
+        curl_exe = "curl.exe"
+    cmd = [curl_exe, "-4", "-sS", "-o", "NUL", "-w", "%{http_code}", "--max-time", str(timeout_sec)]
+    if proxy_url:
+        cmd.extend(["-x", proxy_url])
+    else:
+        cmd.extend(["--noproxy", "*"])
+    cmd.append(url)
+    try:
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec + 2,
+            creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        return (res.stdout or "").strip()
+    except Exception:
+        return "000"
+
+
+def ensure_tun_healthy(force: bool = False) -> dict:
+    """Detects Windows Meta TUN blackhole (e.g. Public firewall blocking mixed/system TCP stack or post-sleep stall)
+    when HTTP mixed-port is healthy, and self-heals via Mihomo Named Pipe PATCH /configs -> stack: gvisor."""
+    global _LAST_TUN_CHECK_TS, _LAST_TUN_HEAL_TS, _TUN_FAIL_STREAK
+    now = time.time()
+    if (not force) and (now - _LAST_TUN_CHECK_TS < 60.0):
+        return {"skipped": True, "reason": "interval"}
+    _LAST_TUN_CHECK_TS = now
+
+    cfg, code = mihomo_pipe_request("GET", "/configs")
+    if not cfg or code != 200:
+        return {"ok": False, "skipped": True, "reason": "mihomo_unavailable"}
+
+    tun_cfg = cfg.get("tun") or {}
+    if not tun_cfg.get("enable"):
+        _TUN_FAIL_STREAK = 0
+        return {"ok": True, "skipped": True, "reason": "tun_disabled"}
+
+    cur_stack = str(tun_cfg.get("stack") or "").strip()
+    mixed_port = int(cfg.get("mixed-port") or 7897)
+    probe_url = "https://www.gstatic.com/generate_204"
+
+    direct_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=3)
+    if direct_code in ("200", "204"):
+        _TUN_FAIL_STREAK = 0
+        return {"ok": True, "healed": False, "stack": cur_stack, "direct_code": direct_code}
+
+    # Only treat as TUN blackhole if the HTTP proxy itself is healthy (never thrash when offline)
+    proxy_code = _probe_http_code_curl(probe_url, proxy_url=f"http://{LH}:{mixed_port}", timeout_sec=4)
+    if proxy_code not in ("200", "204"):
+        return {
+            "ok": False,
+            "healed": False,
+            "reason": "upstream_offline",
+            "stack": cur_stack,
+            "direct_code": direct_code,
+            "proxy_code": proxy_code,
+        }
+
+    _TUN_FAIL_STREAK += 1
+    if (not force) and _TUN_FAIL_STREAK < 2:
+        return {
+            "ok": False,
+            "healed": False,
+            "reason": "fail_streak_1_waiting",
+            "stack": cur_stack,
+            "direct_code": direct_code,
+            "proxy_code": proxy_code,
+        }
+
+    if (not force) and (now - _LAST_TUN_HEAL_TS < 180.0):
+        return {"ok": False, "healed": False, "reason": "cooldown", "stack": cur_stack}
+
+    _LAST_TUN_HEAL_TS = now
+    action = "patch_gvisor"
+    if cur_stack.lower() == "gvisor":
+        action = "bounce_gvisor"
+        mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": False}})
+        time.sleep(1.5)
+    _, patch_code = mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": True, "stack": "gvisor"}})
+    time.sleep(1.5)
+
+    after_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=4)
+    ok_after = after_code in ("200", "204")
+    if ok_after:
+        _TUN_FAIL_STREAK = 0
+    return {
+        "ok": ok_after,
+        "healed": ok_after,
+        "action": action,
+        "prev_stack": cur_stack,
+        "patch_code": patch_code,
+        "after_code": after_code,
+    }
+
+
 def run_background_daemon():
     global _DAEMON_MUTEX_HANDLE
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -1753,6 +1923,10 @@ def run_background_daemon():
             update_ledger_snapshot()
         except Exception:
             pass
+        try:
+            ensure_tun_healthy(force=False)
+        except Exception:
+            pass
         time.sleep(12.0)
 
 
@@ -1761,6 +1935,8 @@ if __name__ == "__main__":
         print(json.dumps(install_windows_autostart(), ensure_ascii=False))
     elif "--verify-7898" in sys.argv:
         print(json.dumps(verify_7898_endpoint(), ensure_ascii=False))
+    elif "--heal-tun" in sys.argv:
+        print(json.dumps(ensure_tun_healthy(force=True), ensure_ascii=False))
     elif "--daemon" in sys.argv:
         run_background_daemon()
     elif "--list-daily" in sys.argv:
