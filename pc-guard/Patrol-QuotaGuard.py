@@ -1586,6 +1586,10 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
 
     if not fast_ui_only:
         ensure_sysproxy_7897()
+        try:
+            ensure_tun_healthy(force=False, state=state)
+        except Exception:
+            pass
         ensure_optional_homelab_hooks(state)
         active_daily = guard_us_pool_high_inertia()
         state["velocore_us_node"] = active_daily
@@ -1830,14 +1834,18 @@ def _probe_http_code_curl(url: str, proxy_url: str = "", timeout_sec: int = 3) -
         return "000"
 
 
-def ensure_tun_healthy(force: bool = False) -> dict:
+def ensure_tun_healthy(force: bool = False, state: dict = None) -> dict:
     """Detects Windows Meta TUN blackhole (e.g. Public firewall blocking mixed/system TCP stack or post-sleep stall)
-    when HTTP mixed-port is healthy, and self-heals via Mihomo Named Pipe PATCH /configs -> stack: gvisor."""
+    when HTTP mixed-port is healthy, and self-heals via Mihomo Named Pipe PATCH /configs -> stack: gvisor.
+    Works in both --daemon mode and one-shot 2-minute Scheduled Task ticks via persisted state timestamps."""
     global _LAST_TUN_CHECK_TS, _LAST_TUN_HEAL_TS, _TUN_FAIL_STREAK
     now = time.time()
-    if (not force) and (now - _LAST_TUN_CHECK_TS < 60.0):
+    last_chk = float(state.get("tun_check_ts", 0)) if isinstance(state, dict) else _LAST_TUN_CHECK_TS
+    if (not force) and (now - last_chk < 45.0):
         return {"skipped": True, "reason": "interval"}
     _LAST_TUN_CHECK_TS = now
+    if isinstance(state, dict):
+        state["tun_check_ts"] = now
 
     cfg, code = mihomo_pipe_request("GET", "/configs")
     if not cfg or code != 200:
@@ -1869,21 +1877,23 @@ def ensure_tun_healthy(force: bool = False) -> dict:
             "proxy_code": proxy_code,
         }
 
-    _TUN_FAIL_STREAK += 1
-    if (not force) and _TUN_FAIL_STREAK < 2:
-        return {
-            "ok": False,
-            "healed": False,
-            "reason": "fail_streak_1_waiting",
-            "stack": cur_stack,
-            "direct_code": direct_code,
-            "proxy_code": proxy_code,
-        }
-
-    if (not force) and (now - _LAST_TUN_HEAL_TS < 180.0):
-        return {"ok": False, "healed": False, "reason": "cooldown", "stack": cur_stack}
+    # If stack reverted to Mixed/System and TUN is blackholed while :7897 is healthy, heal immediately.
+    # If already gVisor, do one quick confirmation probe after 1s and honor 180s cooldown.
+    if cur_stack.lower() == "gvisor":
+        if not force:
+            time.sleep(1.0)
+            confirm_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=3)
+            if confirm_code in ("200", "204"):
+                _TUN_FAIL_STREAK = 0
+                return {"ok": True, "healed": False, "stack": cur_stack, "direct_code": confirm_code}
+            last_heal = float(state.get("tun_heal_ts", 0)) if isinstance(state, dict) else _LAST_TUN_HEAL_TS
+            if now - last_heal < 180.0:
+                return {"ok": False, "healed": False, "reason": "cooldown", "stack": cur_stack}
 
     _LAST_TUN_HEAL_TS = now
+    if isinstance(state, dict):
+        state["tun_heal_ts"] = now
+
     action = "patch_gvisor"
     if cur_stack.lower() == "gvisor":
         action = "bounce_gvisor"
@@ -1921,10 +1931,6 @@ def run_background_daemon():
     while True:
         try:
             update_ledger_snapshot()
-        except Exception:
-            pass
-        try:
-            ensure_tun_healthy(force=False)
         except Exception:
             pass
         time.sleep(12.0)
