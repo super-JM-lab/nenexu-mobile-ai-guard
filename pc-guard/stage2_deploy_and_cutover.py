@@ -479,6 +479,8 @@ def main():
         "*.lan", "*.local", "*.ts.net", *TAILSCALE_FAKE_IP_FILTER, "+.nenexu.com", "+.nip.io", "*.docker.internal",
         "+.pool.ntp.org", "time.*.com", "ntp.*.com",
         "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
+        "*.weixin.qq.com", "+.weixin.qq.com", "+.wechat.com", "+.wx.qq.com",
+        "+.qpic.cn", "+.qlogo.cn", "+.servicewechat.com", "+.gtimg.cn", "+.tenpay.com",
     ]
     # Deduplicate while preserving order
     base_fif = list(dict.fromkeys(base_fif))
@@ -579,6 +581,13 @@ def main():
         ])
 
     rules_list.extend([
+        "PROCESS-NAME,WeChat.exe,CN-Domestic",
+        "PROCESS-NAME,WeChatAppEx.exe,CN-Domestic",
+        "PROCESS-NAME,Weixin.exe,CN-Domestic",
+        "PROCESS-NAME,WXWork.exe,CN-Domestic",
+        "PROCESS-NAME,WXWorkWeb.exe,CN-Domestic",
+        "PROCESS-NAME,WXDrive.exe,CN-Domestic",
+        "PROCESS-NAME,wecom-agent.exe,CN-Domestic",
         "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
         "DOMAIN-KEYWORD,stun,REJECT",
         "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
@@ -690,6 +699,7 @@ function main(config, profileName) {{
 
   config.listeners = [{{ name: "claude-att-7898", type: "mixed", port: 7898, listen: "{LH}", udp: false }}];
   config["find-process-mode"] = "always";
+  config["ipv6"] = false;
   config.tun = Object.assign({{}}, config.tun || {{}}, {{
     enable: true,
     stack: "gvisor",
@@ -703,6 +713,7 @@ function main(config, profileName) {{
 
   if (config.dns) {{
     config.dns["use-hosts"] = true;
+    config.dns["ipv6"] = false;
     const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink/i.test(String(d))));
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);

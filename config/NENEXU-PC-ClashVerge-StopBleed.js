@@ -114,6 +114,15 @@ function main(config) {
     "msftconnecttest.com",
     "msftncsi.com",
     "localhost.ptlogin2.qq.com",
+    "*.weixin.qq.com",
+    "+.weixin.qq.com",
+    "+.wechat.com",
+    "+.wx.qq.com",
+    "+.qpic.cn",
+    "+.qlogo.cn",
+    "+.servicewechat.com",
+    "+.gtimg.cn",
+    "+.tenpay.com",
   ].forEach((d) => fif.add(d));
 
   config.dns = Object.assign({}, config.dns || {}, {
@@ -222,6 +231,15 @@ function main(config) {
     "PROCESS-NAME,GameViewerLauncher.exe,CN-Domestic",
     "PROCESS-NAME,GameViewerHealthd.exe,CN-Domestic",
     "DOMAIN-SUFFIX,uuremote.com,CN-Domestic",
+
+    // 3.5 WeChat / WeCom Ultra-Low-Latency Fast-Lane (must stay ABOVE UDP:443 QUIC & 119.29.29.98 HTTPDNS REJECT rules)
+    "PROCESS-NAME,WeChat.exe,CN-Domestic",
+    "PROCESS-NAME,WeChatAppEx.exe,CN-Domestic",
+    "PROCESS-NAME,Weixin.exe,CN-Domestic",
+    "PROCESS-NAME,WXWork.exe,CN-Domestic",
+    "PROCESS-NAME,WXWorkWeb.exe,CN-Domestic",
+    "PROCESS-NAME,WXDrive.exe,CN-Domestic",
+    "PROCESS-NAME,wecom-agent.exe,CN-Domestic",
 
     // 4. Anti-QUIC, Anti-WebRTC STUN & Google Telemetry Hard-Block
     "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
