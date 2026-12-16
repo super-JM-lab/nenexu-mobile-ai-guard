@@ -100,12 +100,20 @@ CN_DOMESTIC_EXTRA_DOMAINS = (
     "aliyun.com", "aliyuncs.com", "alibabacloud.com", "mmstat.com", "tbcache.com",
     "alipay.com", "alipayobjects.com", "dingtalk.com",
     "jd.com", "360buyimg.com", "jd.hk", "pinduoduo.com", "yangkeduo.com",
-    # Domestic Office, Social & Video CDNs
+    # Domestic Office, Social & Video CDNs (includes full Douyin/ByteDance VOD, PCDN & Live CDNs)
     "feishu.cn", "feishu.net", "larksuite.com", "larkoffice.com",
     "douyin.com", "iesdouyin.com", "douyinvod.com", "douyincdn.com", "douyinpic.com", "douyinstatic.com",
-    "idouyinvod.com", "zjcdn.com", "zijieapi.com", "amemv.com", "bdurl.net", "snssdk.com", "pstatp.com",
+    "douyinliving.com", "douyinec.com", "douyinact.com", "douyinfe.com", "idouyinvod.com",
+    "zjcdn.com", "zijieapi.com", "amemv.com", "bdurl.net", "snssdk.com", "pstatp.com", "searchpstatp.com",
     "byteimg.com", "bytedance.com", "bytegecko.com", "bytegoofy.com", "bytescm.com", "bytetos.com",
-    "ndcpp.com", "ixigua.com", "jianying.com",
+    "bytefcdnrd.com", "bytecdntp.com", "bytedcdn.com", "byted-static.com", "byteeffecttos.com",
+    "bytehwm.com", "bytetcc.com", "bytednsdoc.com", "bytevcloudapi.com", "ibytedapm.com",
+    "smtcdns.com", "jomodns.com", "ctcdn.com.cn", "yhgfb-cn-static.com", "applogcdn.com",
+    "ecombdimg.com", "ecombdstatic.com", "ecombdapi.com",
+    "toutiaostatic.com", "toutiaoimg.com", "toutiaovod.com",
+    "huoshanvod.com", "huoshanimg.com", "huoshanstatic.com",
+    "ixigua.com", "ixiguavod.com", "bdxiguavod.com", "bdxiguastatic.com", "bdxiguaimg.com",
+    "volcvideo.com", "volccdn.com", "volcimagex.com", "ndcpp.com", "feelgood.cn", "jianying.com",
     "xhscdn.com", "kuaishou.com", "yximgs.com",
     "qq.com", "gtimg.com", "myqcloud.com", "qpic.cn", "weibo.com", "zhihu.com", "baidu.com", "bdstatic.com",
     # Domestic Chinese LLM Platforms using .com (zero 250ms US detour)
@@ -532,10 +540,20 @@ def main():
         "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
         "*.weixin.qq.com", "+.weixin.qq.com", "+.wechat.com", "+.wx.qq.com",
         "+.qpic.cn", "+.qlogo.cn", "+.servicewechat.com", "+.gtimg.cn", "+.tenpay.com",
-        # High-bandwidth domestic video & static CDNs (real IP avoids 700ms Fake-IP + DoT stall on every video swipe)
+        # High-bandwidth domestic video, live-streaming & PCDN static CDNs (real IP avoids Fake-IP + 757ms DoH stall on every video swipe)
         "+.douyin.com", "+.douyinvod.com", "+.douyincdn.com", "+.douyinpic.com", "+.douyinstatic.com",
-        "+.idouyinvod.com", "+.iesdouyin.com", "+.zjcdn.com", "+.zijieapi.com", "+.snssdk.com",
-        "+.amemv.com", "+.byteimg.com", "+.bdurl.net", "+.pstatp.com",
+        "+.douyinliving.com", "+.douyinec.com", "+.douyinact.com", "+.douyinfe.com", "+.idouyinvod.com",
+        "+.iesdouyin.com", "+.zjcdn.com", "+.zijieapi.com", "+.snssdk.com", "+.amemv.com",
+        "+.byteimg.com", "+.bytedance.com", "+.bytegecko.com", "+.bytegoofy.com", "+.bytescm.com", "+.bytetos.com",
+        "+.bytefcdnrd.com", "+.bytecdntp.com", "+.bytedcdn.com", "+.byted-static.com", "+.byteeffecttos.com",
+        "+.bytehwm.com", "+.bytetcc.com", "+.bytednsdoc.com", "+.bytevcloudapi.com", "+.ibytedapm.com",
+        "+.smtcdns.com", "+.jomodns.com", "+.ctcdn.com.cn", "+.yhgfb-cn-static.com", "+.applogcdn.com",
+        "+.ecombdimg.com", "+.ecombdstatic.com", "+.ecombdapi.com",
+        "+.toutiaostatic.com", "+.toutiaoimg.com", "+.toutiaovod.com",
+        "+.huoshanvod.com", "+.huoshanimg.com", "+.huoshanstatic.com",
+        "+.ixigua.com", "+.ixiguavod.com", "+.bdxiguavod.com", "+.bdxiguastatic.com", "+.bdxiguaimg.com",
+        "+.volcvideo.com", "+.volccdn.com", "+.volcimagex.com", "+.ndcpp.com", "+.feelgood.cn",
+        "+.bdurl.net", "+.pstatp.com", "+.searchpstatp.com",
         "+.bilivideo.com", "+.hdslb.com", "+.xhscdn.com", "+.alicdn.com", "+.yximgs.com",
     ]
     # Deduplicate while preserving order
@@ -551,9 +569,9 @@ def main():
                 base_fif.append(d)
 
     ns_policy = {
-        "+.nenexu.com": ["223.5.5.5", "https://223.5.5.5/dns-query"],
-        "+.nip.io": ["223.5.5.5", "https://223.5.5.5/dns-query"],
-        "geosite:cn,private": ["223.5.5.5", "119.29.29.29", "https://223.5.5.5/dns-query"],
+        "+.nenexu.com": ["119.29.29.29", "223.5.5.5"],
+        "+.nip.io": ["119.29.29.29", "223.5.5.5"],
+        "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],
     }
     for d in PROBE_ECHO_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
@@ -616,8 +634,8 @@ def main():
         "PROCESS-NAME,ONCE_HUMAN.exe,OnceHuman-Region",
         "PROCESS-NAME,OnceHuman.exe,OnceHuman-Region",
         "PROCESS-NAME,CCMini.exe,OnceHuman-Region",
-        # Block broken cross-border QUIC (UDP:443) specifically on Douyin video streams so player uses instant multi-stream TCP TLS 1.3
-        "AND,((OR,((PROCESS-NAME,douyin.exe),(DOMAIN-SUFFIX,douyinvod.com),(DOMAIN-SUFFIX,douyincdn.com),(DOMAIN-SUFFIX,zjcdn.com))),(NETWORK,udp),(DST-PORT,443)),REJECT",
+        # Block broken cross-border QUIC (UDP:443) specifically on Douyin/PCDN video & live streams so player uses instant multi-stream TCP TLS 1.3
+        "AND,((OR,((PROCESS-NAME,douyin.exe),(DOMAIN-SUFFIX,douyinvod.com),(DOMAIN-SUFFIX,douyincdn.com),(DOMAIN-SUFFIX,douyinliving.com),(DOMAIN-SUFFIX,bytefcdnrd.com),(DOMAIN-SUFFIX,smtcdns.com),(DOMAIN-SUFFIX,zjcdn.com))),(NETWORK,udp),(DST-PORT,443)),REJECT",
         # Domestic / Direct apps placed ABOVE shared-CDN UU rules & browser UDP:443/STUN/HTTPDNS REJECT
         # so Douyin (43.109.171.0/24 EdgeOne VIP), NetEase CloudMusic (163.com), WeChat/Feishu/Qianniu never get hijacked into UU DERP relay!
         "PROCESS-NAME,OneDrive.exe,DIRECT",
@@ -778,7 +796,8 @@ function main(config, profileName) {{
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);
     config.dns["respect-rules"] = false;
-    config.dns["nameserver"] = ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"];
+    config.dns["default-nameserver"] = ["119.29.29.29", "223.5.5.5"];
+    config.dns["nameserver"] = ["119.29.29.29", "223.5.5.5", "https://doh.pub/dns-query"];
     config.dns["nameserver-policy"] = Object.assign({{}}, config.dns["nameserver-policy"] || {{}}, {json.dumps(ns_policy, ensure_ascii=False)});
   }}
 
@@ -920,9 +939,9 @@ listeners:
   fake-ip-filter:
 {fif_yaml}
   respect-rules: false
-  default-nameserver: ['223.5.5.5', '119.29.29.29']
-  nameserver: ['https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
-  proxy-server-nameserver: ['tls://223.5.5.5:853', 'tls://120.53.53.53:853']
+  default-nameserver: ['119.29.29.29', '223.5.5.5']
+  nameserver: ['119.29.29.29', '223.5.5.5', 'https://doh.pub/dns-query']
+  proxy-server-nameserver: ['119.29.29.29', '223.5.5.5']
   nameserver-policy:
 {ns_pol_yaml}
 proxies:
