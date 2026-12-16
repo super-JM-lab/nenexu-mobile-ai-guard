@@ -1,4 +1,4 @@
-# 🛡️ NENEXU Mobile & PC AI Guard (v2.7.0 · 全球差旅防漏终局版 · 全量未来 `*.ai` 通杀 + 酒店认证 Rule 0 + 港区金融锁 + Steam 跨服解耦)
+# 🛡️ NENEXU Mobile & PC AI Guard (v2.7.4 · 全球差旅防漏终局版 · 全量未来 `*.ai` 通杀 + YouTube 港陆智能直连 + 内地政务税务纯净通道 + 酒店认证 Rule 0)
 
 专为 **多人/多设备共用 200GiB 美国纯净静态住宅专线** 安全使用 **Claude / Meta Muse / ChatGPT / Codex / Gemini (AI Ultra) / Antigravity / Cursor / Windsurf / Grok / Perplexity 及未来新出 AI** 打造的全套防封号、防偷跑止血、零 DNS 泄露与**全球多区域差旅无感分流 + 分应用实时流量对账双端面板**。
 
@@ -15,6 +15,10 @@
   - **千牛电商与国产大模型零绕美直连护栏**：置顶隔离千牛卖家工作台（`AliWorkbench.exe` 全家桶）、飞书、企微进程族及非 `.cn` 国产电商/大模型域名（`taobao.com`、`alicdn.com`、`larksuite.com`、`deepseek.com`、`kimi.com`、`doubao.com`、`tongyi.com`、`hailuoai.com`），根除电商后台误走美区 IP 风控与国产 API 绕美延迟。
   - **永久废除危险的全局「临时全走 200G」劫持开关** + **正向 Google `gl == US` 真美区门禁**。
   - **PC 端 Windows TUN `gVisor` 防黑洞自愈 + 全量国内/办公 App 毫秒直通（`pc-guard v2.4.17`）**：自动将 Clash Verge 顶层 `config.yaml` 固化为 `stack: gvisor` 与 `ipv6: false`（彻底规避 Windows 公用防火墙拦截 `mixed/system` TCP 栈导致 Antigravity 语音转写超时与假 IPv6 拖慢 DNS），自动拉长订阅更新周期至 `1440` 分钟，每 2 分钟计划任务内置 `ensure_tun_healthy()` TUN 黑洞自愈看门狗；并将微信 4.0（`Weixin.exe`）、QQ、飞书、钉钉、豆包语音输入法（`ImeService.exe`）、百度网盘、剪映、千牛、Steam、OneDrive、电子税务局等全部国内/直连进程提权至浏览器/AI 防泄露 `UDP:443 / STUN / HTTPDNS REJECT` 之上，兼顾 AI 零泄露与国内 App 毫秒秒发（**朋友机器只需双击 `一键安装流量管家.cmd` 并重启一次 Clash Verge，零手动配置**）。
+  - **PC & 移动端 YouTube 港陆智能直连与内地政务税务防拦截（`v2.7.4`）**：
+    - **`Global-Direct-First`（YouTube 4K 全球直连优先 + 回内地无感翻墙）**：在香港及海外欧美日韩自动走本地千兆宽带直连（绑定 `#Global-Direct-First` DoH 直连就近分配本地 Google 缓存边缘节点，`~30ms` 秒开 4K/8K 且 0 耗代理流量）；一进入内地酒店或高铁热点，`lazy: false` 主动探活自动切换至可选 `hk_home_proxy` 或 `US-Workhorse-Auto`，零手动切开关且零 GFW DNS 污染；
+    - **`CN-Mainland-Geo`（内地政务、电子税务局与软著工商纯净通道）**：将 `.gov.cn`、`chinatax.gov.cn`（全国各省电子税务局及扣缴端 `Servyoubgup.exe`）、`gdzwfw.gov.cn`、`gsxt.gov.cn`、`ccopyright.com.cn`、`pbccrc.org.cn`、`singlewindow.cn`、`12306.cn` 与网页版小红书统一纳入主动 `fallback` 容灾组（热重载同步预热 `/delay` 消除冷启动窗口）。若在 `local_homelab.json` 填入个人内地纯净节点（`cn_pure_proxy`），在香港或海外出差也能以原生内地 IP 顺畅办税查工商；未配置时自动安全降级 `DIRECT`，不干扰朋友机器；
+    - **抖音桌面版与国内视频流真 IP 极速直通**：将 `douyinvod.com` / `douyincdn.com` / `zjcdn.com` / `bilivideo.com` / `xhscdn.com` 加入 `fake-ip-filter`，国内 DNS 采用 `223.5.5.5` / `119.29.29.29` 高速 UDP+DoH，并对抖音视频流定向拦截跨境易丢包的 `UDP 443` QUIC，解决香港/海外宽带刷电脑版抖音转圈慢的问题。
   - **双人/朋友共用 100% 物理脱敏隔离 + 双击自动拉新**：仓库内**零私人订阅链接、零机场密码、零写死用户名或私人内网 IP**；双击 `一键安装流量管家.cmd` 自动执行 `git pull` 拉取最新无尘规则并热重载。
 - **移动端 `NENEXU 专线守卫 v2.3.1` 三页签一屏差旅座舱**：
   - **三页签零滚动设计（`🌐 出口雷达` / `📊 流量与守护` / `🔗 内网速查`）**：实时巡检双重系统代理（`HttpProxy`）、系统私人 DNS（`Private DNS`）、悬浮窗红盾授权与 5 大独立源并发出口校对，并提供酒店认证 3 分钟临时暂停快捷入口与内网服务三栏速查。

@@ -93,7 +93,7 @@ function main(config) {
   });
 
   const fif = new Set(
-    ((config.dns && config.dns["fake-ip-filter"]) || []).filter((d) => !/xiaohongshu|xhslink/i.test(String(d)))
+    ((config.dns && config.dns["fake-ip-filter"]) || []).filter((d) => !/xiaohongshu|xhslink|gov\.cn|chinatax|gdzwfw|gsxt|ccopyright/i.test(String(d)))
   );
   [
     "*.lan",
@@ -123,6 +123,25 @@ function main(config) {
     "+.servicewechat.com",
     "+.gtimg.cn",
     "+.tenpay.com",
+    "+.douyin.com",
+    "+.douyinvod.com",
+    "+.douyincdn.com",
+    "+.douyinpic.com",
+    "+.douyinstatic.com",
+    "+.idouyinvod.com",
+    "+.iesdouyin.com",
+    "+.zjcdn.com",
+    "+.zijieapi.com",
+    "+.snssdk.com",
+    "+.amemv.com",
+    "+.byteimg.com",
+    "+.bdurl.net",
+    "+.pstatp.com",
+    "+.bilivideo.com",
+    "+.hdslb.com",
+    "+.xhscdn.com",
+    "+.alicdn.com",
+    "+.yximgs.com",
   ].forEach((d) => fif.add(d));
 
   config.dns = Object.assign({}, config.dns || {}, {
@@ -138,9 +157,18 @@ function main(config) {
     nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
     "proxy-server-nameserver": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
     "nameserver-policy": Object.assign({}, (config.dns && config.dns["nameserver-policy"]) || {}, {
-      "+.nenexu.com": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
-      "+.nip.io": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
-      "geosite:cn,private": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
+      "+.nenexu.com": ["223.5.5.5", "https://223.5.5.5/dns-query"],
+      "+.nip.io": ["223.5.5.5", "https://223.5.5.5/dns-query"],
+      "geosite:cn,private": ["223.5.5.5", "119.29.29.29", "https://223.5.5.5/dns-query"],
+      "+.youtube.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.googlevideo.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.ytimg.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.youtu.be": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.gvt1.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.gvt2.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.gvt3.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.ggpht.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
+      "+.youtubei.googleapis.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
     }),
   });
 
@@ -166,10 +194,18 @@ function main(config) {
     {
       name: "US-Workhorse-Auto",
       type: "fallback",
-      url: "https://cloudcode-pa.googleapis.com",
-      interval: 90,
+      url: "https://www.gstatic.com/generate_204",
+      interval: 180,
       lazy: false,
       proxies: whNames,
+    },
+    {
+      name: "Global-Direct-First",
+      type: "fallback",
+      url: "https://www.youtube.com/generate_204",
+      interval: 60,
+      lazy: false,
+      proxies: ["DIRECT", "US-Workhorse-Auto"],
     },
     {
       name: "CN-Domestic",
@@ -178,7 +214,10 @@ function main(config) {
     },
     {
       name: "CN-Mainland-Geo",
-      type: "select",
+      type: "fallback",
+      url: "http://connect.rom.miui.com/generate_204",
+      interval: 60,
+      lazy: false,
       proxies: ["DIRECT"],
     },
   ];
@@ -280,7 +319,10 @@ function main(config) {
     "PROCESS-NAME,Thunder.exe,CN-Domestic",
     "PROCESS-NAME,HnOfficeCenterTray.exe,CN-Domestic",
     "PROCESS-NAME,HnCloudService.exe,CN-Domestic",
-    "PROCESS-NAME,Servyoubgup.exe,CN-Domestic",
+    "PROCESS-NAME,Servyoubgup.exe,CN-Mainland-Geo",
+    "PROCESS-NAME,ntax.exe,CN-Mainland-Geo",
+    "PROCESS-NAME,etax.exe,CN-Mainland-Geo",
+    "PROCESS-NAME,ChinaportClient.exe,CN-Mainland-Geo",
 
     // 4. Anti-QUIC, Anti-WebRTC STUN & Google Telemetry Hard-Block (Browsers & Overseas AI clients only)
     "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
@@ -336,10 +378,25 @@ function main(config) {
     "DOMAIN-SUFFIX,net.coffee,US-Workhorse",
     "DOMAIN-SUFFIX,cleanip.io,US-Workhorse",
 
-    // 6.5 Mainland-GeoIP Signaling Domains (Xiaohongshu web/API/shortlink; media CDN xhscdn.com stays local CN-Domestic)
+    // 6.5 Mainland-GeoIP Signaling & Statutory Government/E-Tax Portals
     "DOMAIN-SUFFIX,xiaohongshu.com,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,xiaohongshu.net,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,xhslink.com,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,gov.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,chinatax.gov.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,gdzwfw.gov.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,gsxt.gov.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,creditchina.gov.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,ccopyright.com.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,ccopyright.com,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,pbccrc.org.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,singlewindow.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,12306.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,12306.com,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,chsi.com.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,chsi.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,neea.edu.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,chinacourt.org,CN-Mainland-Geo",
 
     // 7. Lane 2: Domestic E-Commerce, Chinese LLMs (.com) & High-Bandwidth Downloads -> CN-Domestic / DIRECT
     "DOMAIN-SUFFIX,taobao.com,CN-Domestic",
@@ -403,15 +460,16 @@ function main(config) {
     "GEOSITE,cn,CN-Domestic",
     "GEOIP,CN,CN-Domestic,no-resolve",
 
-    // 8. Lane 3: Daily Overseas, YouTube, OpenAI/ChatGPT/Codex, Gemini/Antigravity -> US-Workhorse (0 residential quota)
-    "DOMAIN-SUFFIX,youtube.com,US-Workhorse",
-    "DOMAIN-SUFFIX,googlevideo.com,US-Workhorse",
-    "DOMAIN-SUFFIX,ytimg.com,US-Workhorse",
-    "DOMAIN-SUFFIX,youtu.be,US-Workhorse",
-    "DOMAIN-SUFFIX,gvt1.com,US-Workhorse",
-    "DOMAIN-SUFFIX,gvt2.com,US-Workhorse",
-    "DOMAIN-SUFFIX,gvt3.com,US-Workhorse",
-    "DOMAIN-SUFFIX,ggpht.com,US-Workhorse",
+    // 8. Lane 3: Global Direct-First YouTube (0ms direct in HK/Overseas, auto-failover inside Mainland) + US-Workhorse AI
+    "DOMAIN-SUFFIX,youtube.com,Global-Direct-First",
+    "DOMAIN-SUFFIX,googlevideo.com,Global-Direct-First",
+    "DOMAIN-SUFFIX,ytimg.com,Global-Direct-First",
+    "DOMAIN-SUFFIX,youtu.be,Global-Direct-First",
+    "DOMAIN-SUFFIX,gvt1.com,Global-Direct-First",
+    "DOMAIN-SUFFIX,gvt2.com,Global-Direct-First",
+    "DOMAIN-SUFFIX,gvt3.com,Global-Direct-First",
+    "DOMAIN-SUFFIX,ggpht.com,Global-Direct-First",
+    "DOMAIN-SUFFIX,youtubei.googleapis.com,Global-Direct-First",
     "DOMAIN-SUFFIX,openai.com,US-Workhorse",
     "DOMAIN-SUFFIX,chatgpt.com,US-Workhorse",
     "DOMAIN-SUFFIX,oaistatic.com,US-Workhorse",

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import time
+import urllib.parse
 import urllib.request
 import winreg
 
@@ -50,9 +51,47 @@ PROBE_ECHO_DOMAINS = (
 )
 
 MAINLAND_GEO_DOMAINS = (
+    # Mainland-only original web & shortlinks (image/video CDN xhscdn.com stays local CN-Domestic DIRECT)
     "xiaohongshu.com",
     "xiaohongshu.net",
     "xhslink.com",
+    # Mainland Government, E-Tax (etax.*.chinatax.gov.cn), Enterprise Credit, Copyright & Statutory Portals
+    # Prevents overseas/HK Geo-WAF blocks (e.g. HTTP 521 / 403 / slider loops) while traveling globally
+    "gov.cn",
+    "chinatax.gov.cn",
+    "gdzwfw.gov.cn",
+    "gsxt.gov.cn",
+    "creditchina.gov.cn",
+    "ccopyright.com.cn",
+    "ccopyright.com",
+    "pbccrc.org.cn",
+    "singlewindow.cn",
+    "12306.cn",
+    "12306.com",
+    "chsi.com.cn",
+    "chsi.cn",
+    "neea.edu.cn",
+    "chinacourt.org",
+)
+
+MAINLAND_GEO_PROCS = (
+    # Mainland Natural-Person / Corporate E-Tax & Customs Desktop Clients
+    "Servyoubgup.exe",
+    "ntax.exe",
+    "etax.exe",
+    "ChinaportClient.exe",
+)
+
+YOUTUBE_GLOBAL_DOMAINS = (
+    "youtube.com",
+    "googlevideo.com",
+    "ytimg.com",
+    "youtu.be",
+    "gvt1.com",
+    "gvt2.com",
+    "gvt3.com",
+    "ggpht.com",
+    "youtubei.googleapis.com",
 )
 
 CN_DOMESTIC_EXTRA_DOMAINS = (
@@ -90,7 +129,7 @@ CN_DOMESTIC_EXTRA_PROCS = (
     "wetype_renderer.exe", "wetype_server.exe", "wetype_update.exe",
     "QQ.exe", "TIM.exe", "cloudmusic.exe",
     "quark.exe", "quark_swap_util.exe", "Thunder.exe",
-    "HnOfficeCenterTray.exe", "HnCloudService.exe", "Servyoubgup.exe",
+    "HnOfficeCenterTray.exe", "HnCloudService.exe",
 )
 
 HTTPDNS_BLOCK_RULES = (
@@ -452,6 +491,7 @@ def main():
     extra_groups = []
     cn_dom_proxies = ["DIRECT"]
     cn_geo_proxies = ["DIRECT"]
+    global_direct_proxies = ["DIRECT"]
     uu_target = "CN-Domestic"
     uu_proxies = ["DIRECT"]
     oh_proxies = ["DIRECT", "US-Workhorse"]
@@ -459,6 +499,9 @@ def main():
     if enable_hl:
         extra_proxies.append({"name": "TS-Direct", "type": "direct", "interface-name": "Tailscale"})
         ts_direct_target = "TS-Direct"
+        if isinstance(homelab.get("hk_home_proxy"), dict):
+            extra_proxies.append(homelab["hk_home_proxy"])
+            global_direct_proxies.append(homelab["hk_home_proxy"]["name"])
         if isinstance(homelab.get("cn_nas_fastpath_proxy"), dict):
             raw_nas_px = dict(homelab["cn_nas_fastpath_proxy"])
             grp_name = raw_nas_px.get("name") or "CN-NAS-FastPath"
@@ -480,6 +523,7 @@ def main():
             uu_target = "CN-UU-FastPath"
             uu_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
             oh_proxies = ["DIRECT", homelab["cn_pure_proxy"]["name"]]
+    global_direct_proxies.append("US-Workhorse-Auto")
 
     extra_hosts = homelab.get("extra_hosts") if (enable_hl and isinstance(homelab.get("extra_hosts"), dict)) else {}
     base_fif = [
@@ -513,6 +557,8 @@ def main():
     }
     for d in PROBE_ECHO_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
+    for d in YOUTUBE_GLOBAL_DOMAINS:
+        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
     if enable_hl:
         for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
             ns_policy[dom] = ["https://223.5.5.5/dns-query#CN-Domestic"]
@@ -578,6 +624,7 @@ def main():
         "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
         "PROCESS-NAME,steam.exe,DIRECT",
         "PROCESS-NAME,steamwebhelper.exe,DIRECT",
+        *[f"PROCESS-NAME,{p},CN-Mainland-Geo" for p in MAINLAND_GEO_PROCS],
         *[f"PROCESS-NAME,{p},CN-Domestic" for p in CN_DOMESTIC_EXTRA_PROCS],
         f"PROCESS-NAME,GameViewer.exe,{uu_target}",
         f"PROCESS-NAME,GameViewerService.exe,{uu_target}",
@@ -659,14 +706,7 @@ def main():
         "DOMAIN-SUFFIX,lihkg.com,DIRECT",
         "GEOSITE,cn,CN-Domestic",
         "GEOIP,CN,CN-Domestic,no-resolve",
-        "DOMAIN-SUFFIX,youtube.com,US-Workhorse",
-        "DOMAIN-SUFFIX,googlevideo.com,US-Workhorse",
-        "DOMAIN-SUFFIX,ytimg.com,US-Workhorse",
-        "DOMAIN-SUFFIX,youtu.be,US-Workhorse",
-        "DOMAIN-SUFFIX,gvt1.com,US-Workhorse",
-        "DOMAIN-SUFFIX,gvt2.com,US-Workhorse",
-        "DOMAIN-SUFFIX,gvt3.com,US-Workhorse",
-        "DOMAIN-SUFFIX,ggpht.com,US-Workhorse",
+        *[f"DOMAIN-SUFFIX,{d},Global-Direct-First" for d in YOUTUBE_GLOBAL_DOMAINS],
         "DOMAIN-SUFFIX,openai.com,US-Workhorse",
         "DOMAIN-SUFFIX,chatgpt.com,US-Workhorse",
         "DOMAIN-SUFFIX,oaistatic.com,US-Workhorse",
@@ -734,7 +774,7 @@ function main(config, profileName) {{
   if (config.dns) {{
     config.dns["use-hosts"] = true;
     config.dns["ipv6"] = false;
-    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink/i.test(String(d))));
+    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright/i.test(String(d))));
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);
     config.dns["respect-rules"] = false;
@@ -748,8 +788,9 @@ function main(config, profileName) {{
     {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
+    {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
-    {{ name: "CN-Mainland-Geo", type: "select", proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
+    {{ name: "CN-Mainland-Geo", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
     {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }},
     {{ name: "OnceHuman-Region", type: "select", proxies: {json.dumps(oh_proxies, ensure_ascii=False)} }},
     ...{json.dumps(extra_groups, ensure_ascii=False)}
@@ -905,11 +946,20 @@ proxy-groups:
     interval: 180
     lazy: false
     proxies: {json.dumps(wh_names, ensure_ascii=False)}
+  - name: Global-Direct-First
+    type: fallback
+    url: https://www.youtube.com/generate_204
+    interval: 60
+    lazy: false
+    proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)}
   - name: CN-Domestic
     type: select
     proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)}
   - name: CN-Mainland-Geo
-    type: select
+    type: fallback
+    url: http://connect.rom.miui.com/generate_204
+    interval: 60
+    lazy: false
     proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)}
   - name: CN-UU-FastPath
     type: fallback
@@ -957,9 +1007,16 @@ rules:
         mihomo_control_call("PUT", "/proxies/CN-Domestic", secret, ec_http, json.dumps({"name": prev_cn_choice}).encode("utf-8"))
     if prev_oh_choice in oh_proxies:
         mihomo_control_call("PUT", "/proxies/OnceHuman-Region", secret, ec_http, json.dumps({"name": prev_oh_choice}).encode("utf-8"))
-    if cn_geo_proxies:
-        mihomo_control_call("PUT", "/proxies/CN-Mainland-Geo", secret, ec_http, json.dumps({"name": cn_geo_proxies[0]}).encode("utf-8"))
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
+    # Immediately warm fallback groups so cold reload never leaves a 60s window on unprobed fallback index
+    for fb_grp, fb_url in (
+        ("Global-Direct-First", "https://www.youtube.com/generate_204"),
+        ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),
+        ("CN-UU-FastPath", "http://connect.rom.miui.com/generate_204"),
+    ):
+        q_grp = urllib.parse.quote(fb_grp, safe="")
+        q_url = urllib.parse.quote(fb_url, safe="")
+        mihomo_control_call("GET", f"/proxies/{q_grp}/delay?timeout=4000&url={q_url}", secret, ec_http)
 
     if os.name == "nt":
         try:

@@ -376,9 +376,7 @@ proxy-groups:
     hidden: true
     url: "https://www.gstatic.com/generate_204"
     interval: 60
-    timeout: 2800
-    max-failed-times: 2
-    lazy: false
+    lazy: true
     proxies:
       - "DIRECT"
 
@@ -400,13 +398,8 @@ proxy-groups:
       - "DIRECT"
 
   - name: "📕 小红书内地原版仓"
-    type: fallback
+    type: select
     hidden: true
-    url: "http://connect.rom.miui.com/generate_204"
-    interval: 60
-    timeout: 2800
-    max-failed-times: 2
-    lazy: false
     proxies:
       - "DIRECT" 
 
@@ -817,11 +810,19 @@ rules:
   - "DOMAIN-SUFFIX,play.googleapis.com,🛍️ Play商店与谷歌选区"
   - "DOMAIN,play.google.com,🛍️ Play商店与谷歌选区"
 
-  # 4.8 【📕 小红书网页版防跳 rednote 与微信短链仓（原生 App 已在 2.8 置顶直连；仅浏览器 www 与 xhslink 走港穗光纤中继容灾）】
+  # 4.8 【📕 小红书网页版防跳 rednote、微信短链与内地政务税务原版仓（原生 App 已在 2.8 置顶直连；网页端走港穗光纤中继防海外 IP 拦截）】
   - "DOMAIN,www.xiaohongshu.com,📕 小红书内地原版仓"
   - "DOMAIN-SUFFIX,xhslink.com,📕 小红书内地原版仓"
   - "DOMAIN-SUFFIX,xiaohongshu.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,xiaohongshu.net,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,gov.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,chinatax.gov.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,gdzwfw.gov.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,gsxt.gov.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,creditchina.gov.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,ccopyright.com.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,pbccrc.org.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,singlewindow.cn,📕 小红书内地原版仓"
 
   # 4.9 【国产大模型 (DeepSeek/Kimi/豆包/通义/海螺) 与国内电商办公直连护栏（置于 *.ai 通配之前，防绕美延迟）】
   - "DOMAIN-SUFFIX,deepseek.com,🏠 本地与国内直连仓"

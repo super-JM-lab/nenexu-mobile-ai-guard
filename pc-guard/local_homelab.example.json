@@ -1,6 +1,14 @@
 {
   "enable_cn_homelab": false,
-  "comment": "Optional local-only homelab extension (copy to local_homelab.json if you run a private Tailscale mainland gateway or PVE-bridged NAS). Gitignored so personal IPs never enter Git.",
+  "comment": "Optional local-only homelab extension (copy to local_homelab.json if you run a private Tailscale mainland/HK gateway or PVE-bridged NAS). Gitignored so personal IPs and credentials never enter Git.",
+  "hk_home_proxy": {
+    "name": "HK-Home-Exit",
+    "type": "socks5",
+    "server": "100.64.0.20",
+    "port": 11080,
+    "udp": true,
+    "interface-name": "Tailscale"
+  },
   "cn_nas_fastpath_proxy": {
     "name": "CN-NAS-FastPath",
     "type": "socks5",
