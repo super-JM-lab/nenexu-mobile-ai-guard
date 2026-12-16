@@ -20,5 +20,6 @@
   "sysproxy_remove_bypass_tokens": [],
   "sysproxy_add_bypass_tokens": [],
   "top_priority_rules": [],
-  "extra_direct_rules": []
+  "extra_direct_rules": [],
+  "purge_stale_mountpoints_prefixes": []
 }

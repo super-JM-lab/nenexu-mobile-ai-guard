@@ -55,6 +55,8 @@ _ACTIVE_FAIL_STREAK = 0
 _LAST_TUN_CHECK_TS = 0.0
 _LAST_TUN_HEAL_TS = 0.0
 _TUN_FAIL_STREAK = 0
+_MIHOMO_DOWN_UNTIL = 0.0
+_LAST_CV_LAUNCH_TS = 0.0
 
 
 def hk_now_str(fmt="%Y-%m-%d %H:%M:%S"):
@@ -135,7 +137,102 @@ def read_mihomo_controller_info():
     return secret, ec_http, mixed_port
 
 
+def discover_clash_verge_exe() -> str:
+    """Dynamically locates clash-verge.exe via Windows Uninstall registry or standard directories (zero hardcoded user paths)."""
+    if os.name != "nt":
+        return ""
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for sub in (
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        ):
+            try:
+                with winreg.OpenKey(hive, sub) as k:
+                    i = 0
+                    while True:
+                        try:
+                            kn = winreg.EnumKey(k, i)
+                            i += 1
+                            with winreg.OpenKey(k, kn) as sk:
+                                dn = ""
+                                try:
+                                    dn = str(winreg.QueryValueEx(sk, "DisplayName")[0])
+                                except Exception:
+                                    pass
+                                if "clash verge" in dn.lower():
+                                    for val_name in ("DisplayIcon", "InstallLocation"):
+                                        try:
+                                            raw_v = str(winreg.QueryValueEx(sk, val_name)[0]).strip().strip('"')
+                                            if raw_v.lower().endswith(".exe") and os.path.isfile(raw_v):
+                                                return raw_v
+                                            cand = os.path.join(raw_v, "clash-verge.exe")
+                                            if os.path.isfile(cand):
+                                                return cand
+                                        except Exception:
+                                            pass
+                        except OSError:
+                            break
+            except OSError:
+                pass
+    for p in (
+        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Clash Verge", "clash-verge.exe"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Clash Verge", "clash-verge.exe"),
+    ):
+        if p and os.path.isfile(p):
+            return p
+    return ""
+
+
+def ensure_clash_verge_running(wait_sec: float = 0.0) -> bool:
+    """Auto-starts Clash Verge if verge-mihomo is offline after reboot so :7897/:7898 and quota dashboard never stall."""
+    global _LAST_CV_LAUNCH_TS, _MIHOMO_DOWN_UNTIL
+    if os.name != "nt":
+        return False
+    try:
+        if any("mihomo" in p.lower() for p in os.listdir("//./pipe")):
+            return True
+    except Exception:
+        pass
+    _, _, mixed_port = read_mihomo_controller_info()
+    try:
+        with socket.create_connection((LH, mixed_port), timeout=0.15):
+            return True
+    except Exception:
+        pass
+    now = time.time()
+    if now - _LAST_CV_LAUNCH_TS < 30.0:
+        return False
+    cv_exe = discover_clash_verge_exe()
+    if not cv_exe:
+        return False
+    try:
+        tl = subprocess.check_output(
+            ["tasklist", "/FI", "IMAGENAME eq clash-verge.exe", "/NH"],
+            text=True,
+            errors="ignore",
+            creationflags=CREATE_NO_WINDOW,
+            timeout=3,
+        )
+        if "clash-verge.exe" not in tl.lower():
+            _LAST_CV_LAUNCH_TS = now
+            subprocess.Popen([cv_exe], cwd=os.path.dirname(cv_exe))
+    except Exception:
+        return False
+    if wait_sec > 0:
+        deadline = time.time() + wait_sec
+        while time.time() < deadline:
+            time.sleep(0.4)
+            try:
+                if any("mihomo" in p.lower() for p in os.listdir("//./pipe")):
+                    _MIHOMO_DOWN_UNTIL = 0.0
+                    return True
+            except Exception:
+                pass
+    return False
+
+
 def mihomo_pipe_request(method="GET", path="/connections", body_obj=None):
+    global _MIHOMO_DOWN_UNTIL
     secret, ec_http, _ = read_mihomo_controller_info()
     body_bytes = json.dumps(body_obj).encode("utf-8") if body_obj is not None else b""
 
@@ -146,6 +243,7 @@ def mihomo_pipe_request(method="GET", path="/connections", body_obj=None):
         pipes = []
 
     if pipes:
+        _MIHOMO_DOWN_UNTIL = 0.0
         hdrs = [
             f"{method} {path} HTTP/1.1",
             "Host: localhost",
@@ -177,17 +275,27 @@ def mihomo_pipe_request(method="GET", path="/connections", body_obj=None):
         except Exception:
             pass
 
-    # Fallback to HTTP controller (9097 / 9090) for Mihomo Party / FlClash / older Clash Verge
-    for addr in ([ec_http] if ec_http else []) + [f"{LH}:9097", f"{LH}:9090"]:
-        if not addr:
-            continue
+    if time.time() < _MIHOMO_DOWN_UNTIL:
+        return None, 0
+
+    # Deduplicated fast-probed fallback to HTTP controller (9097 / 9090) so dead ports never stall UI >300ms
+    seen_addrs = []
+    for cand_addr in ([ec_http] if ec_http else []) + [f"{LH}:9097", f"{LH}:9090"]:
+        if cand_addr and cand_addr not in seen_addrs:
+            seen_addrs.append(cand_addr)
+
+    for addr in seen_addrs:
         try:
+            host_part, port_part = addr.rsplit(":", 1)
+            with socket.create_connection((host_part, int(port_part)), timeout=0.15):
+                pass
             url = f"http://{addr}{path}"
             headers = {"Authorization": f"Bearer {secret}"} if secret else {}
             if body_obj is not None:
                 headers["Content-Type"] = "application/json"
             req_http = urllib.request.Request(url, data=(body_bytes if body_obj is not None else None), headers=headers, method=method)
-            with urllib.request.urlopen(req_http, timeout=3.0) as r:
+            with urllib.request.urlopen(req_http, timeout=2.5) as r:
+                _MIHOMO_DOWN_UNTIL = 0.0
                 txt = r.read().decode("utf-8", errors="replace")
                 i, j = txt.find("{"), txt.rfind("}")
                 if i != -1 and j != -1:
@@ -196,6 +304,7 @@ def mihomo_pipe_request(method="GET", path="/connections", body_obj=None):
         except Exception:
             continue
 
+    _MIHOMO_DOWN_UNTIL = time.time() + 1.5
     return None, 0
 
 
@@ -1275,6 +1384,39 @@ def ensure_optional_homelab_hooks(state: dict):
 
     homelab = load_homelab_cfg()
     icfg = load_json_file(INSTALL_CFG_FILE, {})
+
+    purge_pfxs = [str(x).strip() for x in (homelab.get("purge_stale_mountpoints_prefixes") or []) if str(x).strip()]
+    if purge_pfxs:
+        mp2_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2"
+        def _del_reg_tree(root_h, sk_path):
+            try:
+                with winreg.OpenKey(root_h, sk_path, 0, winreg.KEY_ALL_ACCESS) as rk:
+                    while True:
+                        try:
+                            ch = winreg.EnumKey(rk, 0)
+                            _del_reg_tree(root_h, sk_path + "\\" + ch)
+                        except OSError:
+                            break
+                winreg.DeleteKey(root_h, sk_path)
+            except Exception:
+                pass
+        try:
+            stale_mp = []
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, mp2_path) as mk:
+                idx_m = 0
+                while True:
+                    try:
+                        sub_m = winreg.EnumKey(mk, idx_m)
+                        idx_m += 1
+                        if any(sub_m.lower().startswith(p.lower()) for p in purge_pfxs):
+                            stale_mp.append(sub_m)
+                    except OSError:
+                        break
+            for sm in stale_mp:
+                _del_reg_tree(winreg.HKEY_CURRENT_USER, mp2_path + "\\" + sm)
+        except Exception:
+            pass
+
     tray_task = str(homelab.get("tailscale_tray_task", "")).strip()
     if tray_task:
         ts_ipn = r"C:\Program Files\Tailscale\tailscale-ipn.exe"
@@ -1585,7 +1727,9 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
             daily.pop(old_k, None)
 
     if not fast_ui_only:
-        ensure_sysproxy_7897()
+        ensure_clash_verge_running(wait_sec=4.0)
+        if _tcp_port_open(LH, read_mihomo_controller_info()[2], timeout=0.25):
+            ensure_sysproxy_7897()
         try:
             ensure_tun_healthy(force=False, state=state)
         except Exception:
@@ -1594,6 +1738,7 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
         active_daily = guard_us_pool_high_inertia()
         state["velocore_us_node"] = active_daily
     else:
+        ensure_clash_verge_running(wait_sec=0.0)
         active_daily = state.get("velocore_us_node") or load_local_cfg().get("selected_daily_name", "美区智能池")
     state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
     save_json_file(LEDGER_FILE, state)
@@ -1722,7 +1867,7 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
     port7897_ip = lcfg.get("selected_daily_exit_ip") or qcache.get("p7897_ip") or "--"
     port7897_loc = lcfg.get("selected_daily_loc") or "US"
 
-    if check_ports or port7897_ip in ("--", "") or port7898_ip in ("--", "", "UNREACHABLE"):
+    if check_ports or ((not fast_ui_only) and (port7897_ip in ("--", "") or port7898_ip in ("--", "", "UNREACHABLE"))):
         v98 = verify_7898_endpoint()
         port7898_ip = v98.get("ip") or "UNREACHABLE"
         try:
@@ -1796,13 +1941,13 @@ def install_windows_autostart():
             panel_exe = cand_build
 
     daemon_cmd = f'"{pythonw}" "{script_path}" --daemon'
-    ts_ipn = r"C:\Program Files\Tailscale\tailscale-ipn.exe"
+    cv_exe = discover_clash_verge_exe()
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
         winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, daemon_cmd)
         if os.path.isfile(panel_exe):
             winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{panel_exe}"')
-        if os.path.isfile(ts_ipn):
-            winreg.SetValueEx(k, "Tailscale_AutoTray", 0, winreg.REG_SZ, f'"{ts_ipn}"')
+        if cv_exe and os.path.isfile(cv_exe):
+            winreg.SetValueEx(k, "Clash Verge", 0, winreg.REG_SZ, f'"{cv_exe}"')
 
     subprocess.Popen([pythonw, script_path, "--daemon"], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW)
     return {"ok": True, "daemon_cmd": daemon_cmd, "panel_exe": panel_exe if os.path.isfile(panel_exe) else ""}
