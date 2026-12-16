@@ -63,22 +63,28 @@ CN_DOMESTIC_EXTRA_DOMAINS = (
     "jd.com", "360buyimg.com", "jd.hk", "pinduoduo.com", "yangkeduo.com",
     # Domestic Office, Social & Video CDNs
     "feishu.cn", "feishu.net", "larksuite.com", "larkoffice.com",
-    "douyin.com", "iesdouyin.com", "snssdk.com", "pstatp.com", "byteimg.com", "bytedance.com", "jianying.com",
+    "douyin.com", "iesdouyin.com", "douyinvod.com", "douyincdn.com", "douyinpic.com", "douyinstatic.com",
+    "idouyinvod.com", "zjcdn.com", "zijieapi.com", "amemv.com", "bdurl.net", "snssdk.com", "pstatp.com",
+    "byteimg.com", "bytedance.com", "bytegecko.com", "bytegoofy.com", "bytescm.com", "bytetos.com",
+    "ndcpp.com", "ixigua.com", "jianying.com",
     "xhscdn.com", "kuaishou.com", "yximgs.com",
     "qq.com", "gtimg.com", "myqcloud.com", "qpic.cn", "weibo.com", "zhihu.com", "baidu.com", "bdstatic.com",
     # Domestic Chinese LLM Platforms using .com (zero 250ms US detour)
     "deepseek.com", "kimi.com", "doubao.com", "volces.com", "volcengine.com",
-    "tongyi.com", "qianwen.com", "minimaxi.com", "hailuoai.com", "baichuan-ai.com",
+    "tongyi.com", "qianwen.com", "minimaxi.com", "hailuoai.com", "baichuan-ai.com", "stepfun.com",
 )
 
 CN_DOMESTIC_EXTRA_PROCS = (
     # Qianniu Seller Workbench & Alibaba Guard Suite
     "AliWorkbench.exe", "AliRender.exe", "AliApp.exe", "Qianniu.exe",
     "AlibabaProtect.exe", "AlibabaProtectCon.exe", "AliProtectUpdate.exe",
-    # Domestic Office, IM, Input & Cloud Drives
+    # Domestic Office, IM, Media, Live-Streaming, Input & Cloud Drives
     "Feishu.exe", "Lark.exe", "DingTalk.exe",
-    "douyin.exe", "douyin_tray.exe", "Doubao.exe", "ImeService.exe", "jimeng-novel.exe", "JianyingPro.exe",
+    "douyin.exe", "douyin_tray.exe", "douyin_guard.exe", "webcast_mate.exe", "MediaSDK_Server.exe",
+    "Doubao.exe", "ImeService.exe", "jimeng-novel.exe", "JianyingPro.exe",
+    "qianwen.exe", "yuanbao.exe", "stepfun-desktop.exe", "WXRead.exe",
     "BaiduNetdisk.exe", "BaiduNetdiskHost.exe", "baidunetdiskhost.exe", "BaiduNetdiskUnite.exe", "YunDetectService.exe",
+    "NetdiskAIPhoto.exe", "Billfish.exe", "PotPlayerMini64.exe",
     "WeChat.exe", "WeChatAppEx.exe", "Weixin.exe",
     "WXWork.exe", "WXWorkWeb.exe", "WXDrive.exe", "wecom-agent.exe", "WeMail.exe", "WeMailNode.exe",
     "wetype_renderer.exe", "wetype_server.exe", "wetype_update.exe",
@@ -482,6 +488,11 @@ def main():
         "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
         "*.weixin.qq.com", "+.weixin.qq.com", "+.wechat.com", "+.wx.qq.com",
         "+.qpic.cn", "+.qlogo.cn", "+.servicewechat.com", "+.gtimg.cn", "+.tenpay.com",
+        # High-bandwidth domestic video & static CDNs (real IP avoids 700ms Fake-IP + DoT stall on every video swipe)
+        "+.douyin.com", "+.douyinvod.com", "+.douyincdn.com", "+.douyinpic.com", "+.douyinstatic.com",
+        "+.idouyinvod.com", "+.iesdouyin.com", "+.zjcdn.com", "+.zijieapi.com", "+.snssdk.com",
+        "+.amemv.com", "+.byteimg.com", "+.bdurl.net", "+.pstatp.com",
+        "+.bilivideo.com", "+.hdslb.com", "+.xhscdn.com", "+.alicdn.com", "+.yximgs.com",
     ]
     # Deduplicate while preserving order
     base_fif = list(dict.fromkeys(base_fif))
@@ -496,9 +507,9 @@ def main():
                 base_fif.append(d)
 
     ns_policy = {
-        "+.nenexu.com": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
-        "+.nip.io": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"],
-        "geosite:cn,private": ["tls://223.5.5.5:853", "tls://120.53.53.53:853"],
+        "+.nenexu.com": ["223.5.5.5", "https://223.5.5.5/dns-query"],
+        "+.nip.io": ["223.5.5.5", "https://223.5.5.5/dns-query"],
+        "geosite:cn,private": ["223.5.5.5", "119.29.29.29", "https://223.5.5.5/dns-query"],
     }
     for d in PROBE_ECHO_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
@@ -545,10 +556,29 @@ def main():
         "PROCESS-NAME,pservice.exe,DIRECT",
         "PROCESS-NAME,ToDesk.exe,DIRECT",
         "DOMAIN-SUFFIX,todesk.com,DIRECT",
+        "PROCESS-NAME,spacedeskService.exe,DIRECT",
+        "PROCESS-NAME,spacedeskDriver.exe,DIRECT",
+        "PROCESS-NAME,SuperDisplay.exe,DIRECT",
+        "PROCESS-NAME,HonorWorkStation.exe,DIRECT",
+        "PROCESS-NAME,HnTrustCircleService.exe,DIRECT",
+        "PROCESS-NAME,Syncthing.exe,DIRECT",
+        "PROCESS-NAME,MuMuPlayer.exe,DIRECT",
+        "PROCESS-NAME,MuMuVMMHeadless.exe,DIRECT",
+        "PROCESS-NAME,nn.exe,DIRECT",
+        "PROCESS-NAME,leigod.exe,DIRECT",
         "PROCESS-PATH-REGEX,(?i).*Once Human.*,OnceHuman-Region",
         "PROCESS-NAME,ONCE_HUMAN.exe,OnceHuman-Region",
         "PROCESS-NAME,OnceHuman.exe,OnceHuman-Region",
         "PROCESS-NAME,CCMini.exe,OnceHuman-Region",
+        # Block broken cross-border QUIC (UDP:443) specifically on Douyin video streams so player uses instant multi-stream TCP TLS 1.3
+        "AND,((OR,((PROCESS-NAME,douyin.exe),(DOMAIN-SUFFIX,douyinvod.com),(DOMAIN-SUFFIX,douyincdn.com),(DOMAIN-SUFFIX,zjcdn.com))),(NETWORK,udp),(DST-PORT,443)),REJECT",
+        # Domestic / Direct apps placed ABOVE shared-CDN UU rules & browser UDP:443/STUN/HTTPDNS REJECT
+        # so Douyin (43.109.171.0/24 EdgeOne VIP), NetEase CloudMusic (163.com), WeChat/Feishu/Qianniu never get hijacked into UU DERP relay!
+        "PROCESS-NAME,OneDrive.exe,DIRECT",
+        "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
+        "PROCESS-NAME,steam.exe,DIRECT",
+        "PROCESS-NAME,steamwebhelper.exe,DIRECT",
+        *[f"PROCESS-NAME,{p},CN-Domestic" for p in CN_DOMESTIC_EXTRA_PROCS],
         f"PROCESS-NAME,GameViewer.exe,{uu_target}",
         f"PROCESS-NAME,GameViewerService.exe,{uu_target}",
         f"PROCESS-NAME,GameViewerServer.exe,{uu_target}",
@@ -560,36 +590,29 @@ def main():
         f"DOMAIN-SUFFIX,uuremote.com,{uu_target}",
     ])
     if enable_hl:
+        uu_proc_or = "OR,((PROCESS-NAME,GameViewer.exe),(PROCESS-NAME,GameViewerService.exe),(PROCESS-NAME,GameViewerServer.exe),(PROCESS-NAME,GameViewerLauncher.exe),(PROCESS-NAME,GameViewerHealthd.exe),(PROCESS-NAME,FeverGamesService.exe),(PROCESS-NAME,uuyc-mux.exe),(PROCESS-NAME,uuyc-cli.exe))"
         rules_list.extend([
             f"DOMAIN-SUFFIX,nrd.nie.163.com,{uu_target}",
-            f"DOMAIN-SUFFIX,163.com,{uu_target}",
-            f"DOMAIN-SUFFIX,netease.com,{uu_target}",
-            f"DOMAIN-SUFFIX,netease.im,{uu_target}",
-            f"DOMAIN-SUFFIX,126.net,{uu_target}",
             f"DOMAIN-SUFFIX,laiqukankan.com,{uu_target}",
-            f"DOMAIN-SUFFIX,easebar.com,{uu_target}",
-            f"IP-CIDR,104.18.49.52/32,{uu_target},no-resolve",
-            f"IP-CIDR,104.18.53.38/32,{uu_target},no-resolve",
-            f"IP-CIDR,104.18.30.224/32,{uu_target},no-resolve",
-            f"IP-CIDR,104.18.31.224/32,{uu_target},no-resolve",
-            f"IP-CIDR,104.18.10.53/32,{uu_target},no-resolve",
-            f"IP-CIDR,104.18.11.53/32,{uu_target},no-resolve",
-            f"IP-CIDR,34.95.122.33/32,{uu_target},no-resolve",
-            f"IP-CIDR,34.111.121.110/32,{uu_target},no-resolve",
-            f"IP-CIDR,43.109.171.0/24,{uu_target},no-resolve",
-            f"IP-CIDR,35.71.137.44/32,{uu_target},no-resolve",
-            f"IP-CIDR,75.2.58.19/32,{uu_target},no-resolve",
+            f"AND,(({uu_proc_or}),(DOMAIN-SUFFIX,163.com)),{uu_target}",
+            f"AND,(({uu_proc_or}),(DOMAIN-SUFFIX,netease.com)),{uu_target}",
+            f"AND,(({uu_proc_or}),(DOMAIN-SUFFIX,netease.im)),{uu_target}",
+            f"AND,(({uu_proc_or}),(DOMAIN-SUFFIX,126.net)),{uu_target}",
+            f"AND,(({uu_proc_or}),(DOMAIN-SUFFIX,easebar.com)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,104.18.49.52/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,104.18.53.38/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,104.18.30.224/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,104.18.31.224/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,104.18.10.53/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,104.18.11.53/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,34.95.122.33/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,34.111.121.110/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,43.109.171.0/24,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,35.71.137.44/32,no-resolve)),{uu_target}",
+            f"AND,(({uu_proc_or}),(IP-CIDR,75.2.58.19/32,no-resolve)),{uu_target}",
         ])
 
     rules_list.extend([
-        # Domestic / Direct apps placed ABOVE browser/AI UDP:443 QUIC + STUN + HTTPDNS REJECT
-        # so WeChat/QQ/Feishu/DingTalk/Doubao/Netdisk/Steam/OneDrive run at millisecond speed
-        # while browsers and overseas AI clients stay strictly behind anti-leak REJECT rules.
-        "PROCESS-NAME,OneDrive.exe,DIRECT",
-        "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
-        "PROCESS-NAME,steam.exe,DIRECT",
-        "PROCESS-NAME,steamwebhelper.exe,DIRECT",
-        *[f"PROCESS-NAME,{p},CN-Domestic" for p in CN_DOMESTIC_EXTRA_PROCS],
         "AND,((NETWORK,udp),(DST-PORT,443)),REJECT",
         "DOMAIN-KEYWORD,stun,REJECT",
         "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT",
