@@ -13,6 +13,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using NenexuReleaseBus;
 
 namespace NenexuWpfDashboard
 {
@@ -65,7 +66,10 @@ namespace NenexuWpfDashboard
         private static ComboBox cmbDailyNodes;
         private static ProgressBar barPool;
         private static StackPanel listDaily, listProcs;
-        private static Button btnRefresh, btnSwitchDaily, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
+        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
+        private static TextBlock txtTitle;
+        private static DesktopReleaseBusUpdater otaUpdater;
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.17");
         private static bool isBusy = false;
         private static bool isSwitching = false;
         private static bool isTogglingOh = false;
@@ -104,11 +108,15 @@ namespace NenexuWpfDashboard
                 <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text='NENEXU 电脑流量管家 v2.4.16 · 精准去重对账与美区容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
+                <TextBlock Name='TxtTitle' Text='NENEXU 200G 流量管家 · 精准去重对账与美区容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
                 <TextBlock Name='TxtSub' Text='正在读取三车道实时出口与账单数据...' FontSize='12.5' Foreground='#94A3B8' Margin='0,4,0,0'/>
             </StackPanel>
-            <Button Name='BtnRefresh' Grid.Column='1' Content='立即刷新并验真' Padding='18,9' VerticalAlignment='Center'
-                    Background='#0284C7' Foreground='White' FontSize='13' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+            <StackPanel Grid.Column='1' Orientation='Horizontal' VerticalAlignment='Center'>
+                <Button Name='BtnOtaUpdate' Content='🔄 重启更新' Padding='14,9' Margin='0,0,8,0' Visibility='Collapsed'
+                        Background='#059669' Foreground='White' FontSize='13' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                <Button Name='BtnRefresh' Content='立即刷新并验真' Padding='18,9'
+                        Background='#0284C7' Foreground='White' FontSize='13' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+            </StackPanel>
         </Grid>
 
         <!-- Row 1: 3-Lane Live Egress Shield Bar -->
@@ -678,7 +686,7 @@ namespace NenexuWpfDashboard
         {
             if (args != null && args.Length > 0 && args[0] == "--selftest")
             {
-                Console.WriteLine("SELFTEST_OK_V2_4_16");
+                Console.WriteLine("SELFTEST_OK_V" + AppVersion);
                 return 0;
             }
 
@@ -709,6 +717,9 @@ namespace NenexuWpfDashboard
             if (!File.Exists(ico)) ico = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nenexu_guard.ico");
             if (File.Exists(ico)) win.Icon = new BitmapImage(new Uri(ico, UriKind.Absolute));
 
+            txtTitle = (TextBlock)win.FindName("TxtTitle");
+            if (txtTitle != null) txtTitle.Text = "NENEXU 200G 流量管家 v" + AppVersion + " · 精准去重对账与美区容灾池";
+            win.Title = "NENEXU 200G 流量管家 v" + AppVersion + " · 精准去重归因版 (Ctrl+Alt+Q)";
             txtSub = (TextBlock)win.FindName("TxtSub");
             txtLaneClaude = (TextBlock)win.FindName("TxtLaneClaude");
             txtLaneDaily = (TextBlock)win.FindName("TxtLaneDaily");
@@ -727,6 +738,7 @@ namespace NenexuWpfDashboard
             listDaily = (StackPanel)win.FindName("ListDaily");
             listProcs = (StackPanel)win.FindName("ListProcs");
             btnRefresh = (Button)win.FindName("BtnRefresh");
+            btnOtaUpdate = (Button)win.FindName("BtnOtaUpdate");
             btnOnceHuman = (Button)win.FindName("BtnOnceHuman");
             btnClaudeWeb = (Button)win.FindName("BtnClaudeWeb");
             btnClaudeCli = (Button)win.FindName("BtnClaudeCli");
@@ -783,17 +795,77 @@ namespace NenexuWpfDashboard
                 });
             };
 
+            string exeSelf = Process.GetCurrentProcess().MainModule != null ? Process.GetCurrentProcess().MainModule.FileName : "";
+            otaUpdater = new DesktopReleaseBusUpdater(
+                "quota-guard",
+                AppVersion,
+                PanelDir,
+                new string[] { "http://100.105.216.121:11088", "http://192.168.0.125:11088" },
+                exeSelf,
+                "windows");
+
+            Action triggerOtaCheck = delegate
+            {
+                otaUpdater.CheckAndStageAsync(st =>
+                {
+                    if (st == null || win == null) return;
+                    win.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (btnOtaUpdate == null) return;
+                        if (st.StagedReady && !string.IsNullOrEmpty(st.LatestVersion))
+                        {
+                            btnOtaUpdate.Content = "🔄 重启更新 v" + st.LatestVersion;
+                            btnOtaUpdate.ToolTip = string.IsNullOrEmpty(st.LatestNotes)
+                                ? ("新版 v" + st.LatestVersion + " 已验签预下载，点击 3 秒原子覆盖更新")
+                                : st.LatestNotes;
+                            btnOtaUpdate.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            btnOtaUpdate.Visibility = Visibility.Collapsed;
+                        }
+                    }));
+                });
+            };
+
+            if (btnOtaUpdate != null)
+            {
+                btnOtaUpdate.Click += (s, e) =>
+                {
+                    btnOtaUpdate.IsEnabled = false;
+                    btnOtaUpdate.Content = "⏳ 正在原子覆盖更新...";
+                    if (!otaUpdater.LaunchAtomicSwapAndExit(() => win.Close()))
+                    {
+                        btnOtaUpdate.IsEnabled = true;
+                        btnOtaUpdate.Content = "🔄 重启更新";
+                        MessageBox.Show("更新包尚未就绪或校验未通过，请稍后重试。", "覆盖更新", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                };
+            }
+
             DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
             EventHandler collectTick = delegate { TriggerRefresh(false); };
             timer.Tick += collectTick;
+
+            DispatcherTimer otaTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+            EventHandler otaTick = delegate { triggerOtaCheck(); };
+            otaTimer.Tick += otaTick;
+
             win.Closed += delegate
             {
                 timer.Stop();
                 timer.Tick -= collectTick;
+                otaTimer.Stop();
+                otaTimer.Tick -= otaTick;
             };
             timer.Start();
+            otaTimer.Start();
 
-            win.ContentRendered += delegate { TriggerRefresh(false); };
+            win.ContentRendered += delegate
+            {
+                TriggerRefresh(false);
+                triggerOtaCheck();
+            };
             app.Run(win);
             return 0;
         }

@@ -149,6 +149,7 @@ def main():
         "/r:PresentationCore.dll",
         "/r:PresentationFramework.dll",
         CS_FILE,
+        os.path.join(BASE_DIR, "ReleaseBusUpdater.cs"),
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:

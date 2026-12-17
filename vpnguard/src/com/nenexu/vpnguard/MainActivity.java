@@ -51,6 +51,9 @@ public class MainActivity extends Activity {
 
     // Top Pinned Cockpit Header
     private TextView topBadgeView;
+    private Button otaUpdateBtn;
+    private volatile ReleaseBusOta.UpdateInfo pendingOtaInfo;
+    private volatile boolean otaBusy = false;
     private TextView healthStripView;
     private Button mainTabRadarBtn;
     private Button mainTabLedgerBtn;
@@ -149,12 +152,36 @@ public class MainActivity extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView titleTv = new TextView(this);
-        titleTv.setText("🛡️ NENEXU 专线守卫 v2.3.1");
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+        String verLabel = "2.3.2";
+        try {
+            verLabel = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignored) {}
+        titleTv.setText("🛡️ NENEXU 专线守卫 v" + verLabel);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setTextColor(Color.WHITE);
+        titleTv.setOnClickListener(v -> checkReleaseBusOtaAsync(true));
         titleRow.addView(titleTv, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        otaUpdateBtn = new Button(this);
+        otaUpdateBtn.setText("🔄 更新");
+        otaUpdateBtn.setAllCaps(false);
+        otaUpdateBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        otaUpdateBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        otaUpdateBtn.setTextColor(Color.WHITE);
+        otaUpdateBtn.setPadding(dp(9), dp(3), dp(9), dp(3));
+        otaUpdateBtn.setMinHeight(0);
+        otaUpdateBtn.setMinimumHeight(0);
+        otaUpdateBtn.setMinWidth(0);
+        otaUpdateBtn.setMinimumWidth(0);
+        otaUpdateBtn.setBackground(roundedBox("#059669", "#34D399", 99));
+        otaUpdateBtn.setVisibility(View.GONE);
+        otaUpdateBtn.setOnClickListener(v -> startApkOtaInstall());
+        LinearLayout.LayoutParams otaLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        otaLp.rightMargin = dp(6);
+        titleRow.addView(otaUpdateBtn, otaLp);
 
         topBadgeView = new TextView(this);
         topBadgeView.setText("🟢 V5.7 全域守护");
@@ -229,6 +256,99 @@ public class MainActivity extends Activity {
         switchMainTab(0);
         refreshHealthAndStatus();
         refreshNavList();
+        if (uiHandler != null) {
+            uiHandler.postDelayed(() -> checkReleaseBusOtaAsync(false), 3000L);
+        }
+    }
+
+    private void checkReleaseBusOtaAsync(final boolean showToastWhenUpToDate) {
+        if (otaBusy) return;
+        otaBusy = true;
+        new Thread(() -> {
+            try {
+                final ReleaseBusOta.UpdateInfo info = ReleaseBusOta.checkLatest(MainActivity.this);
+                pendingOtaInfo = info;
+                if (uiHandler != null) {
+                    uiHandler.post(() -> {
+                        otaBusy = false;
+                        if (otaUpdateBtn != null) {
+                            if (info.hasUpdate) {
+                                otaUpdateBtn.setText("🔄 更新 v" + info.latestVersion);
+                                otaUpdateBtn.setVisibility(View.VISIBLE);
+                                if (showToastWhenUpToDate) {
+                                    Toast.makeText(MainActivity.this, "发现新版 v" + info.latestVersion + "，点右上角绿色按钮一键覆盖更新", Toast.LENGTH_LONG).show();
+                                }
+                            } else {
+                                otaUpdateBtn.setVisibility(View.GONE);
+                                if (showToastWhenUpToDate) {
+                                    Toast.makeText(MainActivity.this, "✅ 已是最新版 v" + info.currentVersion, Toast.LENGTH_SHORT).show();
+                                }
+                            }
+                        }
+                    });
+                } else {
+                    otaBusy = false;
+                }
+            } catch (final Throwable t) {
+                if (uiHandler != null) {
+                    uiHandler.post(() -> {
+                        otaBusy = false;
+                        if (showToastWhenUpToDate) {
+                            Toast.makeText(MainActivity.this, "检查更新失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                } else {
+                    otaBusy = false;
+                }
+            }
+        }, "nenexu-vpnguard-ota-check").start();
+    }
+
+    private void startApkOtaInstall() {
+        final ReleaseBusOta.UpdateInfo info = pendingOtaInfo;
+        if (info == null || !info.hasUpdate || otaBusy) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "请先开启『允许安装未知应用』，返回后再点一次绿色更新按钮", Toast.LENGTH_LONG).show();
+            try {
+                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(permIntent);
+            } catch (Throwable ignored) {}
+            return;
+        }
+        otaBusy = true;
+        if (otaUpdateBtn != null) otaUpdateBtn.setText("⬇ 0%");
+        new Thread(() -> {
+            try {
+                final java.io.File apk = ReleaseBusOta.downloadAndVerifyApk(MainActivity.this, info, pct -> {
+                    if (uiHandler != null && otaUpdateBtn != null) {
+                        uiHandler.post(() -> otaUpdateBtn.setText("⬇ " + pct + "%"));
+                    }
+                });
+                if (uiHandler != null && otaUpdateBtn != null) {
+                    uiHandler.post(() -> otaUpdateBtn.setText("⏳ 调起安装"));
+                }
+                ReleaseBusOta.installApkViaSession(MainActivity.this, apk);
+                if (uiHandler != null) {
+                    uiHandler.post(() -> {
+                        otaBusy = false;
+                        if (otaUpdateBtn != null) otaUpdateBtn.setText("🔄 更新 v" + info.latestVersion);
+                    });
+                } else {
+                    otaBusy = false;
+                }
+            } catch (final Throwable t) {
+                if (uiHandler != null) {
+                    uiHandler.post(() -> {
+                        otaBusy = false;
+                        if (otaUpdateBtn != null) otaUpdateBtn.setText("🔄 更新 v" + info.latestVersion);
+                        Toast.makeText(MainActivity.this, "下载或校验失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                    });
+                } else {
+                    otaBusy = false;
+                }
+            }
+        }, "nenexu-vpnguard-ota-dl").start();
     }
 
     private Button makeSegButton(String text) {

@@ -33,3 +33,6 @@ pc-guard/pc_lane_ledger.json
 .env
 __pycache__/
 .DS_Store
+
+dist/
+
