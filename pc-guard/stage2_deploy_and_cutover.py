@@ -587,7 +587,7 @@ def main():
                 base_fif.append(d)
 
     ns_policy = {
-        "+.ts.net": [f"100.100.100.100#{ts_direct_target}" if enable_hl else "100.100.100.100", "119.29.29.29"],
+        "+.ts.net": [f"100.100.100.100#{ts_direct_target}" if enable_hl else "100.100.100.100"],
         "+.nenexu.com": ["119.29.29.29", "223.5.5.5"],
         "+.nip.io": ["119.29.29.29", "223.5.5.5"],
         "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],
@@ -626,7 +626,7 @@ def main():
         "DOMAIN,localhost,DIRECT",
         "DOMAIN-SUFFIX,lan,DIRECT",
         "DOMAIN-SUFFIX,local,DIRECT",
-        "DOMAIN-SUFFIX,ts.net,DIRECT",
+        f"DOMAIN-SUFFIX,ts.net,{ts_direct_target}",
         "DOMAIN-SUFFIX,nenexu.com,DIRECT",
         "DOMAIN-SUFFIX,nip.io,DIRECT",
     ])
