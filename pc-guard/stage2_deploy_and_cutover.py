@@ -569,6 +569,7 @@ def main():
                 base_fif.append(d)
 
     ns_policy = {
+        "+.ts.net": [f"100.100.100.100#{ts_direct_target}" if enable_hl else "100.100.100.100", "119.29.29.29"],
         "+.nenexu.com": ["119.29.29.29", "223.5.5.5"],
         "+.nip.io": ["119.29.29.29", "223.5.5.5"],
         "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],

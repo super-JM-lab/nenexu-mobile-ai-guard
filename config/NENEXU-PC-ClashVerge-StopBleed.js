@@ -201,6 +201,7 @@ function main(config) {
     nameserver: ["119.29.29.29", "223.5.5.5", "https://doh.pub/dns-query"],
     "proxy-server-nameserver": ["119.29.29.29", "223.5.5.5"],
     "nameserver-policy": Object.assign({}, (config.dns && config.dns["nameserver-policy"]) || {}, {
+      "+.ts.net": ["100.100.100.100", "119.29.29.29"],
       "+.nenexu.com": ["119.29.29.29", "223.5.5.5"],
       "+.nip.io": ["119.29.29.29", "223.5.5.5"],
       "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],
