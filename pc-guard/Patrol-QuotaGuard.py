@@ -986,6 +986,95 @@ def toggle_once_human_region(explicit_mode: str = "") -> dict:
     return nxt
 
 
+def build_douyin_video_state(px_map: dict, homelab: dict = None) -> dict:
+    if homelab is None:
+        homelab = load_homelab_cfg()
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
+    dy_grp = (px_map or {}).get("Douyin-Video") or {}
+    dy_now = dy_grp.get("now", "DIRECT")
+    dy_all = dy_grp.get("all") or []
+    if not (enable_hl and cn_pure_name and ("Douyin-GZ-Auto" in dy_all or cn_pure_name in dy_all)):
+        return {"available": False, "mode": "direct", "now": "DIRECT", "label": "", "tooltip": ""}
+    if dy_now in ("Douyin-GZ-Auto", cn_pure_name):
+        fb_now = ((px_map or {}).get("Douyin-GZ-Auto") or {}).get("now", cn_pure_name)
+        if fb_now == "DIRECT":
+            return {
+                "available": True,
+                "mode": "gz_fallback",
+                "now": dy_now,
+                "actual": "DIRECT",
+                "label": "🎵 抖音：广州离线 (已兜底直连)",
+                "tooltip": "广州移动纯净网当前探活离线，已自动无感回退本地直连（恢复后 60 秒内自动切回）\n点击可手动锁定本地宽带直连，不影响网盘/千牛/AI",
+            }
+        return {
+            "available": True,
+            "mode": "gz",
+            "now": dy_now,
+            "actual": fb_now,
+            "label": "🎵 抖音：广州专线 (防卡顿)",
+            "tooltip": "当前锁定：广州移动纯净网（断线 60s 自动兜底直连 · 广州侧 DNS 解析 · 0扣200G）\n点击一键秒切 → 本地宽带直连（带笔记本回内地出差时用），立即重置旧连接生效，不影响网盘/千牛/AI",
+        }
+    return {
+        "available": True,
+        "mode": "direct",
+        "now": "DIRECT",
+        "actual": "DIRECT",
+        "label": "🎵 抖音：本地直连",
+        "tooltip": "当前锁定：本地宽带原生直连（适合内地出差 · 0扣200G）\n点击一键秒切 → 广州移动纯净网（香港晚高峰刷长视频防转圈），立即重置旧连接生效，不影响网盘/千牛/AI",
+    }
+
+
+def toggle_douyin_video_region(explicit_mode: str = "") -> dict:
+    homelab = load_homelab_cfg()
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
+    px_map = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+    cur = build_douyin_video_state(px_map, homelab)
+    if not cur.get("available"):
+        return {"ok": False, "available": False, "error": "当前未检测到 Douyin-Video 策略组，请先点右下角『一键自检修复』。"}
+
+    dy_all = ((px_map.get("Douyin-Video") or {}).get("all") or [])
+    gz_target = "Douyin-GZ-Auto" if "Douyin-GZ-Auto" in dy_all else cn_pure_name
+
+    if explicit_mode == "direct":
+        dy_target = "DIRECT"
+    elif explicit_mode == "gz":
+        dy_target = gz_target
+    else:
+        dy_target = "DIRECT" if cur.get("mode") in ("gz", "gz_fallback") else gz_target
+
+    _, code = mihomo_pipe_request("PUT", "/proxies/Douyin-Video", {"name": dy_target})
+    if code not in (200, 204):
+        return {"ok": False, "available": True, "error": f"切换 Douyin-Video 失败 (HTTP {code})"}
+
+    # Flush Fake-IP & DNS caches and drop stale Douyin sockets so the new exit & exit-side DNS apply immediately
+    try:
+        mihomo_pipe_request("POST", "/cache/fakeip/flush")
+        mihomo_pipe_request("POST", "/cache/dns/flush")
+    except Exception:
+        pass
+
+    closed = 0
+    d_conns = query_mihomo_pipe("/connections") or {}
+    dy_host_tokens = ("douyin", "zjcdn.com", "bytefcdnrd.com", "smtcdns.com", "ctcdn.com.cn", "volcvideo.com")
+    for c in d_conns.get("connections") or []:
+        md = c.get("metadata") or {}
+        mp = str(md.get("processPath") or md.get("process") or "").lower()
+        mh = str(md.get("host") or md.get("sniffHost") or "").lower()
+        if any(k in mp for k in ("douyin", "webcast_mate", "mediasdk_server")) or any(t in mh for t in dy_host_tokens):
+            cid = c.get("id")
+            if cid:
+                mihomo_pipe_request("DELETE", f"/connections/{cid}")
+                closed += 1
+
+    px_after = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+    nxt = build_douyin_video_state(px_after, homelab)
+    nxt["ok"] = True
+    nxt["closed_conns"] = closed
+    return nxt
+
+
 def list_daily_nodes(force_probe: bool = False):
     pool = curate_us_ai_pool(force_probe=force_probe)
     m_data = query_mihomo_pipe("/proxies") or {}
@@ -1067,6 +1156,7 @@ def list_daily_nodes(force_probe: bool = False):
             })
 
     once_human_state = build_once_human_state(px_map, homelab)
+    douyin_video_state = build_douyin_video_state(px_map, homelab)
 
     if saved_mode == "auto" and (mihomo_now in ("US-Workhorse-Auto", "US-VeloCore-Bridge") or backend == "mihomo"):
         active_id = AUTO_POOL_ID
@@ -1091,6 +1181,7 @@ def list_daily_nodes(force_probe: bool = False):
         "active_id": active_id,
         "nodes": items,
         "once_human": once_human_state,
+        "douyin_video": douyin_video_state,
     }
 
 
@@ -1584,7 +1675,17 @@ def classify_lane(chains):
         return "ATT-Residential"
     if "US-Workhorse" in s or "VeloCore" in s or "Mieru" in s or "日常外网" in s or "原生内核回环" in s:
         return "US-Workhorse"
-    if "DIRECT" in s or "TS-Direct" in s or "直连" in s or "CN-NAS-FastPath" in s or "CN-Domestic" in s or "内地" in s:
+    if (
+        "DIRECT" in s
+        or "TS-Direct" in s
+        or "直连" in s
+        or "CN-NAS-FastPath" in s
+        or "CN-Domestic" in s
+        or "CN-Mainland-Geo" in s
+        or "Douyin-Video" in s
+        or "Douyin-GZ-Auto" in s
+        or "内地" in s
+    ):
         return "DIRECT"
     return "OTHER"
 
@@ -1916,6 +2017,7 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         "domestic": cn_label,
     }
     snap["once_human"] = nodes_info.get("once_human") or {"available": False}
+    snap["douyin_video"] = nodes_info.get("douyin_video") or {"available": False}
     snap["daily_selector"] = {
         "active_id": nodes_info["active_id"],
         "active_name": nodes_info["active_name"],
@@ -2096,6 +2198,10 @@ if __name__ == "__main__":
         idx = sys.argv.index("--toggle-oncehuman")
         mode_arg = sys.argv[idx + 1] if (idx + 1 < len(sys.argv) and not sys.argv[idx + 1].startswith("--")) else ""
         print(json.dumps(toggle_once_human_region(mode_arg), ensure_ascii=False))
+    elif "--toggle-douyin" in sys.argv:
+        idx = sys.argv.index("--toggle-douyin")
+        mode_arg = sys.argv[idx + 1] if (idx + 1 < len(sys.argv) and not sys.argv[idx + 1].startswith("--")) else ""
+        print(json.dumps(toggle_douyin_video_region(mode_arg), ensure_ascii=False))
     elif "--switch-daily" in sys.argv:
         idx = sys.argv.index("--switch-daily")
         target = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else ""

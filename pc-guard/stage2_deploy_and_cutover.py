@@ -94,26 +94,36 @@ YOUTUBE_GLOBAL_DOMAINS = (
     "youtubei.googleapis.com",
 )
 
+DOUYIN_VIDEO_DOMAINS = (
+    # Dedicated Douyin video/live/PCDN lane (decoupled from CN-Domestic so HK peak can route via GZ pure exit without affecting Netdisk/Qianniu/WeChat)
+    "douyin.com", "iesdouyin.com", "douyinvod.com", "douyincdn.com", "douyinpic.com", "douyinstatic.com",
+    "douyinliving.com", "douyinec.com", "douyinact.com", "douyinfe.com", "idouyinvod.com",
+    "zjcdn.com", "bytefcdnrd.com", "smtcdns.com", "ctcdn.com.cn", "jomodns.com",
+    "toutiaovod.com", "huoshanvod.com", "ixiguavod.com", "bdxiguavod.com", "volcvideo.com",
+)
+
+DOUYIN_VIDEO_PROCS = (
+    "douyin.exe", "douyin_tray.exe", "douyin_guard.exe", "webcast_mate.exe", "MediaSDK_Server.exe",
+)
+
 CN_DOMESTIC_EXTRA_DOMAINS = (
     # Domestic E-Commerce & Qianniu Seller Ecosystem (prevents WebView2 child frames from leaking to US IP)
     "taobao.com", "tmall.com", "alicdn.com", "alibaba.com", "1688.com",
     "aliyun.com", "aliyuncs.com", "alibabacloud.com", "mmstat.com", "tbcache.com",
     "alipay.com", "alipayobjects.com", "dingtalk.com",
     "jd.com", "360buyimg.com", "jd.hk", "pinduoduo.com", "yangkeduo.com",
-    # Domestic Office, Social & Video CDNs (includes full Douyin/ByteDance VOD, PCDN & Live CDNs)
+    # Domestic Office, Social & Shared ByteDance Non-Douyin CDNs (Douyin itself routes via dedicated Douyin-Video lane)
     "feishu.cn", "feishu.net", "larksuite.com", "larkoffice.com",
-    "douyin.com", "iesdouyin.com", "douyinvod.com", "douyincdn.com", "douyinpic.com", "douyinstatic.com",
-    "douyinliving.com", "douyinec.com", "douyinact.com", "douyinfe.com", "idouyinvod.com",
-    "zjcdn.com", "zijieapi.com", "amemv.com", "bdurl.net", "snssdk.com", "pstatp.com", "searchpstatp.com",
+    "zijieapi.com", "amemv.com", "bdurl.net", "snssdk.com", "pstatp.com", "searchpstatp.com",
     "byteimg.com", "bytedance.com", "bytegecko.com", "bytegoofy.com", "bytescm.com", "bytetos.com",
-    "bytefcdnrd.com", "bytecdntp.com", "bytedcdn.com", "byted-static.com", "byteeffecttos.com",
+    "bytecdntp.com", "bytedcdn.com", "byted-static.com", "byteeffecttos.com",
     "bytehwm.com", "bytetcc.com", "bytednsdoc.com", "bytevcloudapi.com", "ibytedapm.com",
-    "smtcdns.com", "jomodns.com", "ctcdn.com.cn", "yhgfb-cn-static.com", "applogcdn.com",
+    "yhgfb-cn-static.com", "applogcdn.com",
     "ecombdimg.com", "ecombdstatic.com", "ecombdapi.com",
-    "toutiaostatic.com", "toutiaoimg.com", "toutiaovod.com",
-    "huoshanvod.com", "huoshanimg.com", "huoshanstatic.com",
-    "ixigua.com", "ixiguavod.com", "bdxiguavod.com", "bdxiguastatic.com", "bdxiguaimg.com",
-    "volcvideo.com", "volccdn.com", "volcimagex.com", "ndcpp.com", "feelgood.cn", "jianying.com",
+    "toutiaostatic.com", "toutiaoimg.com",
+    "huoshanimg.com", "huoshanstatic.com",
+    "ixigua.com", "bdxiguastatic.com", "bdxiguaimg.com",
+    "volccdn.com", "volcimagex.com", "ndcpp.com", "feelgood.cn", "jianying.com",
     "xhscdn.com", "kuaishou.com", "yximgs.com",
     "qq.com", "gtimg.com", "myqcloud.com", "qpic.cn", "weibo.com", "zhihu.com", "baidu.com", "bdstatic.com",
     # Domestic Chinese LLM Platforms using .com (zero 250ms US detour)
@@ -125,9 +135,8 @@ CN_DOMESTIC_EXTRA_PROCS = (
     # Qianniu Seller Workbench & Alibaba Guard Suite
     "AliWorkbench.exe", "AliRender.exe", "AliApp.exe", "Qianniu.exe",
     "AlibabaProtect.exe", "AlibabaProtectCon.exe", "AliProtectUpdate.exe",
-    # Domestic Office, IM, Media, Live-Streaming, Input & Cloud Drives
+    # Domestic Office, IM, Media, Input & Cloud Drives (Douyin procs route via DOUYIN_VIDEO_PROCS)
     "Feishu.exe", "Lark.exe", "DingTalk.exe",
-    "douyin.exe", "douyin_tray.exe", "douyin_guard.exe", "webcast_mate.exe", "MediaSDK_Server.exe",
     "Doubao.exe", "ImeService.exe", "jimeng-novel.exe", "JianyingPro.exe",
     "qianwen.exe", "yuanbao.exe", "stepfun-desktop.exe", "WXRead.exe",
     "BaiduNetdisk.exe", "BaiduNetdiskHost.exe", "baidunetdiskhost.exe", "BaiduNetdiskUnite.exe", "YunDetectService.exe",
@@ -503,6 +512,9 @@ def main():
     uu_target = "CN-Domestic"
     uu_proxies = ["DIRECT"]
     oh_proxies = ["DIRECT", "US-Workhorse"]
+    dy_auto_proxies = ["DIRECT"]
+    dy_select_proxies = ["DIRECT"]
+    has_cn_pure = False
     ts_direct_target = "DIRECT"
     if enable_hl:
         extra_proxies.append({"name": "TS-Direct", "type": "direct", "interface-name": "Tailscale"})
@@ -525,12 +537,15 @@ def main():
                 "proxies": [raw_name, "TS-Direct"],
             })
         if isinstance(homelab.get("cn_pure_proxy"), dict):
+            has_cn_pure = True
             extra_proxies.append(homelab["cn_pure_proxy"])
             cn_dom_proxies.append(homelab["cn_pure_proxy"]["name"])
             cn_geo_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
             uu_target = "CN-UU-FastPath"
             uu_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
             oh_proxies = ["DIRECT", homelab["cn_pure_proxy"]["name"]]
+            dy_auto_proxies = [homelab["cn_pure_proxy"]["name"], "DIRECT"]
+            dy_select_proxies = ["Douyin-GZ-Auto", "DIRECT"]
     global_direct_proxies.append("US-Workhorse-Auto")
 
     extra_hosts = homelab.get("extra_hosts") if (enable_hl and isinstance(homelab.get("extra_hosts"), dict)) else {}
@@ -540,22 +555,25 @@ def main():
         "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
         "*.weixin.qq.com", "+.weixin.qq.com", "+.wechat.com", "+.wx.qq.com",
         "+.qpic.cn", "+.qlogo.cn", "+.servicewechat.com", "+.gtimg.cn", "+.tenpay.com",
-        # High-bandwidth domestic video, live-streaming & PCDN static CDNs (real IP avoids Fake-IP + 757ms DoH stall on every video swipe)
-        "+.douyin.com", "+.douyinvod.com", "+.douyincdn.com", "+.douyinpic.com", "+.douyinstatic.com",
-        "+.douyinliving.com", "+.douyinec.com", "+.douyinact.com", "+.douyinfe.com", "+.idouyinvod.com",
-        "+.iesdouyin.com", "+.zjcdn.com", "+.zijieapi.com", "+.snssdk.com", "+.amemv.com",
+        # High-bandwidth domestic non-Douyin static CDNs (real IP avoids Fake-IP latency)
+        "+.zijieapi.com", "+.snssdk.com", "+.amemv.com",
         "+.byteimg.com", "+.bytedance.com", "+.bytegecko.com", "+.bytegoofy.com", "+.bytescm.com", "+.bytetos.com",
-        "+.bytefcdnrd.com", "+.bytecdntp.com", "+.bytedcdn.com", "+.byted-static.com", "+.byteeffecttos.com",
+        "+.bytecdntp.com", "+.bytedcdn.com", "+.byted-static.com", "+.byteeffecttos.com",
         "+.bytehwm.com", "+.bytetcc.com", "+.bytednsdoc.com", "+.bytevcloudapi.com", "+.ibytedapm.com",
-        "+.smtcdns.com", "+.jomodns.com", "+.ctcdn.com.cn", "+.yhgfb-cn-static.com", "+.applogcdn.com",
+        "+.yhgfb-cn-static.com", "+.applogcdn.com",
         "+.ecombdimg.com", "+.ecombdstatic.com", "+.ecombdapi.com",
-        "+.toutiaostatic.com", "+.toutiaoimg.com", "+.toutiaovod.com",
-        "+.huoshanvod.com", "+.huoshanimg.com", "+.huoshanstatic.com",
-        "+.ixigua.com", "+.ixiguavod.com", "+.bdxiguavod.com", "+.bdxiguastatic.com", "+.bdxiguaimg.com",
-        "+.volcvideo.com", "+.volccdn.com", "+.volcimagex.com", "+.ndcpp.com", "+.feelgood.cn",
+        "+.toutiaostatic.com", "+.toutiaoimg.com",
+        "+.huoshanimg.com", "+.huoshanstatic.com",
+        "+.ixigua.com", "+.bdxiguastatic.com", "+.bdxiguaimg.com",
+        "+.volccdn.com", "+.volcimagex.com", "+.ndcpp.com", "+.feelgood.cn",
         "+.bdurl.net", "+.pstatp.com", "+.searchpstatp.com",
         "+.bilivideo.com", "+.hdslb.com", "+.xhscdn.com", "+.alicdn.com", "+.yximgs.com",
     ]
+    # Only keep Douyin video/PCDN domains in fake-ip-filter when cn_pure_proxy is NOT configured (direct-only friends).
+    # When cn_pure_proxy IS configured, keeping Douyin domains on Fake-IP + exit-side DoH (#Douyin-Video) eliminates
+    # HK->GZ->HK DNS hairpinning on TUN sockets while keeping :7897 remote-DNS resolution clean.
+    if not has_cn_pure:
+        base_fif.extend([f"+.{d}" for d in DOUYIN_VIDEO_DOMAINS])
     # Deduplicate while preserving order
     base_fif = list(dict.fromkeys(base_fif))
     if enable_hl:
@@ -581,11 +599,18 @@ def main():
     if enable_hl:
         for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
             ns_policy[dom] = ["https://223.5.5.5/dns-query#CN-Domestic"]
-        if isinstance(homelab.get("cn_pure_proxy"), dict):
+        if has_cn_pure:
             for dom in MAINLAND_GEO_DOMAINS:
                 ns_policy[f"+.{dom}"] = [
                     "https://223.5.5.5/dns-query#CN-Mainland-Geo",
                     "https://doh.pub/dns-query#CN-Mainland-Geo",
+                ]
+            # Exit-side DNS for Douyin-Video: resolves via GZ Mobile when Douyin-GZ-Auto is active (zero HK->GZ->HK hairpin),
+            # and seamlessly resolves via local ISP when user toggles Douyin-Video to DIRECT.
+            for dom in DOUYIN_VIDEO_DOMAINS:
+                ns_policy[f"+.{dom}"] = [
+                    "https://223.5.5.5/dns-query#Douyin-Video",
+                    "https://doh.pub/dns-query#Douyin-Video",
                 ]
 
     rules_list = list(TAILSCALE_RULE0_DIRECT)
@@ -636,13 +661,14 @@ def main():
         "PROCESS-NAME,OnceHuman.exe,OnceHuman-Region",
         "PROCESS-NAME,CCMini.exe,OnceHuman-Region",
         # Block broken cross-border QUIC (UDP:443) specifically on Douyin/PCDN video & live streams so player uses instant multi-stream TCP TLS 1.3
-        "AND,((OR,((PROCESS-NAME,douyin.exe),(DOMAIN-SUFFIX,douyinvod.com),(DOMAIN-SUFFIX,douyincdn.com),(DOMAIN-SUFFIX,douyinliving.com),(DOMAIN-SUFFIX,bytefcdnrd.com),(DOMAIN-SUFFIX,smtcdns.com),(DOMAIN-SUFFIX,zjcdn.com))),(NETWORK,udp),(DST-PORT,443)),REJECT",
+        "AND,((OR,((PROCESS-NAME,douyin.exe),(PROCESS-NAME,douyin_tray.exe),(DOMAIN-SUFFIX,douyinvod.com),(DOMAIN-SUFFIX,douyincdn.com),(DOMAIN-SUFFIX,douyinliving.com),(DOMAIN-SUFFIX,bytefcdnrd.com),(DOMAIN-SUFFIX,smtcdns.com),(DOMAIN-SUFFIX,zjcdn.com),(DOMAIN-SUFFIX,ctcdn.com.cn))),(NETWORK,udp),(DST-PORT,443)),REJECT",
         # Domestic / Direct apps placed ABOVE shared-CDN UU rules & browser UDP:443/STUN/HTTPDNS REJECT
-        # so Douyin (43.109.171.0/24 EdgeOne VIP), NetEase CloudMusic (163.com), WeChat/Feishu/Qianniu never get hijacked into UU DERP relay!
+        # so Douyin (dedicated Douyin-Video lane), NetEase CloudMusic (163.com), WeChat/Feishu/Qianniu never get hijacked into UU DERP relay!
         "PROCESS-NAME,OneDrive.exe,DIRECT",
         "PROCESS-NAME,OneDrive.Sync.Service.exe,DIRECT",
         "PROCESS-NAME,steam.exe,DIRECT",
         "PROCESS-NAME,steamwebhelper.exe,DIRECT",
+        *[f"PROCESS-NAME,{p},Douyin-Video" for p in DOUYIN_VIDEO_PROCS],
         *[f"PROCESS-NAME,{p},CN-Mainland-Geo" for p in MAINLAND_GEO_PROCS],
         *[f"PROCESS-NAME,{p},CN-Domestic" for p in CN_DOMESTIC_EXTRA_PROCS],
         f"PROCESS-NAME,GameViewer.exe,{uu_target}",
@@ -711,6 +737,7 @@ def main():
         "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
+        *[f"DOMAIN-SUFFIX,{d},Douyin-Video" for d in DOUYIN_VIDEO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},CN-Mainland-Geo" for d in MAINLAND_GEO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},CN-Domestic" for d in CN_DOMESTIC_EXTRA_DOMAINS],
         "DOMAIN-SUFFIX,bilibili.com,CN-Domestic",
@@ -793,7 +820,7 @@ function main(config, profileName) {{
   if (config.dns) {{
     config.dns["use-hosts"] = true;
     config.dns["ipv6"] = false;
-    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright/i.test(String(d))));
+    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright{('|douyin|zjcdn|bytefcdnrd|smtcdns|ctcdn\\.com\\.cn|jomodns|toutiaovod|huoshanvod|ixiguavod|bdxiguavod|volcvideo') if has_cn_pure else ''}/i.test(String(d))));
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);
     config.dns["respect-rules"] = false;
@@ -812,6 +839,8 @@ function main(config, profileName) {{
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Mainland-Geo", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
     {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }},
+    {{ name: "Douyin-GZ-Auto", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(dy_auto_proxies, ensure_ascii=False)} }},
+    {{ name: "Douyin-Video", type: "select", proxies: {json.dumps(dy_select_proxies, ensure_ascii=False)} }},
     {{ name: "OnceHuman-Region", type: "select", proxies: {json.dumps(oh_proxies, ensure_ascii=False)} }},
     ...{json.dumps(extra_groups, ensure_ascii=False)}
   ];
@@ -838,6 +867,7 @@ function main(config, profileName) {{
 
     prev_cn_choice = "DIRECT"
     prev_oh_choice = "DIRECT"
+    prev_dy_choice = dy_select_proxies[0]
     try:
         raw_cn = mihomo_control_call("GET", "/proxies/CN-Domestic", secret, ec_http)
         body_cn = raw_cn.split("\r\n\r\n", 1)[-1]
@@ -856,6 +886,16 @@ function main(config, profileName) {{
             cand_oh = json.loads(body_oh[i : j + 1]).get("now") or "DIRECT"
             if cand_oh in oh_proxies:
                 prev_oh_choice = cand_oh
+    except Exception:
+        pass
+    try:
+        raw_dy = mihomo_control_call("GET", "/proxies/Douyin-Video", secret, ec_http)
+        body_dy = raw_dy.split("\r\n\r\n", 1)[-1]
+        i, j = body_dy.find("{"), body_dy.rfind("}")
+        if i != -1 and j != -1:
+            cand_dy = json.loads(body_dy[i : j + 1]).get("now") or dy_select_proxies[0]
+            if cand_dy in dy_select_proxies:
+                prev_dy_choice = cand_dy
     except Exception:
         pass
 
@@ -987,6 +1027,15 @@ proxy-groups:
     interval: 60
     lazy: false
     proxies: {json.dumps(uu_proxies, ensure_ascii=False)}
+  - name: Douyin-GZ-Auto
+    type: fallback
+    url: http://connect.rom.miui.com/generate_204
+    interval: 60
+    lazy: false
+    proxies: {json.dumps(dy_auto_proxies, ensure_ascii=False)}
+  - name: Douyin-Video
+    type: select
+    proxies: {json.dumps(dy_select_proxies, ensure_ascii=False)}
   - name: OnceHuman-Region
     type: select
     proxies: {json.dumps(oh_proxies, ensure_ascii=False)}{ex_grp_yaml}
@@ -1027,12 +1076,15 @@ rules:
         mihomo_control_call("PUT", "/proxies/CN-Domestic", secret, ec_http, json.dumps({"name": prev_cn_choice}).encode("utf-8"))
     if prev_oh_choice in oh_proxies:
         mihomo_control_call("PUT", "/proxies/OnceHuman-Region", secret, ec_http, json.dumps({"name": prev_oh_choice}).encode("utf-8"))
+    if prev_dy_choice in dy_select_proxies:
+        mihomo_control_call("PUT", "/proxies/Douyin-Video", secret, ec_http, json.dumps({"name": prev_dy_choice}).encode("utf-8"))
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
     # Immediately warm fallback groups so cold reload never leaves a 60s window on unprobed fallback index
     for fb_grp, fb_url in (
         ("Global-Direct-First", "https://www.youtube.com/generate_204"),
         ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),
         ("CN-UU-FastPath", "http://connect.rom.miui.com/generate_204"),
+        ("Douyin-GZ-Auto", "http://connect.rom.miui.com/generate_204"),
     ):
         q_grp = urllib.parse.quote(fb_grp, safe="")
         q_url = urllib.parse.quote(fb_url, safe="")

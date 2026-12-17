@@ -66,13 +66,14 @@ namespace NenexuWpfDashboard
         private static ComboBox cmbDailyNodes;
         private static ProgressBar barPool;
         private static StackPanel listDaily, listProcs;
-        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
+        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.17");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.18");
         private static bool isBusy = false;
         private static bool isSwitching = false;
         private static bool isTogglingOh = false;
+        private static bool isTogglingDy = false;
         private static bool repairRunning = false;
         private static bool suppressComboEvent = false;
         private static bool userSelectionDirty = false;
@@ -86,8 +87,8 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4.16 · 精准去重归因版 (Ctrl+Alt+Q)'
-        Width='1040' Height='750' MinWidth='900' MinHeight='620'
+        Title='NENEXU 200G 流量看板 v2.4.18 · 精准去重归因版 (Ctrl+Alt+Q)'
+        Width='1060' Height='775' MinWidth='920' MinHeight='640'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
         FontFamily='Microsoft YaHei UI' TextOptions.TextFormattingMode='Display' UseLayoutRounding='True'>
@@ -262,25 +263,31 @@ namespace NenexuWpfDashboard
             </Border>
         </Grid>
 
-        <!-- Row 5: Footer -->
-        <Grid Grid.Row='5' Margin='0,12,0,0'>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width='*'/>
-                <ColumnDefinition Width='Auto'/>
-            </Grid.ColumnDefinitions>
-            <TextBlock Name='TxtFooterStatus' Grid.Column='0' VerticalAlignment='Center' FontSize='12' Foreground='#94A3B8' Margin='0,0,12,0' TextTrimming='CharacterEllipsis'
+        <!-- Row 5: Footer (2-Row Balanced Layout: Full-Width Status + Left Route Toggles / Right Actions) -->
+        <StackPanel Grid.Row='5' Margin='0,12,0,0'>
+            <TextBlock Name='TxtFooterStatus' FontSize='12' Foreground='#94A3B8' Margin='0,0,0,8' TextTrimming='CharacterEllipsis'
                        Text='正在核验双端口状态…'/>
-            <StackPanel Grid.Column='1' Orientation='Horizontal'>
-                <Button Name='BtnOnceHuman' Content='🎮 七日世界：国际服 (香港直连)' Padding='13,8' Margin='0,0,10,0' Visibility='Collapsed'
-                        Background='#0D9488' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                <Button Name='BtnClaudeWeb' Content='打开 Claude 防漏专窗' Padding='13,8' Margin='0,0,10,0'
-                        Background='#059669' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                <Button Name='BtnClaudeCli' Content='打开 Claude Code 终端' Padding='13,8' Margin='0,0,10,0'
-                        Background='#2563EB' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                <Button Name='BtnRepair' Content='一键自检修复' Padding='13,8'
-                        Background='#334155' Foreground='#E2E8F0' FontSize='12.5' BorderThickness='0' Cursor='Hand'/>
-            </StackPanel>
-        </Grid>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width='*'/>
+                    <ColumnDefinition Width='Auto'/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column='0' Orientation='Horizontal' HorizontalAlignment='Left'>
+                    <Button Name='BtnDouyin' Content='🎵 抖音：广州专线 (防卡顿)' Padding='13,8' Margin='0,0,10,0' Visibility='Collapsed'
+                            Background='#E11D48' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                    <Button Name='BtnOnceHuman' Content='🎮 七日世界：国际服 (香港直连)' Padding='13,8' Margin='0,0,10,0' Visibility='Collapsed'
+                            Background='#0D9488' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                </StackPanel>
+                <StackPanel Grid.Column='1' Orientation='Horizontal' HorizontalAlignment='Right'>
+                    <Button Name='BtnClaudeWeb' Content='打开 Claude 防漏专窗' Padding='13,8' Margin='0,0,10,0'
+                            Background='#059669' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                    <Button Name='BtnClaudeCli' Content='打开 Claude Code 终端' Padding='13,8' Margin='0,0,10,0'
+                            Background='#2563EB' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                    <Button Name='BtnRepair' Content='一键自检修复' Padding='13,8'
+                            Background='#334155' Foreground='#E2E8F0' FontSize='12.5' BorderThickness='0' Cursor='Hand'/>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
     </Grid>
 </Window>";
 
@@ -359,6 +366,73 @@ namespace NenexuWpfDashboard
                     isBusy = false;
                     btnRefresh.Content = "立即刷新并验真";
                     if (parsed != null) RenderData(parsed);
+                }));
+            });
+        }
+
+        private static void ApplyDouyinUi(Dictionary<string, object> dy)
+        {
+            if (btnDouyin == null) return;
+            bool avail = dy != null && dy.ContainsKey("available") && Convert.ToBoolean(dy["available"]);
+            if (!avail)
+            {
+                btnDouyin.Visibility = Visibility.Collapsed;
+                return;
+            }
+            btnDouyin.Visibility = Visibility.Visible;
+            if (isTogglingDy) return;
+            string mode = GetStr(dy, "mode", "direct");
+            string lbl = GetStr(dy, "label", mode == "gz" ? "🎵 抖音：广州专线 (防卡顿)" : "🎵 抖音：本地直连");
+            string tip = GetStr(dy, "tooltip", "");
+            btnDouyin.Content = lbl;
+            if (mode == "gz") btnDouyin.Background = BrushHex("#E11D48");
+            else if (mode == "gz_fallback") btnDouyin.Background = BrushHex("#B45309");
+            else btnDouyin.Background = BrushHex("#4F46E5");
+            if (!string.IsNullOrEmpty(tip)) btnDouyin.ToolTip = tip;
+        }
+
+        private static void ToggleDouyinRegion()
+        {
+            if (isTogglingDy || repairRunning) return;
+            isTogglingDy = true;
+            btnDouyin.IsEnabled = false;
+            btnDouyin.Content = "🎵 正在秒切抖音线路...";
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Dictionary<string, object> res = null;
+                try
+                {
+                    res = RunPythonJson("--toggle-douyin", 8000);
+                }
+                catch (Exception ex)
+                {
+                    res = new Dictionary<string, object>();
+                    res["ok"] = false;
+                    res["error"] = ex.Message;
+                }
+
+                win.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    isTogglingDy = false;
+                    btnDouyin.IsEnabled = true;
+                    bool ok = res != null && res.ContainsKey("ok") && Convert.ToBoolean(res["ok"]);
+                    if (ok)
+                    {
+                        ApplyDouyinUi(res);
+                        string mode = GetStr(res, "mode", "direct");
+                        int closed = (int)GetDbl(res, "closed_conns", 0);
+                        txtFooterStatus.Text = (mode == "gz" || mode == "gz_fallback")
+                            ? string.Format("🎵 抖音已秒切至【广州移动纯净网 · 断线自动兜底直连】（已重置 {0} 条旧连接 · 网盘/千牛/AI零影响）", closed)
+                            : string.Format("🎵 抖音已秒切至【本地宽带直连】（已重置 {0} 条旧连接 · 适合内地出差 · AI零影响）", closed);
+                        txtFooterStatus.Foreground = BrushHex((mode == "gz" || mode == "gz_fallback") ? "#FB7185" : "#818CF8");
+                    }
+                    else
+                    {
+                        string err = GetStr(res, "error", "切换抖音线路失败，请点击右下角『一键自检修复』。");
+                        MessageBox.Show(err, "抖音线路切换提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        TriggerRefresh(false);
+                    }
                 }));
             });
         }
@@ -574,6 +648,10 @@ namespace NenexuWpfDashboard
                 ? (Dictionary<string, object>)d["once_human"] : null;
             ApplyOnceHumanUi(oh);
 
+            var dy = (d.ContainsKey("douyin_video") && d["douyin_video"] is Dictionary<string, object>)
+                ? (Dictionary<string, object>)d["douyin_video"] : null;
+            ApplyDouyinUi(dy);
+
             txtFooterStatus.Text = sysOk
                 ? string.Format("7898住宅: {0}  ·  7897美区: {1}", p7898, p7897)
                 : string.Format("7898住宅: {0}  ·  系统代理待修复: {1}", p7898, sysProxy);
@@ -739,6 +817,7 @@ namespace NenexuWpfDashboard
             listProcs = (StackPanel)win.FindName("ListProcs");
             btnRefresh = (Button)win.FindName("BtnRefresh");
             btnOtaUpdate = (Button)win.FindName("BtnOtaUpdate");
+            btnDouyin = (Button)win.FindName("BtnDouyin");
             btnOnceHuman = (Button)win.FindName("BtnOnceHuman");
             btnClaudeWeb = (Button)win.FindName("BtnClaudeWeb");
             btnClaudeCli = (Button)win.FindName("BtnClaudeCli");
@@ -747,6 +826,7 @@ namespace NenexuWpfDashboard
             cmbDailyNodes.SelectionChanged += delegate { if (!suppressComboEvent) userSelectionDirty = true; };
             btnRefresh.Click += delegate { userSelectionDirty = false; TriggerRefresh(true); };
             btnSwitchDaily.Click += (s, e) => SwitchDailyNodeSelected();
+            btnDouyin.Click += (s, e) => ToggleDouyinRegion();
             btnOnceHuman.Click += (s, e) => ToggleOnceHumanRegion();
             btnClaudeWeb.Click += (s, e) =>
             {
