@@ -1883,6 +1883,10 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
             ensure_tun_healthy(force=False, state=state)
         except Exception:
             pass
+        try:
+            ensure_ts_net_direct_healthy(state=state)
+        except Exception:
+            pass
         ensure_optional_homelab_hooks(state)
         active_daily = guard_us_pool_high_inertia()
         state["velocore_us_node"] = active_daily
@@ -2209,6 +2213,46 @@ def ensure_tun_healthy(force: bool = False, state: dict = None) -> dict:
         "patch_code": patch_code,
         "after_code": after_code,
     }
+
+
+def ensure_ts_net_direct_healthy(force: bool = False, state: dict = None) -> dict:
+    """Self-heals stale clash-verge-service boot snapshots where running Mihomo reverted `ts.net` to DIRECT
+    even though on-disk `clash-verge.yaml` has `DOMAIN-SUFFIX,ts.net,TS-Direct`."""
+    now = time.time()
+    if (not force) and isinstance(state, dict) and (now - float(state.get("tsnet_check_ts", 0)) < 90.0):
+        return {"skipped": True, "reason": "interval"}
+    if isinstance(state, dict):
+        state["tsnet_check_ts"] = now
+
+    rules_data, code = mihomo_pipe_request("GET", "/rules")
+    if not rules_data or code != 200:
+        return {"ok": False, "skipped": True, "reason": "mihomo_unavailable"}
+
+    ts_rule = next(
+        (r for r in (rules_data.get("rules") or []) if str(r.get("payload", "")).lower() == "ts.net"),
+        None,
+    )
+    if not ts_rule or str(ts_rule.get("proxy", "")) != "DIRECT":
+        return {"ok": True, "healed": False, "proxy": ts_rule.get("proxy") if ts_rule else None}
+
+    cv_yaml = os.path.join(get_clash_verge_dir(), "clash-verge.yaml")
+    if not os.path.isfile(cv_yaml):
+        return {"ok": False, "healed": False, "reason": "missing_clash_verge_yaml"}
+    try:
+        with open(cv_yaml, "r", encoding="utf-8", errors="ignore") as f:
+            rt_yaml = f.read()
+    except Exception:
+        return {"ok": False, "healed": False, "reason": "read_failed"}
+    if "DOMAIN-SUFFIX,ts.net,TS-Direct" not in rt_yaml:
+        return {"ok": True, "healed": False, "reason": "disk_not_ts_direct"}
+
+    if (not force) and isinstance(state, dict) and (now - float(state.get("tsnet_heal_ts", 0)) < 180.0):
+        return {"ok": False, "healed": False, "reason": "cooldown"}
+    if isinstance(state, dict):
+        state["tsnet_heal_ts"] = now
+
+    _, reload_code = mihomo_pipe_request("PUT", "/configs?force=true", {"payload": rt_yaml})
+    return {"ok": reload_code in (200, 204), "healed": reload_code in (200, 204), "reload_code": reload_code}
 
 
 def run_background_daemon():

@@ -60,6 +60,41 @@ class TestTsNetRouting(unittest.TestCase):
                     f"StopBleed +.ts.net policy must not race public DNS ({pub}); got {ns_list}",
                 )
 
+    def test_patrol_guard_self_heals_stale_boot_ts_net_direct_rule(self):
+        import importlib.util
+        import tempfile
+        from unittest import mock
+
+        patrol_path = os.path.join(REPO_ROOT, "pc-guard", "Patrol-QuotaGuard.py")
+        spec = importlib.util.spec_from_file_location("patrol_guard_test", patrol_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            yaml_body = 'rules:\n  - "DOMAIN-SUFFIX,ts.net,TS-Direct"\n'
+            with open(os.path.join(td, "clash-verge.yaml"), "w", encoding="utf-8") as f:
+                f.write(yaml_body)
+            calls = []
+
+            def fake_pipe(method="GET", path="/connections", body_obj=None):
+                calls.append((method, path, body_obj))
+                if method == "GET" and path == "/rules":
+                    return ({"rules": [{"type": "DomainSuffix", "payload": "ts.net", "proxy": "DIRECT"}]}, 200)
+                if method == "PUT" and path == "/configs?force=true":
+                    return (None, 204)
+                return (None, 404)
+
+            with mock.patch.object(mod, "mihomo_pipe_request", side_effect=fake_pipe), mock.patch.object(
+                mod, "get_clash_verge_dir", return_value=td
+            ):
+                res = mod.ensure_ts_net_direct_healthy(force=True, state={})
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["healed"])
+            self.assertEqual(res["reload_code"], 204)
+            self.assertEqual(calls[1][0], "PUT")
+            self.assertEqual(calls[1][1], "/configs?force=true")
+            self.assertEqual(calls[1][2], {"payload": yaml_body})
+
 
 if __name__ == "__main__":
     unittest.main()
