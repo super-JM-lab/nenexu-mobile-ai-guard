@@ -54,6 +54,7 @@ _LAST_HEALTH_CHECK_TS = 0.0
 _ACTIVE_FAIL_STREAK = 0
 _LAST_TUN_CHECK_TS = 0.0
 _LAST_TUN_HEAL_TS = 0.0
+_LAST_STAGE2_HEAL_TS = 0.0
 _TUN_FAIL_STREAK = 0
 _MIHOMO_DOWN_UNTIL = 0.0
 _LAST_CV_LAUNCH_TS = 0.0
@@ -1397,6 +1398,7 @@ def switch_daily_node(target_query: str):
 
 
 def ensure_mihomo_3lane_guard():
+    global _LAST_STAGE2_HEAL_TS
     px_data = query_mihomo_pipe("/proxies")
     if not px_data or "proxies" not in px_data:
         return False
@@ -1404,13 +1406,59 @@ def ensure_mihomo_3lane_guard():
     cfg_data = query_mihomo_pipe("/configs") or {}
     tun_on = bool((cfg_data.get("tun") or {}).get("enable", False))
     has_legacy_hijack = "NENEXU-Quota-Mode" in px_map or "NENEXU-Residential-Mode" in px_map
-    if "US-Workhorse" in px_map and "US-Workhorse-Auto" in px_map and "CN-Domestic" in px_map and tun_on and not has_legacy_hijack:
+
+    homelab = load_homelab_cfg()
+    enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    has_cn_pure = enable_hl and isinstance(homelab.get("cn_pure_proxy"), dict) and bool((homelab.get("cn_pure_proxy") or {}).get("name"))
+
+    required_groups = [
+        "US-Workhorse",
+        "US-Workhorse-Auto",
+        "CN-Domestic",
+        "CN-Mainland-Geo",
+        "Global-Direct-First",
+        "Douyin-Video",
+        "OnceHuman-Region",
+    ]
+    if has_cn_pure:
+        required_groups.append("Douyin-GZ-Auto")
+    groups_ok = all(g in px_map for g in required_groups)
+    if groups_ok and has_cn_pure:
+        dy_all = (px_map.get("Douyin-Video") or {}).get("all") or []
+        if "Douyin-GZ-Auto" not in dy_all:
+            groups_ok = False
+
+    # Verify critical rule integrity so a stale clash_verge_service boot snapshot cannot silently roll back
+    # Douyin-Video isolation or TS-Direct *.ts.net routing after Windows restart.
+    rules_ok = True
+    if groups_ok:
+        rules_data = query_mihomo_pipe("/rules") or {}
+        rules_list = rules_data.get("rules") or []
+        if rules_list:
+            dy_proc_rule_ok = False
+            ts_net_rule_ok = not enable_hl
+            for r in rules_list:
+                rtype = str(r.get("type") or "")
+                rpl = str(r.get("payload") or "").lower()
+                rpx = str(r.get("proxy") or "")
+                if rtype == "ProcessName" and rpl == "douyin.exe" and rpx == "Douyin-Video":
+                    dy_proc_rule_ok = True
+                if enable_hl and rtype == "DomainSuffix" and rpl == "ts.net" and rpx == "TS-Direct":
+                    ts_net_rule_ok = True
+            rules_ok = dy_proc_rule_ok and ts_net_rule_ok
+
+    if groups_ok and rules_ok and tun_on and not has_legacy_hijack:
         return True
+
+    now = time.time()
+    if now - _LAST_STAGE2_HEAL_TS < 30.0:
+        return False
+    _LAST_STAGE2_HEAL_TS = now
 
     stage2_script = os.path.join(PANEL_DIR, "stage2_deploy_and_cutover.py")
     if os.path.isfile(stage2_script):
         try:
-            subprocess.run([sys.executable, stage2_script], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=15)
+            subprocess.run([sys.executable, stage2_script], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=25)
             return True
         except Exception:
             pass
@@ -1555,7 +1603,7 @@ def sync_tailscale_exitnode_mode():
     active_ts_ip = get_tailscale_exit_state()
     if active_ts_ip:
         subprocess.run(["tailscale", "set", "--exit-node="], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=6)
-        mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": True, "stack": "Mixed", "auto-route": True, "auto-detect-interface": True}})
+        mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": True, "stack": "gvisor", "auto-route": True, "auto-detect-interface": True}})
         set_windows_sysproxy(True)
         homelab = load_homelab_cfg()
         auto_cn_ips = set(homelab.get("tailscale_exit_auto_cn_ips") or [])
