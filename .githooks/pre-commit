@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+# NENEXU PC Guard — Automated Pre-Commit Hard Gate
+# Activated via: git config core.hooksPath .githooks
+set -e
+
+echo "[pre-commit] Running ts.net DNS & boot-drift self-heal regression tests..."
+if command -v py >/dev/null 2>&1; then
+  py -3.12 -m unittest discover -s pc-guard/tests -p 'test_ts_net_routing.py'
+elif command -v python3 >/dev/null 2>&1; then
+  python3 -m unittest discover -s pc-guard/tests -p 'test_ts_net_routing.py'
+else
+  python -m unittest discover -s pc-guard/tests -p 'test_ts_net_routing.py'
+fi
+echo "[pre-commit] ALL PC-GUARD GATES PASSED."
