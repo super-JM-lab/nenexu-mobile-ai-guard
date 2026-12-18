@@ -2235,7 +2235,7 @@ def ensure_ts_net_direct_healthy(force: bool = False, state: dict = None) -> dic
     if not ts_rule or str(ts_rule.get("proxy", "")) != "DIRECT":
         return {"ok": True, "healed": False, "proxy": ts_rule.get("proxy") if ts_rule else None}
 
-    cv_yaml = os.path.join(get_clash_verge_dir(), "clash-verge.yaml")
+    cv_yaml = os.path.join(resolve_cv_dir(), "clash-verge.yaml")
     if not os.path.isfile(cv_yaml):
         return {"ok": False, "healed": False, "reason": "missing_clash_verge_yaml"}
     try:

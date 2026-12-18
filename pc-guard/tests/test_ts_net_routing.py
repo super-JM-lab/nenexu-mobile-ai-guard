@@ -85,7 +85,7 @@ class TestTsNetRouting(unittest.TestCase):
                 return (None, 404)
 
             with mock.patch.object(mod, "mihomo_pipe_request", side_effect=fake_pipe), mock.patch.object(
-                mod, "get_clash_verge_dir", return_value=td
+                mod, "resolve_cv_dir", return_value=td
             ):
                 res = mod.ensure_ts_net_direct_healthy(force=True, state={})
             self.assertTrue(res["ok"])
