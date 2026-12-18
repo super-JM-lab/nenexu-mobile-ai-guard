@@ -5,7 +5,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.os.Build;
+import java.util.List;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
@@ -226,11 +228,52 @@ public final class ReleaseBusOta {
         }
     }
 
+    public static int cleanupCachedOtaApks(Context ctx) {
+        int removed = 0;
+        File dir = new File(ctx.getCacheDir(), "release-bus-ota");
+        if (!dir.isDirectory()) return 0;
+        File[] list = dir.listFiles();
+        if (list == null) return 0;
+        for (File f : list) {
+            if (f.isFile()) {
+                String lower = f.getName().toLowerCase();
+                if ((lower.endsWith(".apk") || lower.endsWith(".part")) && f.delete()) {
+                    removed++;
+                }
+            }
+        }
+        return removed;
+    }
+
+    public static int abandonStaleSessions(PackageInstaller pi, String targetPackageName) {
+        int abandoned = 0;
+        try {
+            List<PackageInstaller.SessionInfo> sessions = pi.getMySessions();
+            if (sessions == null) return 0;
+            for (PackageInstaller.SessionInfo info : sessions) {
+                if (info == null) continue;
+                String pkg = info.getAppPackageName();
+                if (pkg == null || pkg.isEmpty() || pkg.equals(targetPackageName)) {
+                    try {
+                        pi.abandonSession(info.getSessionId());
+                        abandoned++;
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+        return abandoned;
+    }
+
     public static void installApkViaSession(Context ctx, File apkFile) throws Exception {
-        PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
+        Context appCtx = ctx.getApplicationContext();
+        PackageInstaller pi = appCtx.getPackageManager().getPackageInstaller();
+        abandonStaleSessions(pi, appCtx.getPackageName());
+
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                 PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(ctx.getPackageName());
+        params.setAppPackageName(appCtx.getPackageName());
+        params.setSize(apkFile.length());
+        params.setInstallReason(PackageManager.INSTALL_REASON_USER);
         int sessionId = pi.createSession(params);
         PackageInstaller.Session session = null;
         try {
@@ -242,11 +285,11 @@ public final class ReleaseBusOta {
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 session.fsync(out);
             }
-            Intent callbackIntent = new Intent(ctx, OtaInstallReceiver.class);
+            Intent callbackIntent = new Intent(appCtx, OtaInstallReceiver.class);
             callbackIntent.setAction(OtaInstallReceiver.ACTION_INSTALL_STATUS);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
-            PendingIntent statusPi = PendingIntent.getBroadcast(ctx, sessionId, callbackIntent, flags);
+            PendingIntent statusPi = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, flags);
             session.commit(statusPi.getIntentSender());
         } catch (Exception e) {
             try { pi.abandonSession(sessionId); } catch (Throwable ignored) {}
