@@ -125,6 +125,7 @@ dns:
     "+.claude.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.auth.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.graph.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
@@ -716,6 +717,7 @@ rules:
   - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
   - "DOMAIN-SUFFIX,muse.ai,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,hatch-api.meta.ai,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,auth.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,graph.meta.com,🇺🇸 AI 纯净住宅铁锁仓"

@@ -129,6 +129,7 @@ def main():
     )
     for ai_pkg in (
         "com.anthropic.claude",
+        "com.facebook.aura",
         "com.openai.chatgpt",
         "com.google.android.apps.bard",
         "com.google.android.googlequicksearchbox",

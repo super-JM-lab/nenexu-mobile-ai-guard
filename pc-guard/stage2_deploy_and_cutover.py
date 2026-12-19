@@ -601,7 +601,7 @@ def main():
     }
     for d in PROBE_ECHO_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
-    for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "muse.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
+    for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "muse.ai", "hatch-api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -758,6 +758,7 @@ def main():
         "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
         "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
+        "DOMAIN-SUFFIX,hatch-api.meta.ai,ATT-Residential",
         "DOMAIN-SUFFIX,auth.meta.com,ATT-Residential",
         "DOMAIN-SUFFIX,accountscenter.meta.com,ATT-Residential",
         "DOMAIN-SUFFIX,graph.meta.com,ATT-Residential",
