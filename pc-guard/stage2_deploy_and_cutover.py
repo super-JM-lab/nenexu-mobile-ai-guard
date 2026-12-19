@@ -442,11 +442,12 @@ def upgrade_headless_netguard() -> bool:
     for p_us in ("Antigravity.exe", "language_server.exe", "language_server_windows_x64.exe", "Gemini.exe", "GeminiAppLauncher.exe", "GeminiConnector.exe", "GeminiCrashpadHandler.exe", "ChatGPT.exe", "Codex.exe", "codex.exe", "opencode.exe", "openclaw.exe", "amp.exe", "omp.exe", "Cursor.exe", "Windsurf.exe"):
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
-    for d_m in ("muse.ai", "auth.meta.com", "accountscenter.meta.com"):
+    muse_target = "Muse-US-Auto" if "name: Muse-US-Auto" in txt else "US-Workhorse"
+    for d_m in ("muse.ai", "hatch-api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
         if f"DOMAIN-SUFFIX,{d_m}," not in txt:
-            inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},ATT-Residential"')
+            inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},{muse_target}"')
     if "DOMAIN,ai.meta.com," not in txt:
-        inject_rules.append('  - "DOMAIN,ai.meta.com,ATT-Residential"')
+        inject_rules.append(f'  - "DOMAIN,ai.meta.com,{muse_target}"')
     for d in PROBE_ECHO_DOMAINS:
         r_str = f'  - "DOMAIN-SUFFIX,{d},US-Workhorse"'
         if f"DOMAIN-SUFFIX,{d},US-Workhorse" not in txt:
@@ -601,9 +602,11 @@ def main():
     }
     for d in PROBE_ECHO_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
-    for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "muse.ai", "hatch-api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
+    for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
+    for d in ("muse.ai", "hatch-api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
+        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
+    ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
     if has_hk_home:
@@ -655,12 +658,12 @@ def main():
         "IN-PORT,7898,ATT-Residential",
         "PROCESS-NAME,Claude.exe,ATT-Residential",
         "PROCESS-NAME,claude.exe,ATT-Residential",
-        "PROCESS-PATH-REGEX,(?i).*Facebook.*Muse.*,ATT-Residential",
-        "PROCESS-NAME,Muse.Root.exe,ATT-Residential",
-        "PROCESS-NAME,Muse.ChromeHost.exe,ATT-Residential",
-        "PROCESS-NAME,Muse.FileWorker.exe,ATT-Residential",
-        "PROCESS-NAME,Muse.exe,ATT-Residential",
-        "PROCESS-NAME,MetaMuse.exe,ATT-Residential",
+        "PROCESS-PATH-REGEX,(?i).*Facebook.*Muse.*,Muse-US-Auto",
+        "PROCESS-NAME,Muse.Root.exe,Muse-US-Auto",
+        "PROCESS-NAME,Muse.ChromeHost.exe,Muse-US-Auto",
+        "PROCESS-NAME,Muse.FileWorker.exe,Muse-US-Auto",
+        "PROCESS-NAME,Muse.exe,Muse-US-Auto",
+        "PROCESS-NAME,MetaMuse.exe,Muse-US-Auto",
         "PROCESS-NAME,parsecd.exe,DIRECT",
         "PROCESS-NAME,pservice.exe,DIRECT",
         "PROCESS-NAME,ToDesk.exe,DIRECT",
@@ -757,13 +760,13 @@ def main():
         "DOMAIN-SUFFIX,claude.com,ATT-Residential",
         "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
-        "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
-        "DOMAIN-SUFFIX,hatch-api.meta.ai,ATT-Residential",
-        "DOMAIN-SUFFIX,auth.meta.com,ATT-Residential",
-        "DOMAIN-SUFFIX,accountscenter.meta.com,ATT-Residential",
-        "DOMAIN-SUFFIX,graph.meta.com,ATT-Residential",
-        "DOMAIN,ai.meta.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
+        "DOMAIN-SUFFIX,muse.ai,Muse-US-Auto",
+        "DOMAIN-SUFFIX,hatch-api.meta.ai,Muse-US-Auto",
+        "DOMAIN-SUFFIX,auth.meta.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,accountscenter.meta.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,graph.meta.com,Muse-US-Auto",
+        "DOMAIN,ai.meta.com,Muse-US-Auto",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},Douyin-Video" for d in DOUYIN_VIDEO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},CN-Mainland-Geo" for d in MAINLAND_GEO_DOMAINS],
@@ -867,10 +870,11 @@ function main(config, profileName) {{
   }}
 
   const whNames = {json.dumps([p["name"] for p in workhorse_nodes] + extra_wh_names, ensure_ascii=False)};
-  const attWithWhFallback = Array.from(new Set([...attFallbackList, ...whNames]));
+  const museUsFallback = Array.from(new Set([...attFallbackList, ...whNames]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
-    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attWithWhFallback }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
+    {{ name: "Muse-US-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 90, lazy: false, proxies: museUsFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
@@ -945,7 +949,7 @@ function main(config, profileName) {{
 
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
     wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
-    att_with_wh_names = list(dict.fromkeys([*att_names, *wh_names]))
+    muse_us_names = list(dict.fromkeys([*att_names, *wh_names]))
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
     ex_grp_yaml = ""
     for eg in extra_groups:
@@ -1036,7 +1040,13 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 120
     lazy: false
-    proxies: {json.dumps(att_with_wh_names, ensure_ascii=False)}
+    proxies: {json.dumps(att_names, ensure_ascii=False)}
+  - name: Muse-US-Auto
+    type: fallback
+    url: https://www.gstatic.com/generate_204
+    interval: 90
+    lazy: false
+    proxies: {json.dumps(muse_us_names, ensure_ascii=False)}
   - name: US-Workhorse
     type: select
     proxies: {json.dumps(["US-Workhorse-Auto", *wh_names], ensure_ascii=False)}
@@ -1127,6 +1137,8 @@ rules:
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
     # Immediately warm fallback groups so cold reload never leaves a 60s window on unprobed fallback index
     for fb_grp, fb_url in (
+        ("ATT-Residential", "https://www.gstatic.com/generate_204"),
+        ("Muse-US-Auto", "https://www.gstatic.com/generate_204"),
         ("Global-Direct-First", "https://www.youtube.com/generate_204"),
         ("HK-Finance-Lock", "https://www.gstatic.com/generate_204"),
         ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),

@@ -1,11 +1,14 @@
-# 🛡️ NENEXU Mobile & PC AI Guard (v2.7.7 · 全球差旅防漏终局版 · Claude/Meta Muse 全端静态住宅同源锁 + Gemini 桌面版 + YouTube 港陆智能直连 + 内地政务税务纯净通道)
+# 🛡️ NENEXU Mobile & PC AI Guard (v2.7.9 · 全球差旅防漏终局版 · Claude 宁断勿污住宅铁锁 + Meta Muse 智能美区容灾 + Gemini 桌面版 + LIBVIO/港区锁 + YouTube 港陆智能直连)
 
 专为 **多人/多设备共用 200GiB 美国纯净静态住宅专线** 安全使用 **Claude / Meta Muse / ChatGPT / Codex / Gemini (AI Ultra) / Antigravity / Cursor / Windsurf / Grok / Perplexity 及未来新出 AI** 打造的全套防封号、防偷跑止血、零 DNS 泄露与**全球多区域差旅无感分流 + 分应用实时流量对账双端面板**。
 
-## 一、v2.7.0 核心能力（LLM Council 10-Agent 终审 · 朋友共创 100% 脱敏通用版）
+## 一、v2.7.9 核心能力（LLM Council 10-Agent 终审 · 朋友共创 100% 脱敏通用版）
 
-- **电脑端 `pc-guard v2.4.16` 与移动端 `Mobile V5.7` 双端协同防漏闭环**：
-  - **高敏身份与日常算力彻底解耦（`v2.7.7` 补齐 Meta Muse Windows/Android 与 Gemini Windows 桌面版）**：将严查静态家宽/单 IP 锁号的平台——`Claude` 桌面端/`:7898` 专窗与 **`Meta Muse` 全端**（网页 `muse.ai`、核心后端 `hatch-api.meta.ai`、微软商店 Windows 原生版 `Facebook.Muse` / `Muse.Root.exe` 全进程族、Android `com.facebook.aura` 及 Meta 登录授权网关 `auth.meta.com` / `accountscenter.meta.com` / `graph.meta.com` / `ai.meta.com` + 代理侧加密 DoH）独立焊死在 200G 静态住宅专线（零跨 IP 跳变，商店安装包直连下载 0 扣住宅池）；将 **Google Gemini Windows 桌面版 (`Gemini.exe` 全进程族与 `gemini.google`)**、其余 90+ 全球主流 AI、第三方 OAuth/验证依赖、CLI 编程代理及**全部未来 `*.ai` 域名**统一走大流量真美区主力池；电脑端与手机端同步支持 `HK-Finance-Lock`（港区金融/交易所可选家宽锁）与 `Douyin-Video` 独立双态切线。
+- **电脑端 `pc-guard v2.4.19` 与移动端 `Mobile V5.8` 三层 AI 隔离闭环**：
+  - **三层 AI 风险分级与容灾解耦（`v2.7.9` 实现 Claude 宁断勿污 + Meta Muse 到期平滑容灾）**：
+    - **第 1A 层 · `Claude` 严格静态住宅铁锁（`ATT-Residential` / `🇺🇸 AI 纯净住宅铁锁仓` · 宁断勿污 Fail-Closed）**：仅将严查机房/共享 IP 的 `Claude`（桌面端 `Claude.exe`/`claude.exe`、`:7898` 专窗、Android `com.anthropic.claude` 及 `claude.ai` / `anthropic.com` + `#ATT-Residential` DoH）独占绑定在纯净静态住宅节点，**物理剔除一切普通美区大流量节点回退**——一旦静态住宅到期或掉线，内核与 `:7898` 门禁双重阻断连接，绝不偷切普通共享 IP 污染付费账号；
+    - **第 1B 层 · `Meta Muse` 智能美区容灾（`Muse-US-Auto` / `🎭 Muse 美区智能容灾`）**：将 `Meta Muse` 全端（网页 `muse.ai`、核心后端 `hatch-api.meta.ai`、微软商店 Windows 原生版 `Facebook.Muse` / `Muse.Root.exe` 全进程族、Android `com.facebook.aura` 及 Meta 登录授权网关 `auth.meta.com` / `accountscenter.meta.com` / `graph.meta.com` / `ai.meta.com` + `#Muse-US-Auto` DoH）放入独立容灾组——住宅有效期内优先走静态住宅，住宅到期停机后自动无感切入大流量真美区主力池继续畅玩，互不牵连；
+    - **第 2 层 · 日常全量 AI 算力池（`US-Workhorse` / `🤖 美区全量AI通杀仓`）**：将 **Google Gemini Windows 桌面版 (`Gemini.exe` 全进程族与 `gemini.google`)**、其余 90+ 全球主流 AI、第三方 OAuth/验证依赖、CLI 编程代理及**全部未来 `*.ai` 域名**统一走大流量真美区主力池；电脑端与手机端同步支持 `HK-Finance-Lock`（港区金融/交易所及 `LIBVIO` 全镜像解除美区版权地理封锁）与 `Douyin-Video` 独立双态切线。
   - **全球差旅与高铁弱网硬化（`Mobile V5.7`）**：
     - **Rule 0 酒店/机场 Wi-Fi 认证页（Captive Portal）顶置直连**：置顶放行华为/荣耀、OPPO/ColorOS、小米、Google 与 Apple 联网探针，连酒店 Wi-Fi 无需开关 VPN 秒弹登录页；
     - **蜂窝网防分片黑洞 `MTU 1360` + 禁用定期热重载防 `tsnet` 句柄泄漏**：显式锁定 `tun.mtu: 1360`，适配 5G 漫游与内嵌 WireGuard 双层封装，杜绝高铁切基站大包卡死，并消除内嵌 `type: tailscale` 热重载引发的 15 分钟重协商断流；

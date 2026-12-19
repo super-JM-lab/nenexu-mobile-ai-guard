@@ -1721,7 +1721,7 @@ def classify_lane(chains):
     s = " | ".join(chains or [])
     if "ATT-Residential" in s or "AI 纯净住宅" in s or "200G专供" in s or RESI_RE.search(s):
         return "ATT-Residential"
-    if "US-Workhorse" in s or "VeloCore" in s or "Mieru" in s or "日常外网" in s or "原生内核回环" in s:
+    if "US-Workhorse" in s or "Muse-US-Auto" in s or "VeloCore" in s or "Mieru" in s or "日常外网" in s or "原生内核回环" in s:
         return "US-Workhorse"
     if (
         "DIRECT" in s
