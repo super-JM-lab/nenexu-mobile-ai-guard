@@ -1,11 +1,11 @@
-# 🛡️ NENEXU Mobile & PC AI Guard (v2.7.4 · 全球差旅防漏终局版 · 全量未来 `*.ai` 通杀 + YouTube 港陆智能直连 + 内地政务税务纯净通道 + 酒店认证 Rule 0)
+# 🛡️ NENEXU Mobile & PC AI Guard (v2.7.7 · 全球差旅防漏终局版 · Claude/Meta Muse 全端静态住宅同源锁 + Gemini 桌面版 + YouTube 港陆智能直连 + 内地政务税务纯净通道)
 
 专为 **多人/多设备共用 200GiB 美国纯净静态住宅专线** 安全使用 **Claude / Meta Muse / ChatGPT / Codex / Gemini (AI Ultra) / Antigravity / Cursor / Windsurf / Grok / Perplexity 及未来新出 AI** 打造的全套防封号、防偷跑止血、零 DNS 泄露与**全球多区域差旅无感分流 + 分应用实时流量对账双端面板**。
 
 ## 一、v2.7.0 核心能力（LLM Council 10-Agent 终审 · 朋友共创 100% 脱敏通用版）
 
 - **电脑端 `pc-guard v2.4.16` 与移动端 `Mobile V5.7` 双端协同防漏闭环**：
-  - **高敏身份与日常算力彻底解耦（未来新 AI 零配置开箱即用）**：将严查静态家宽/单 IP 锁号的平台（`Claude` 与 `Meta Muse`）及 `:7898` 首登开户专窗独立焊死在 200G 静态住宅专线；其余 90+ 全球主流 AI、第三方 OAuth/验证依赖（`Auth0` / `Clerk` / `WorkOS` / `Supabase` / `Stripe` / `Arkose`）、CLI 编程代理（`Antigravity` / `Codex` / `OpenCode` / `OpenClaw` / `Amp` / `Cursor` / `Windsurf`）及**全部未来 `*.ai` 域名**统一走大流量真美区主力池（核心 `fallback` 组全部采用 `lazy: false` 后台主动探活，杜绝冷启动首跳回退泄露，并在主力网关离线时自动平滑回退静态住宅）。
+  - **高敏身份与日常算力彻底解耦（`v2.7.7` 补齐 Meta Muse Windows/Android 与 Gemini Windows 桌面版）**：将严查静态家宽/单 IP 锁号的平台——`Claude` 桌面端/`:7898` 专窗与 **`Meta Muse` 全端**（网页 `muse.ai`、核心后端 `hatch-api.meta.ai`、微软商店 Windows 原生版 `Facebook.Muse` / `Muse.Root.exe` 全进程族、Android `com.facebook.aura` 及 Meta 登录授权网关 `auth.meta.com` / `accountscenter.meta.com` / `graph.meta.com` / `ai.meta.com` + 代理侧加密 DoH）独立焊死在 200G 静态住宅专线（零跨 IP 跳变，商店安装包直连下载 0 扣住宅池）；将 **Google Gemini Windows 桌面版 (`Gemini.exe` 全进程族与 `gemini.google`)**、其余 90+ 全球主流 AI、第三方 OAuth/验证依赖、CLI 编程代理及**全部未来 `*.ai` 域名**统一走大流量真美区主力池；电脑端与手机端同步支持 `HK-Finance-Lock`（港区金融/交易所可选家宽锁）与 `Douyin-Video` 独立双态切线。
   - **全球差旅与高铁弱网硬化（`Mobile V5.7`）**：
     - **Rule 0 酒店/机场 Wi-Fi 认证页（Captive Portal）顶置直连**：置顶放行华为/荣耀、OPPO/ColorOS、小米、Google 与 Apple 联网探针，连酒店 Wi-Fi 无需开关 VPN 秒弹登录页；
     - **蜂窝网防分片黑洞 `MTU 1360` + 禁用定期热重载防 `tsnet` 句柄泄漏**：显式锁定 `tun.mtu: 1360`，适配 5G 漫游与内嵌 WireGuard 双层封装，杜绝高铁切基站大包卡死，并消除内嵌 `type: tailscale` 热重载引发的 15 分钟重协商断流；
