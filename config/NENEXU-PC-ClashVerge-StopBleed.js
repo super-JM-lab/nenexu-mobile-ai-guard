@@ -239,7 +239,7 @@ function main(config) {
       url: "https://www.gstatic.com/generate_204",
       interval: 120,
       lazy: false,
-      proxies: attNodes,
+      proxies: Array.from(new Set([...attNodes, ...whNames])),
     },
     {
       name: "US-Workhorse",
@@ -590,6 +590,9 @@ function main(config) {
     "DOMAIN-SUFFIX,delivery.mp.microsoft.com,DIRECT",
     "DOMAIN-SUFFIX,binance.com,DIRECT",
     "DOMAIN-SUFFIX,okx.com,DIRECT",
+    "DOMAIN-KEYWORD,libvio,DIRECT",
+    "DOMAIN-SUFFIX,ifabu.vip,DIRECT",
+    "DOMAIN-SUFFIX,libfabu.com,DIRECT",
     "DOMAIN-SUFFIX,lihkg.com,DIRECT",
     "GEOSITE,cn,CN-Domestic",
     "GEOIP,CN,CN-Domestic,no-resolve",

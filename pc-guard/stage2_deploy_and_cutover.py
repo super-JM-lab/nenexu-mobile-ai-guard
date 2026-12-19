@@ -607,7 +607,7 @@ def main():
     for d in YOUTUBE_GLOBAL_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
     if has_hk_home:
-        for d in ("binance.com", "bnbstatic.com", "okx.com", "okex.com", "futunn.com", "longbridge.hk", "longportapp.com"):
+        for d in ("binance.com", "bnbstatic.com", "okx.com", "okex.com", "futunn.com", "longbridge.hk", "longportapp.com", "libvio.host", "libvio.app", "libvio.to", "libvio.pw", "libviobd.com", "libviohd.com", "libviofabu.com", "libvio.link", "libvio.fun", "libvio.pro", "libvio.vip", "libvio.cloud", "libvio.cc", "libvio.me", "ifabu.vip", "libfabu.com"):
             ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#HK-Finance-Lock", "https://8.8.8.8/dns-query#HK-Finance-Lock"]
     if enable_hl:
         for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
@@ -782,6 +782,9 @@ def main():
         "DOMAIN-SUFFIX,futunn.com,HK-Finance-Lock",
         "DOMAIN-SUFFIX,longbridge.hk,HK-Finance-Lock",
         "DOMAIN-SUFFIX,longportapp.com,HK-Finance-Lock",
+        "DOMAIN-KEYWORD,libvio,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,ifabu.vip,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,libfabu.com,HK-Finance-Lock",
         "DOMAIN-SUFFIX,lihkg.com,DIRECT",
         "GEOSITE,cn,CN-Domestic",
         "GEOIP,CN,CN-Domestic,no-resolve",
@@ -864,9 +867,10 @@ function main(config, profileName) {{
   }}
 
   const whNames = {json.dumps([p["name"] for p in workhorse_nodes] + extra_wh_names, ensure_ascii=False)};
+  const attWithWhFallback = Array.from(new Set([...attFallbackList, ...whNames]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
-    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attWithWhFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
@@ -941,6 +945,7 @@ function main(config, profileName) {{
 
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
     wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
+    att_with_wh_names = list(dict.fromkeys([*att_names, *wh_names]))
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
     ex_grp_yaml = ""
     for eg in extra_groups:
@@ -1031,7 +1036,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 120
     lazy: false
-    proxies: {json.dumps(att_names, ensure_ascii=False)}
+    proxies: {json.dumps(att_with_wh_names, ensure_ascii=False)}
   - name: US-Workhorse
     type: select
     proxies: {json.dumps(["US-Workhorse-Auto", *wh_names], ensure_ascii=False)}

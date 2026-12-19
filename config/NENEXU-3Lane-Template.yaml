@@ -332,13 +332,14 @@ proxy-groups:
       - "🔒 住宅同IP主备自动容灾"
       - "DIRECT"
 
-  # Tab 3：高敏 AI 静态住宅铁锁仓（Claude / Meta Muse 固定 IP 防锁号）
+  # Tab 3：高敏 AI 静态住宅铁锁仓（Claude / Meta Muse 固定 IP 防锁号，住宅过期自动兜底美区主力池）
   - name: "🇺🇸 AI 纯净住宅铁锁仓"
     type: select
     proxies:
       - "🔒 住宅同IP主备自动容灾"
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
+      - "⚡ 美区日常主力机 (US-Workhorse)"
 
   # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，后台主动探活，离线无感回退静态住宅）
   - name: "🤖 美区全量AI通杀仓"
@@ -350,7 +351,8 @@ proxy-groups:
     lazy: false
     proxies:
       - "⚡ 美区日常主力机 (US-Workhorse)"
-      - "🔒 住宅同IP主备自动容灾"
+      - "🇺🇸 美国纯净住宅 · 主线"
+      - "🇺🇸 美国纯净住宅 · 备用"
 
   - name: "⚡ 港陆全球智能无感切换"
     type: fallback
@@ -369,10 +371,11 @@ proxy-groups:
     hidden: true
     url: "https://www.gstatic.com/generate_204"
     interval: 120
-    lazy: true
+    lazy: false
     proxies:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
+      - "⚡ 美区日常主力机 (US-Workhorse)"
 
   - name: "🪙 加密与港区铁锁仓"
     type: fallback
@@ -780,6 +783,9 @@ rules:
   - "DOMAIN-SUFFIX,lihkg.com,🪙 加密与港区铁锁仓"
   - "DOMAIN-SUFFIX,hk01.com,🪙 加密与港区铁锁仓"
   - "DOMAIN-SUFFIX,scmp.com,🪙 加密与港区铁锁仓"
+  - "DOMAIN-KEYWORD,libvio,🪙 加密与港区铁锁仓"
+  - "DOMAIN-SUFFIX,ifabu.vip,🪙 加密与港区铁锁仓"
+  - "DOMAIN-SUFFIX,libfabu.com,🪙 加密与港区铁锁仓"
   - "DOMAIN,ident.me,🪙 加密与港区铁锁仓"
 
   # 4. 【大流量媒体 / 模型权重 CDN 省流旁路护盾 -> 🌏 全球日常出海仓（彻底杜绝音视频与大模型文件烧穿 200GB 住宅池）】
