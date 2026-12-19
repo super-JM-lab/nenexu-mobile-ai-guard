@@ -601,7 +601,7 @@ def main():
     }
     for d in PROBE_ECHO_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
-    for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "muse.ai", "auth.meta.com", "accountscenter.meta.com"):
+    for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "muse.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -656,6 +656,9 @@ def main():
         "PROCESS-NAME,Claude.exe,ATT-Residential",
         "PROCESS-NAME,claude.exe,ATT-Residential",
         "PROCESS-PATH-REGEX,(?i).*Facebook.*Muse.*,ATT-Residential",
+        "PROCESS-NAME,Muse.Root.exe,ATT-Residential",
+        "PROCESS-NAME,Muse.ChromeHost.exe,ATT-Residential",
+        "PROCESS-NAME,Muse.FileWorker.exe,ATT-Residential",
         "PROCESS-NAME,Muse.exe,ATT-Residential",
         "PROCESS-NAME,MetaMuse.exe,ATT-Residential",
         "PROCESS-NAME,parsecd.exe,DIRECT",
@@ -757,6 +760,7 @@ def main():
         "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
         "DOMAIN-SUFFIX,auth.meta.com,ATT-Residential",
         "DOMAIN-SUFFIX,accountscenter.meta.com,ATT-Residential",
+        "DOMAIN-SUFFIX,graph.meta.com,ATT-Residential",
         "DOMAIN,ai.meta.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],

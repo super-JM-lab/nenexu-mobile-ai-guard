@@ -212,6 +212,7 @@ function main(config) {
       "+.muse.ai": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "+.auth.meta.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "+.graph.meta.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "ai.meta.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "+.youtube.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
       "+.googlevideo.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
@@ -317,6 +318,9 @@ function main(config) {
     "PROCESS-NAME,Claude.exe,ATT-Residential",
     "PROCESS-NAME,claude.exe,ATT-Residential",
     "PROCESS-PATH-REGEX,(?i).*Facebook.*Muse.*,ATT-Residential",
+    "PROCESS-NAME,Muse.Root.exe,ATT-Residential",
+    "PROCESS-NAME,Muse.ChromeHost.exe,ATT-Residential",
+    "PROCESS-NAME,Muse.FileWorker.exe,ATT-Residential",
     "PROCESS-NAME,Muse.exe,ATT-Residential",
     "PROCESS-NAME,MetaMuse.exe,ATT-Residential",
 
@@ -432,6 +436,7 @@ function main(config) {
     "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
     "DOMAIN-SUFFIX,auth.meta.com,ATT-Residential",
     "DOMAIN-SUFFIX,accountscenter.meta.com,ATT-Residential",
+    "DOMAIN-SUFFIX,graph.meta.com,ATT-Residential",
     "DOMAIN,ai.meta.com,ATT-Residential",
     "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
 

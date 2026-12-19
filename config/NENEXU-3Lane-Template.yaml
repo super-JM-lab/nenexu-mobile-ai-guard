@@ -127,6 +127,7 @@ dns:
     "+.muse.ai": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.auth.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
+    "+.graph.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "ai.meta.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -717,6 +718,7 @@ rules:
   - "DOMAIN-SUFFIX,muse.ai,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,auth.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
+  - "DOMAIN-SUFFIX,graph.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "DOMAIN,ai.meta.com,🇺🇸 AI 纯净住宅铁锁仓"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】
