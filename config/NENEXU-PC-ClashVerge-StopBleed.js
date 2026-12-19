@@ -205,6 +205,14 @@ function main(config) {
       "+.nenexu.com": ["119.29.29.29", "223.5.5.5"],
       "+.nip.io": ["119.29.29.29", "223.5.5.5"],
       "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],
+      "+.claude.ai": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "+.claude.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "+.anthropic.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "+.muse.ai": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "+.auth.meta.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
+      "ai.meta.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "+.youtube.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
       "+.googlevideo.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
       "+.ytimg.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
@@ -304,10 +312,13 @@ function main(config) {
     "DOMAIN-SUFFIX,sentry.io,REJECT",
     "DOMAIN-SUFFIX,datadoghq.com,REJECT",
 
-    // 2. Lane 1 TOP-PRIORITY HERMETIC CAGE: Port 7898 & Standalone Claude -> ATT-Residential
+    // 2. Lane 1 TOP-PRIORITY HERMETIC CAGE: Port 7898, Standalone Claude & Meta Muse Desktop -> ATT-Residential
     "IN-PORT,7898,ATT-Residential",
     "PROCESS-NAME,Claude.exe,ATT-Residential",
     "PROCESS-NAME,claude.exe,ATT-Residential",
+    "PROCESS-PATH-REGEX,(?i).*Facebook.*Muse.*,ATT-Residential",
+    "PROCESS-NAME,Muse.exe,ATT-Residential",
+    "PROCESS-NAME,MetaMuse.exe,ATT-Residential",
 
     // 3. Remote Desktop Streaming Direct / Domestic Bypass
     "PROCESS-NAME,parsecd.exe,DIRECT",
@@ -398,6 +409,10 @@ function main(config) {
     "PROCESS-NAME,Antigravity.exe,US-Workhorse",
     "PROCESS-NAME,language_server.exe,US-Workhorse",
     "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
+    "PROCESS-NAME,Gemini.exe,US-Workhorse",
+    "PROCESS-NAME,GeminiAppLauncher.exe,US-Workhorse",
+    "PROCESS-NAME,GeminiConnector.exe,US-Workhorse",
+    "PROCESS-NAME,GeminiCrashpadHandler.exe,US-Workhorse",
     "PROCESS-NAME,ChatGPT.exe,US-Workhorse",
     "PROCESS-NAME,Codex.exe,US-Workhorse",
     "PROCESS-NAME,codex.exe,US-Workhorse",
@@ -415,6 +430,9 @@ function main(config) {
     "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
     "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
     "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
+    "DOMAIN-SUFFIX,auth.meta.com,ATT-Residential",
+    "DOMAIN-SUFFIX,accountscenter.meta.com,ATT-Residential",
+    "DOMAIN,ai.meta.com,ATT-Residential",
     "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
 
     // 6. IP Diagnostic Sub-Probes -> US-Workhorse (prevents split-probe false alarms on ip.net.coffee)
@@ -588,6 +606,7 @@ function main(config) {
     "DOMAIN-SUFFIX,arkoselabs.com,US-Workhorse",
     "DOMAIN-KEYWORD,arkose,US-Workhorse",
     "DOMAIN-SUFFIX,gemini.google.com,US-Workhorse",
+    "DOMAIN-SUFFIX,gemini.google,US-Workhorse",
     "DOMAIN-SUFFIX,aistudio.google.com,US-Workhorse",
     "DOMAIN-SUFFIX,notebooklm.google.com,US-Workhorse",
     "DOMAIN-SUFFIX,antigravity.google,US-Workhorse",

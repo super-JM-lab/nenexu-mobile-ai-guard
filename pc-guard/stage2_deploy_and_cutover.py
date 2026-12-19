@@ -439,11 +439,14 @@ def upgrade_headless_netguard() -> bool:
     for p_cn in CN_DOMESTIC_EXTRA_PROCS:
         if f"PROCESS-NAME,{p_cn}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_cn},{dom_target}"')
-    for p_us in ("Antigravity.exe", "language_server.exe", "language_server_windows_x64.exe", "ChatGPT.exe", "Codex.exe", "codex.exe", "opencode.exe", "openclaw.exe", "amp.exe", "omp.exe", "Cursor.exe", "Windsurf.exe"):
+    for p_us in ("Antigravity.exe", "language_server.exe", "language_server_windows_x64.exe", "Gemini.exe", "GeminiAppLauncher.exe", "GeminiConnector.exe", "GeminiCrashpadHandler.exe", "ChatGPT.exe", "Codex.exe", "codex.exe", "opencode.exe", "openclaw.exe", "amp.exe", "omp.exe", "Cursor.exe", "Windsurf.exe"):
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
-    if "DOMAIN-SUFFIX,muse.ai," not in txt:
-        inject_rules.append('  - "DOMAIN-SUFFIX,muse.ai,ATT-Residential"')
+    for d_m in ("muse.ai", "auth.meta.com", "accountscenter.meta.com"):
+        if f"DOMAIN-SUFFIX,{d_m}," not in txt:
+            inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},ATT-Residential"')
+    if "DOMAIN,ai.meta.com," not in txt:
+        inject_rules.append('  - "DOMAIN,ai.meta.com,ATT-Residential"')
     for d in PROBE_ECHO_DOMAINS:
         r_str = f'  - "DOMAIN-SUFFIX,{d},US-Workhorse"'
         if f"DOMAIN-SUFFIX,{d},US-Workhorse" not in txt:
@@ -509,6 +512,8 @@ def main():
     cn_dom_proxies = ["DIRECT"]
     cn_geo_proxies = ["DIRECT"]
     global_direct_proxies = ["DIRECT"]
+    hk_fin_proxies = ["DIRECT"]
+    has_hk_home = False
     uu_target = "CN-Domestic"
     uu_proxies = ["DIRECT"]
     oh_proxies = ["DIRECT", "US-Workhorse"]
@@ -520,8 +525,10 @@ def main():
         extra_proxies.append({"name": "TS-Direct", "type": "direct", "interface-name": "Tailscale"})
         ts_direct_target = "TS-Direct"
         if isinstance(homelab.get("hk_home_proxy"), dict):
+            has_hk_home = True
             extra_proxies.append(homelab["hk_home_proxy"])
             global_direct_proxies.append(homelab["hk_home_proxy"]["name"])
+            hk_fin_proxies = [homelab["hk_home_proxy"]["name"], "DIRECT"]
         if isinstance(homelab.get("cn_nas_fastpath_proxy"), dict):
             raw_nas_px = dict(homelab["cn_nas_fastpath_proxy"])
             grp_name = raw_nas_px.get("name") or "CN-NAS-FastPath"
@@ -594,8 +601,14 @@ def main():
     }
     for d in PROBE_ECHO_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
+    for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com", "muse.ai", "auth.meta.com", "accountscenter.meta.com"):
+        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
+    ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
+    if has_hk_home:
+        for d in ("binance.com", "bnbstatic.com", "okx.com", "okex.com", "futunn.com", "longbridge.hk", "longportapp.com"):
+            ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#HK-Finance-Lock", "https://8.8.8.8/dns-query#HK-Finance-Lock"]
     if enable_hl:
         for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
             ns_policy[dom] = ["https://223.5.5.5/dns-query#CN-Domestic"]
@@ -642,6 +655,9 @@ def main():
         "IN-PORT,7898,ATT-Residential",
         "PROCESS-NAME,Claude.exe,ATT-Residential",
         "PROCESS-NAME,claude.exe,ATT-Residential",
+        "PROCESS-PATH-REGEX,(?i).*Facebook.*Muse.*,ATT-Residential",
+        "PROCESS-NAME,Muse.exe,ATT-Residential",
+        "PROCESS-NAME,MetaMuse.exe,ATT-Residential",
         "PROCESS-NAME,parsecd.exe,DIRECT",
         "PROCESS-NAME,pservice.exe,DIRECT",
         "PROCESS-NAME,ToDesk.exe,DIRECT",
@@ -718,6 +734,10 @@ def main():
         "PROCESS-NAME,Antigravity.exe,US-Workhorse",
         "PROCESS-NAME,language_server.exe,US-Workhorse",
         "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
+        "PROCESS-NAME,Gemini.exe,US-Workhorse",
+        "PROCESS-NAME,GeminiAppLauncher.exe,US-Workhorse",
+        "PROCESS-NAME,GeminiConnector.exe,US-Workhorse",
+        "PROCESS-NAME,GeminiCrashpadHandler.exe,US-Workhorse",
         "PROCESS-NAME,ChatGPT.exe,US-Workhorse",
         "PROCESS-NAME,Codex.exe,US-Workhorse",
         "PROCESS-NAME,codex.exe,US-Workhorse",
@@ -735,6 +755,9 @@ def main():
         "DOMAIN-SUFFIX,claudeusercontent.com,ATT-Residential",
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
         "DOMAIN-SUFFIX,muse.ai,ATT-Residential",
+        "DOMAIN-SUFFIX,auth.meta.com,ATT-Residential",
+        "DOMAIN-SUFFIX,accountscenter.meta.com,ATT-Residential",
+        "DOMAIN,ai.meta.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},Douyin-Video" for d in DOUYIN_VIDEO_DOMAINS],
@@ -747,8 +770,13 @@ def main():
         "DOMAIN-SUFFIX,steamcontent.com,DIRECT",
         "DOMAIN-SUFFIX,windowsupdate.com,DIRECT",
         "DOMAIN-SUFFIX,delivery.mp.microsoft.com,DIRECT",
-        "DOMAIN-SUFFIX,binance.com,DIRECT",
-        "DOMAIN-SUFFIX,okx.com,DIRECT",
+        "DOMAIN-SUFFIX,binance.com,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,bnbstatic.com,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,okx.com,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,okex.com,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,futunn.com,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,longbridge.hk,HK-Finance-Lock",
+        "DOMAIN-SUFFIX,longportapp.com,HK-Finance-Lock",
         "DOMAIN-SUFFIX,lihkg.com,DIRECT",
         "GEOSITE,cn,CN-Domestic",
         "GEOIP,CN,CN-Domestic,no-resolve",
@@ -762,6 +790,7 @@ def main():
         "DOMAIN-SUFFIX,arkoselabs.com,US-Workhorse",
         "DOMAIN-KEYWORD,arkose,US-Workhorse",
         "DOMAIN-SUFFIX,gemini.google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,gemini.google,US-Workhorse",
         "DOMAIN-SUFFIX,aistudio.google.com,US-Workhorse",
         "DOMAIN-SUFFIX,notebooklm.google.com,US-Workhorse",
         "DOMAIN-SUFFIX,antigravity.google,US-Workhorse",
@@ -836,6 +865,7 @@ function main(config, profileName) {{
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
+    {{ name: "HK-Finance-Lock", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Mainland-Geo", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
     {{ name: "CN-UU-FastPath", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(uu_proxies, ensure_ascii=False)} }},
@@ -1012,6 +1042,12 @@ proxy-groups:
     interval: 60
     lazy: false
     proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)}
+  - name: HK-Finance-Lock
+    type: fallback
+    url: https://www.gstatic.com/generate_204
+    interval: 60
+    lazy: false
+    proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)}
   - name: CN-Domestic
     type: select
     proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)}
@@ -1082,6 +1118,7 @@ rules:
     # Immediately warm fallback groups so cold reload never leaves a 60s window on unprobed fallback index
     for fb_grp, fb_url in (
         ("Global-Direct-First", "https://www.youtube.com/generate_204"),
+        ("HK-Finance-Lock", "https://www.gstatic.com/generate_204"),
         ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),
         ("CN-UU-FastPath", "http://connect.rom.miui.com/generate_204"),
         ("Douyin-GZ-Auto", "http://connect.rom.miui.com/generate_204"),
