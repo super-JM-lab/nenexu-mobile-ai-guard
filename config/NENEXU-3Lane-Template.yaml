@@ -848,6 +848,11 @@ rules:
   - "DOMAIN-SUFFIX,ccopyright.com.cn,📕 小红书内地原版仓"
   - "DOMAIN-SUFFIX,pbccrc.org.cn,📕 小红书内地原版仓"
   - "DOMAIN-SUFFIX,singlewindow.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,xlkshop.com,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,chaitin.cn,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,222sim.com,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,lanlanfaka.com,📕 小红书内地原版仓"
+  - "DOMAIN-SUFFIX,xyigame.com,📕 小红书内地原版仓"
 
   # 4.9 【国产大模型 (DeepSeek/Kimi/豆包/通义/海螺) 与国内电商办公直连护栏（置于 *.ai 通配之前，防绕美延迟）】
   - "DOMAIN-SUFFIX,deepseek.com,🏠 本地与国内直连仓"
@@ -933,6 +938,20 @@ rules:
   - "DOMAIN-SUFFIX,icbc.com.cn,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,boc.cn,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,abchina.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,pxb7.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,pzds.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,dd373.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,5173.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,7881.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,huanhaoba.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,jiaoyimao.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,xd.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,mihoyo.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,miyoushe.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,gamersky.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,3dmgame.com,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,ali213.net,🏠 本地与国内直连仓"
+  - "DOMAIN-SUFFIX,ngabbs.com,🏠 本地与国内直连仓"
   - "DOMAIN-SUFFIX,cn,🏠 本地与国内直连仓"
 
   # 5. 【Tier 2 全球 90+ AI / OAuth 生态 + 未来全部 *.ai 零配置通杀层 -> 🤖 美区全量AI通杀仓】

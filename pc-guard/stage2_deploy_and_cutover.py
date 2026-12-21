@@ -72,6 +72,12 @@ MAINLAND_GEO_DOMAINS = (
     "chsi.cn",
     "neea.edu.cn",
     "chinacourt.org",
+    # Mainland-only SafeLine WAF game-card storefronts (blocks both US & HK IPs with 403 Access Forbidden; requires Mainland exit + chaitin.cn challenge IP affinity)
+    "xlkshop.com",
+    "chaitin.cn",
+    "222sim.com",
+    "lanlanfaka.com",
+    "xyigame.com",
 )
 
 MAINLAND_GEO_PROCS = (
@@ -92,6 +98,33 @@ YOUTUBE_GLOBAL_DOMAINS = (
     "gvt3.com",
     "ggpht.com",
     "youtubei.googleapis.com",
+    # Overseas Gaming Platforms, Storefronts & Cloudflare-Protected Game Wiki Databases
+    # (0ms local residential ISP direct in HK/Overseas avoids AWS datacenter 403/Turnstile & preserves HKD store region; auto-failovers to HK Home / US inside Mainland)
+    "steampowered.com",
+    "steamcommunity.com",
+    "steamstatic.com",
+    "steamdb.info",
+    "epicgames.com",
+    "unrealengine.com",
+    "itch.io",
+    "itch.zone",
+    "onstove.com",
+    "mangot5.com",
+    "twitch.tv",
+    "ttvnw.net",
+    "jtvnw.net",
+    "escapefromtarkov.com",
+    "icy-veins.com",
+    "mobalytics.gg",
+    "maxroll.gg",
+    "wowhead.com",
+    "light.gg",
+    "diablo.trade",
+    "diablobuilds.com",
+    "poe.ninja",
+    "pathofexile.com",
+    "battle.net",
+    "blizzard.com",
 )
 
 DOUYIN_VIDEO_DOMAINS = (
@@ -129,6 +162,10 @@ CN_DOMESTIC_EXTRA_DOMAINS = (
     # Domestic Chinese LLM Platforms using .com (zero 250ms US detour)
     "deepseek.com", "kimi.com", "doubao.com", "volces.com", "volcengine.com",
     "tongyi.com", "qianwen.com", "minimaxi.com", "hailuoai.com", "baichuan-ai.com", "stepfun.com",
+    # Domestic Game Trading Platforms & Official Mainland Game Portals using .com/.net (prevents US-IP connection drop & account-trading fraud risk control)
+    "163.com", "126.net", "netease.com",
+    "pxb7.com", "pzds.com", "dd373.com", "5173.com", "7881.com", "huanhaoba.com", "jiaoyimao.com",
+    "xd.com", "mihoyo.com", "miyoushe.com", "gamersky.com", "3dmgame.com", "ali213.net", "ngabbs.com",
 )
 
 CN_DOMESTIC_EXTRA_PROCS = (
@@ -860,7 +897,7 @@ function main(config, profileName) {{
   if (config.dns) {{
     config.dns["use-hosts"] = true;
     config.dns["ipv6"] = false;
-    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright{('|douyin|zjcdn|bytefcdnrd|smtcdns|ctcdn\\.com\\.cn|jomodns|toutiaovod|huoshanvod|ixiguavod|bdxiguavod|volcvideo') if has_cn_pure else ''}/i.test(String(d))));
+    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright|xlkshop|chaitin{('|douyin|zjcdn|bytefcdnrd|smtcdns|ctcdn\\.com\\.cn|jomodns|toutiaovod|huoshanvod|ixiguavod|bdxiguavod|volcvideo') if has_cn_pure else ''}/i.test(String(d))));
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);
     config.dns["respect-rules"] = false;
