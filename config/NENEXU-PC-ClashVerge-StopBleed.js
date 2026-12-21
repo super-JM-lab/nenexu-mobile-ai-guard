@@ -93,7 +93,7 @@ function main(config) {
   });
 
   const fif = new Set(
-    ((config.dns && config.dns["fake-ip-filter"]) || []).filter((d) => !/xiaohongshu|xhslink|gov\.cn|chinatax|gdzwfw|gsxt|ccopyright|xlkshop|chaitin/i.test(String(d)))
+    ((config.dns && config.dns["fake-ip-filter"]) || []).filter((d) => !/xiaohongshu|xhslink|gov\.cn|chinatax|gdzwfw|gsxt|ccopyright|xlkshop|xyys|chaitin|bjyouzhixin/i.test(String(d)))
   );
   [
     "*.lan",
@@ -488,7 +488,10 @@ function main(config) {
     "DOMAIN-SUFFIX,neea.edu.cn,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,chinacourt.org,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,xlkshop.com,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,xyys.com,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,bjyouzhixin.cn,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,chaitin.cn,CN-Mainland-Geo",
+    "DOMAIN-SUFFIX,chaitin.com,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,222sim.com,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,lanlanfaka.com,CN-Mainland-Geo",
     "DOMAIN-SUFFIX,xyigame.com,CN-Mainland-Geo",

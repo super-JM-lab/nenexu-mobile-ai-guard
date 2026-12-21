@@ -72,9 +72,12 @@ MAINLAND_GEO_DOMAINS = (
     "chsi.cn",
     "neea.edu.cn",
     "chinacourt.org",
-    # Mainland-only SafeLine WAF game-card storefronts (blocks both US & HK IPs with 403 Access Forbidden; requires Mainland exit + chaitin.cn challenge IP affinity)
+    # Mainland-only SafeLine WAF game-card storefronts (blocks both US & HK IPs with 403 Access Forbidden; requires Mainland exit + chaitin.cn/com challenge IP affinity)
     "xlkshop.com",
+    "xyys.com",
+    "bjyouzhixin.cn",
     "chaitin.cn",
+    "chaitin.com",
     "222sim.com",
     "lanlanfaka.com",
     "xyigame.com",
@@ -897,7 +900,7 @@ function main(config, profileName) {{
   if (config.dns) {{
     config.dns["use-hosts"] = true;
     config.dns["ipv6"] = false;
-    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright|xlkshop|chaitin{('|douyin|zjcdn|bytefcdnrd|smtcdns|ctcdn\\.com\\.cn|jomodns|toutiaovod|huoshanvod|ixiguavod|bdxiguavod|volcvideo') if has_cn_pure else ''}/i.test(String(d))));
+    const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright|xlkshop|xyys|chaitin|bjyouzhixin{('|douyin|zjcdn|bytefcdnrd|smtcdns|ctcdn\\.com\\.cn|jomodns|toutiaovod|huoshanvod|ixiguavod|bdxiguavod|volcvideo') if has_cn_pure else ''}/i.test(String(d))));
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);
     config.dns["respect-rules"] = false;
