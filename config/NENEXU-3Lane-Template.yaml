@@ -125,10 +125,13 @@ dns:
     "+.claude.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.metaaivm.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.auth.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.graph.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "ai.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -733,10 +736,13 @@ rules:
   # 3.1 【Tier 1B Meta Muse 智能美区容灾仓：优先静态住宅，到期自动无感切 9TB 美区池】
   - "PROCESS-NAME,com.facebook.aura,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,muse.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,metaaivm.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,hatch-api.meta.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,api.meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,auth.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,graph.meta.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】

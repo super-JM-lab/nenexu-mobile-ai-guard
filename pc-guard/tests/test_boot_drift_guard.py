@@ -19,7 +19,7 @@ class TestBootDriftGuard(unittest.TestCase):
         self.mod = _load_patrol()
         self.mod._LAST_STAGE2_HEAL_TS = 0.0
 
-    def _base_proxies(self, include_douyin=True, include_gz_auto=True):
+    def _base_proxies(self, include_douyin=True, include_gz_auto=True, include_muse=True):
         px = {
             "US-Workhorse": {"now": "US-Workhorse-Auto", "all": ["US-Workhorse-Auto"]},
             "US-Workhorse-Auto": {"now": "US-VeloCore-Bridge", "all": ["US-VeloCore-Bridge"]},
@@ -28,6 +28,8 @@ class TestBootDriftGuard(unittest.TestCase):
             "Global-Direct-First": {"now": "DIRECT", "all": ["DIRECT"]},
             "OnceHuman-Region": {"now": "DIRECT", "all": ["DIRECT"]},
         }
+        if include_muse:
+            px["Muse-US-Auto"] = {"now": "ATT-Main", "all": ["ATT-Main", "US-VeloCore-Bridge"]}
         if include_douyin:
             dy_all = ["Douyin-GZ-Auto", "DIRECT"] if include_gz_auto else ["DIRECT"]
             px["Douyin-Video"] = {"now": dy_all[0], "all": dy_all}
@@ -35,11 +37,12 @@ class TestBootDriftGuard(unittest.TestCase):
             px["Douyin-GZ-Auto"] = {"now": "GZ-Pure", "all": ["GZ-Pure", "DIRECT"]}
         return {"proxies": px}
 
-    def _base_rules(self, dy_proxy="Douyin-Video", ts_proxy="TS-Direct"):
+    def _base_rules(self, dy_proxy="Douyin-Video", ts_proxy="TS-Direct", muse_proxy="Muse-US-Auto"):
         return {
             "rules": [
                 {"type": "DomainSuffix", "payload": "ts.net", "proxy": ts_proxy},
                 {"type": "ProcessName", "payload": "douyin.exe", "proxy": dy_proxy},
+                {"type": "DomainSuffix", "payload": "metaaivm.com", "proxy": muse_proxy},
             ]
         }
 
@@ -73,6 +76,26 @@ class TestBootDriftGuard(unittest.TestCase):
                 return {"tun": {"enable": True}}
             if path == "/rules":
                 return self._base_rules(dy_proxy="Douyin-Video", ts_proxy="DIRECT")
+            return {}
+
+        with mock.patch.object(self.mod, "query_mihomo_pipe", side_effect=fake_query), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value=homelab), \
+             mock.patch("os.path.isfile", return_value=True), \
+             mock.patch("subprocess.run") as run_mock:
+            ok = self.mod.ensure_mihomo_3lane_guard()
+            self.assertTrue(ok)
+            self.assertEqual(run_mock.call_count, 1)
+
+    def test_stale_snapshot_missing_muse_us_auto_triggers_stage2_heal(self):
+        homelab = {"enable_cn_homelab": False}
+
+        def fake_query(path):
+            if path == "/proxies":
+                return self._base_proxies(include_douyin=True, include_gz_auto=False, include_muse=False)
+            if path == "/configs":
+                return {"tun": {"enable": True}}
+            if path == "/rules":
+                return self._base_rules(dy_proxy="Douyin-Video", ts_proxy="DIRECT", muse_proxy="US-Workhorse")
             return {}
 
         with mock.patch.object(self.mod, "query_mihomo_pipe", side_effect=fake_query), \

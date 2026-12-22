@@ -483,7 +483,7 @@ def upgrade_headless_netguard() -> bool:
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
     muse_target = "Muse-US-Auto" if "name: Muse-US-Auto" in txt else "US-Workhorse"
-    for d_m in ("muse.ai", "hatch-api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
+    for d_m in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com"):
         if f"DOMAIN-SUFFIX,{d_m}," not in txt:
             inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},{muse_target}"')
     if "DOMAIN,ai.meta.com," not in txt:
@@ -644,7 +644,7 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    for d in ("muse.ai", "hatch-api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com"):
+    for d in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -802,10 +802,13 @@ def main():
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         "DOMAIN-SUFFIX,muse.ai,Muse-US-Auto",
+        "DOMAIN-SUFFIX,metaaivm.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,hatch-api.meta.ai,Muse-US-Auto",
+        "DOMAIN-SUFFIX,api.meta.ai,Muse-US-Auto",
         "DOMAIN-SUFFIX,auth.meta.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,accountscenter.meta.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,graph.meta.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,shortwave.facebook.com,Muse-US-Auto",
         "DOMAIN,ai.meta.com,Muse-US-Auto",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},Douyin-Video" for d in DOUYIN_VIDEO_DOMAINS],

@@ -99,7 +99,10 @@ New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
 try {
     Copy-Item -LiteralPath $exeOut -Destination (Join-Path $stageDir 'NENEXU流量管家.exe') -Force
+    New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'build') | Out-Null
+    Copy-Item -LiteralPath $exeOut -Destination (Join-Path $stageDir 'build\NENEXU流量管家.exe') -Force
     Copy-Item -LiteralPath $icoFile -Destination (Join-Path $stageDir 'nenexu_guard.ico') -Force
+    Copy-Item -LiteralPath $icoFile -Destination (Join-Path $stageDir 'build\nenexu_guard.ico') -Force
     foreach ($f in @('Patrol-QuotaGuard.py', 'stage2_deploy_and_cutover.py', 'VERSION')) {
         $src = Join-Path $pcDir $f
         if (Test-Path -LiteralPath $src -PathType Leaf) {

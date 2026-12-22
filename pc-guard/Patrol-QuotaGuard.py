@@ -1412,6 +1412,7 @@ def ensure_mihomo_3lane_guard():
     has_cn_pure = enable_hl and isinstance(homelab.get("cn_pure_proxy"), dict) and bool((homelab.get("cn_pure_proxy") or {}).get("name"))
 
     required_groups = [
+        "Muse-US-Auto",
         "US-Workhorse",
         "US-Workhorse-Auto",
         "CN-Domestic",
@@ -1436,6 +1437,7 @@ def ensure_mihomo_3lane_guard():
         rules_list = rules_data.get("rules") or []
         if rules_list:
             dy_proc_rule_ok = False
+            muse_vm_rule_ok = False
             ts_net_rule_ok = not enable_hl
             for r in rules_list:
                 rtype = str(r.get("type") or "")
@@ -1443,9 +1445,11 @@ def ensure_mihomo_3lane_guard():
                 rpx = str(r.get("proxy") or "")
                 if rtype == "ProcessName" and rpl == "douyin.exe" and rpx == "Douyin-Video":
                     dy_proc_rule_ok = True
+                if rtype == "DomainSuffix" and rpl == "metaaivm.com" and rpx == "Muse-US-Auto":
+                    muse_vm_rule_ok = True
                 if enable_hl and rtype == "DomainSuffix" and rpl == "ts.net" and rpx == "TS-Direct":
                     ts_net_rule_ok = True
-            rules_ok = dy_proc_rule_ok and ts_net_rule_ok
+            rules_ok = dy_proc_rule_ok and muse_vm_rule_ok and ts_net_rule_ok
 
     if groups_ok and rules_ok and tun_on and not has_legacy_hijack:
         return True

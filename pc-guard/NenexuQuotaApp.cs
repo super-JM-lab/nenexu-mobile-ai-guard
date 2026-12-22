@@ -69,7 +69,7 @@ namespace NenexuWpfDashboard
         private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.19");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.20");
         private static bool isBusy = false;
         private static bool isSwitching = false;
         private static bool isTogglingOh = false;
@@ -87,7 +87,7 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4.19 · 精准去重归因版 (Ctrl+Alt+Q)'
+        Title='NENEXU 200G 流量看板 v2.4.20 · 精准去重归因版 (Ctrl+Alt+Q)'
         Width='1060' Height='775' MinWidth='920' MinHeight='640'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
@@ -131,7 +131,7 @@ namespace NenexuWpfDashboard
                     <ColumnDefinition Width='1.05*'/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column='0'>
-                    <TextBlock Text='🔒 车道1 · 静态住宅防封舱 (:7898 / Claude / Muse)' FontSize='11.5' Foreground='#34D399' FontWeight='Bold'/>
+                    <TextBlock Text='🔒 车道1 · 静态住宅防封舱 (:7898 / Claude 宁断勿污 · Muse 智能容灾)' FontSize='11.5' Foreground='#34D399' FontWeight='Bold'/>
                     <TextBlock Name='TxtLaneClaude' Text='正在核验美国静态住宅专线...' FontSize='12' Foreground='#E2E8F0' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
                 <StackPanel Grid.Column='2'>
