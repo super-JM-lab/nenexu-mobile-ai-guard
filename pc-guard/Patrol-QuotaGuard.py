@@ -1445,7 +1445,7 @@ def ensure_mihomo_3lane_guard():
                 rpx = str(r.get("proxy") or "")
                 if rtype == "ProcessName" and rpl == "douyin.exe" and rpx == "Douyin-Video":
                     dy_proc_rule_ok = True
-                if rtype == "DomainSuffix" and rpl == "metaaivm.com" and rpx == "Muse-US-Auto":
+                if rtype == "DomainSuffix" and rpl == "rupload.facebook.com" and rpx == "Muse-US-Auto":
                     muse_vm_rule_ok = True
                 if enable_hl and rtype == "DomainSuffix" and rpl == "ts.net" and rpx == "TS-Direct":
                     ts_net_rule_ok = True

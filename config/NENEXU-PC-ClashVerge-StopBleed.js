@@ -217,6 +217,10 @@ function main(config) {
       "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.graph.meta.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
+      "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
+      "+.fbcdn.net": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
+      "+.fbsbx.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
+      "+.cdninstagram.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "ai.meta.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.youtube.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
       "+.googlevideo.com": ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"],
@@ -250,7 +254,7 @@ function main(config) {
       url: "https://www.gstatic.com/generate_204",
       interval: 90,
       lazy: false,
-      proxies: Array.from(new Set([...attNodes, ...whNames])),
+      proxies: Array.from(new Set([...whNames, ...attNodes])),
     },
     {
       name: "US-Workhorse",
@@ -456,6 +460,10 @@ function main(config) {
     "DOMAIN-SUFFIX,accountscenter.meta.com,Muse-US-Auto",
     "DOMAIN-SUFFIX,graph.meta.com,Muse-US-Auto",
     "DOMAIN-SUFFIX,shortwave.facebook.com,Muse-US-Auto",
+    "DOMAIN-SUFFIX,rupload.facebook.com,Muse-US-Auto",
+    "DOMAIN-SUFFIX,fbcdn.net,Muse-US-Auto",
+    "DOMAIN-SUFFIX,fbsbx.com,Muse-US-Auto",
+    "DOMAIN-SUFFIX,cdninstagram.com,Muse-US-Auto",
     "DOMAIN,ai.meta.com,Muse-US-Auto",
 
     // 6. IP Diagnostic Sub-Probes -> US-Workhorse (prevents split-probe false alarms on ip.net.coffee)

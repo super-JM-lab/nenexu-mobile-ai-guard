@@ -483,7 +483,7 @@ def upgrade_headless_netguard() -> bool:
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
     muse_target = "Muse-US-Auto" if "name: Muse-US-Auto" in txt else "US-Workhorse"
-    for d_m in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com"):
+    for d_m in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com"):
         if f"DOMAIN-SUFFIX,{d_m}," not in txt:
             inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},{muse_target}"')
     if "DOMAIN,ai.meta.com," not in txt:
@@ -644,7 +644,7 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    for d in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com"):
+    for d in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -809,6 +809,10 @@ def main():
         "DOMAIN-SUFFIX,accountscenter.meta.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,graph.meta.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,shortwave.facebook.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,rupload.facebook.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,fbcdn.net,Muse-US-Auto",
+        "DOMAIN-SUFFIX,fbsbx.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,cdninstagram.com,Muse-US-Auto",
         "DOMAIN,ai.meta.com,Muse-US-Auto",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},Douyin-Video" for d in DOUYIN_VIDEO_DOMAINS],
@@ -913,7 +917,8 @@ function main(config, profileName) {{
   }}
 
   const whNames = {json.dumps([p["name"] for p in workhorse_nodes] + extra_wh_names, ensure_ascii=False)};
-  const museUsFallback = Array.from(new Set([...attFallbackList, ...whNames]));
+  // Put high-bandwidth 9TB US-Workhorse FIRST for Meta Muse (25x faster video download/image upload, 0 burn on 200G Claude residential; static residential sits as emergency fallback)
+  const museUsFallback = Array.from(new Set([...whNames, ...attFallbackList]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
     {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
@@ -992,7 +997,7 @@ function main(config, profileName) {{
 
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
     wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
-    muse_us_names = list(dict.fromkeys([*att_names, *wh_names]))
+    muse_us_names = list(dict.fromkeys([*wh_names, *att_names]))
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
     ex_grp_yaml = ""
     for eg in extra_groups:

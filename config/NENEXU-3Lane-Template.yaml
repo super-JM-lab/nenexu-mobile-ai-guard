@@ -132,6 +132,7 @@ dns:
     "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.graph.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "ai.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -343,7 +344,7 @@ proxy-groups:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
 
-  # Tab 3B：Meta Muse 美区智能容灾仓（优先走静态住宅，住宅到期后自动无感切美区日常主力机不断网）
+  # Tab 3B：Meta Muse 美区高速智能容灾仓（优先走高带宽美区日常主力机，秒传图片/视频落盘不超时且 0 扣住宅额度；主力维护时自动回退住宅）
   - name: "🎭 Muse 美区智能容灾"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
@@ -352,9 +353,9 @@ proxy-groups:
     max-failed-times: 2
     lazy: false
     proxies:
+      - "⚡ 美区日常主力机 (US-Workhorse)"
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
-      - "⚡ 美区日常主力机 (US-Workhorse)"
 
   # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，后台主动探活，离线无感回退静态住宅）
   - name: "🤖 美区全量AI通杀仓"
@@ -743,6 +744,7 @@ rules:
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,graph.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,rupload.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】
