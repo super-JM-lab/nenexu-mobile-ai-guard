@@ -210,14 +210,14 @@ function main(config) {
       "+.anthropic.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "+.muse.ai": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
-      "+.metaaivm.com": ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"],
+      "+.metaaivm.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.api.meta.ai": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.auth.meta.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.graph.meta.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
-      "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"],
+      "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.fbcdn.net": ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"],
       "+.fbsbx.com": ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"],
       "+.cdninstagram.com": ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"],
@@ -334,9 +334,7 @@ function main(config) {
     "PROCESS-NAME,Claude.exe,ATT-Residential",
     "PROCESS-NAME,claude.exe,ATT-Residential",
 
-    // 2.1 Lane 1B Meta Muse Dual-Plane Split: Heavy VM/Media Data-Plane -> 25x faster US-Workhorse (ABOVE process rule); VmLease Control-Plane -> Residential-First Muse-US-Auto
-    "DOMAIN-SUFFIX,metaaivm.com,US-Workhorse",
-    "DOMAIN-SUFFIX,rupload.facebook.com,US-Workhorse",
+    // 2.1 Lane 1B Meta Muse Same-IP VmLease + Static CDN Offload: hatch-api & metaaivm MUST share identical exit IP (prevents GatewayRejectedException_403 "Warming up"); static CDNs offload to US-Workhorse
     "DOMAIN-SUFFIX,fbcdn.net,US-Workhorse",
     "DOMAIN-SUFFIX,fbsbx.com,US-Workhorse",
     "DOMAIN-SUFFIX,cdninstagram.com,US-Workhorse",
@@ -458,12 +456,14 @@ function main(config) {
     "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
     "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
     "DOMAIN-SUFFIX,muse.ai,Muse-US-Auto",
+    "DOMAIN-SUFFIX,metaaivm.com,Muse-US-Auto",
     "DOMAIN-SUFFIX,hatch-api.meta.ai,Muse-US-Auto",
     "DOMAIN-SUFFIX,api.meta.ai,Muse-US-Auto",
     "DOMAIN-SUFFIX,auth.meta.com,Muse-US-Auto",
     "DOMAIN-SUFFIX,accountscenter.meta.com,Muse-US-Auto",
     "DOMAIN-SUFFIX,graph.meta.com,Muse-US-Auto",
     "DOMAIN-SUFFIX,shortwave.facebook.com,Muse-US-Auto",
+    "DOMAIN-SUFFIX,rupload.facebook.com,Muse-US-Auto",
     "DOMAIN,ai.meta.com,Muse-US-Auto",
 
     // 6. IP Diagnostic Sub-Probes -> US-Workhorse (prevents split-probe false alarms on ip.net.coffee)

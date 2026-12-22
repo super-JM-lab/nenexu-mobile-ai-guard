@@ -644,9 +644,9 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    for d in ("muse.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com"):
+    for d in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
-    for d in ("metaaivm.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com"):
+    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -700,8 +700,6 @@ def main():
         "IN-PORT,7898,ATT-Residential",
         "PROCESS-NAME,Claude.exe,ATT-Residential",
         "PROCESS-NAME,claude.exe,ATT-Residential",
-        "DOMAIN-SUFFIX,metaaivm.com,US-Workhorse",
-        "DOMAIN-SUFFIX,rupload.facebook.com,US-Workhorse",
         "DOMAIN-SUFFIX,fbcdn.net,US-Workhorse",
         "DOMAIN-SUFFIX,fbsbx.com,US-Workhorse",
         "DOMAIN-SUFFIX,cdninstagram.com,US-Workhorse",
@@ -809,12 +807,14 @@ def main():
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         "DOMAIN-SUFFIX,muse.ai,Muse-US-Auto",
+        "DOMAIN-SUFFIX,metaaivm.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,hatch-api.meta.ai,Muse-US-Auto",
         "DOMAIN-SUFFIX,api.meta.ai,Muse-US-Auto",
         "DOMAIN-SUFFIX,auth.meta.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,accountscenter.meta.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,graph.meta.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,shortwave.facebook.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,rupload.facebook.com,Muse-US-Auto",
         "DOMAIN,ai.meta.com,Muse-US-Auto",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},Douyin-Video" for d in DOUYIN_VIDEO_DOMAINS],
