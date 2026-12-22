@@ -69,7 +69,7 @@ namespace NenexuWpfDashboard
         private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.23");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.24");
         private static bool isBusy = false;
         private static bool isSwitching = false;
         private static bool isTogglingOh = false;
@@ -87,7 +87,7 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4.23 · 精准去重归因版 (Ctrl+Alt+Q)'
+        Title='NENEXU 200G 流量看板 v2.4.24 · 精准去重归因版 (Ctrl+Alt+Q)'
         Width='1060' Height='775' MinWidth='920' MinHeight='640'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
@@ -824,7 +824,13 @@ namespace NenexuWpfDashboard
             btnRepair = (Button)win.FindName("BtnRepair");
 
             cmbDailyNodes.SelectionChanged += delegate { if (!suppressComboEvent) userSelectionDirty = true; };
-            btnRefresh.Click += delegate { userSelectionDirty = false; TriggerRefresh(true); };
+            Action triggerOtaCheck = null;
+            btnRefresh.Click += delegate
+            {
+                userSelectionDirty = false;
+                TriggerRefresh(true);
+                if (triggerOtaCheck != null) triggerOtaCheck();
+            };
             btnSwitchDaily.Click += (s, e) => SwitchDailyNodeSelected();
             btnDouyin.Click += (s, e) => ToggleDouyinRegion();
             btnOnceHuman.Click += (s, e) => ToggleOnceHumanRegion();
@@ -884,7 +890,7 @@ namespace NenexuWpfDashboard
                 exeSelf,
                 "windows");
 
-            Action triggerOtaCheck = delegate
+            triggerOtaCheck = delegate
             {
                 otaUpdater.CheckAndStageAsync(st =>
                 {
@@ -943,8 +949,46 @@ namespace NenexuWpfDashboard
 
             win.ContentRendered += delegate
             {
-                TriggerRefresh(false);
                 triggerOtaCheck();
+                string stampFile = Path.Combine(PanelDir, ".last_applied_stage2_ver");
+                string appliedVer = "";
+                try { if (File.Exists(stampFile)) appliedVer = File.ReadAllText(stampFile, Encoding.UTF8).Trim(); } catch { }
+                if (!string.Equals(appliedVer, AppVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    repairRunning = true;
+                    btnRepair.IsEnabled = false;
+                    txtSub.Text = "正在应用 v" + AppVersion + " 最新防漏分流规则并刷新守护进程...";
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try
+                        {
+                            ProcessStartInfo psi1 = new ProcessStartInfo(PythonExe, "\"" + Path.Combine(PanelDir, "stage2_deploy_and_cutover.py") + "\"");
+                            psi1.WorkingDirectory = PanelDir;
+                            psi1.UseShellExecute = false;
+                            psi1.CreateNoWindow = true;
+                            using (Process p1 = Process.Start(psi1)) p1.WaitForExit(18000);
+
+                            ProcessStartInfo psi2 = new ProcessStartInfo(PythonExe, "\"" + Path.Combine(PanelDir, "Patrol-QuotaGuard.py") + "\" --restart-daemon");
+                            psi2.WorkingDirectory = PanelDir;
+                            psi2.UseShellExecute = false;
+                            psi2.CreateNoWindow = true;
+                            using (Process p2 = Process.Start(psi2)) p2.WaitForExit(8000);
+
+                            File.WriteAllText(stampFile, AppVersion, new UTF8Encoding(false));
+                        }
+                        catch { }
+                        win.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            repairRunning = false;
+                            btnRepair.IsEnabled = true;
+                            TriggerRefresh(true);
+                        }));
+                    });
+                }
+                else
+                {
+                    TriggerRefresh(false);
+                }
             };
             app.Run(win);
             return 0;

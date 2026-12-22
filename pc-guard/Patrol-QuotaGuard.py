@@ -2114,6 +2114,37 @@ def install_windows_autostart():
     return {"ok": True, "daemon_cmd": daemon_cmd, "panel_exe": panel_exe if os.path.isfile(panel_exe) else ""}
 
 
+def restart_background_daemon():
+    py_dir = os.path.dirname(sys.executable)
+    pythonw = os.path.join(py_dir, "pythonw.exe")
+    if not os.path.isfile(pythonw):
+        pythonw = sys.executable
+    script_path = os.path.abspath(__file__)
+    my_pid = os.getpid()
+    killed = 0
+    if os.name == "nt":
+        try:
+            ps_kill = (
+                f"Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne {my_pid} "
+                f"-and ($_.Name -like 'python*') -and ($_.CommandLine -like '*Patrol-QuotaGuard.py*--daemon*') }} "
+                f"| ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }}"
+            )
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", ps_kill],
+                text=True,
+                errors="ignore",
+                creationflags=CREATE_NO_WINDOW,
+                timeout=6,
+            )
+            killed = len([ln for ln in out.splitlines() if ln.strip().isdigit()])
+            if killed > 0:
+                time.sleep(0.4)
+        except Exception:
+            pass
+    subprocess.Popen([pythonw, script_path, "--daemon"], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW)
+    return {"ok": True, "killed_old_daemons": killed}
+
+
 _DAEMON_MUTEX_HANDLE = None
 
 
@@ -2285,6 +2316,8 @@ def run_background_daemon():
 if __name__ == "__main__":
     if "--install-autostart" in sys.argv:
         print(json.dumps(install_windows_autostart(), ensure_ascii=False))
+    elif "--restart-daemon" in sys.argv:
+        print(json.dumps(restart_background_daemon(), ensure_ascii=False))
     elif "--verify-7898" in sys.argv:
         print(json.dumps(verify_7898_endpoint(), ensure_ascii=False))
     elif "--heal-tun" in sys.argv:

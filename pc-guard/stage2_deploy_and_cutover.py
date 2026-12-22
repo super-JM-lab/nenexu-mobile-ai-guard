@@ -483,7 +483,7 @@ def upgrade_headless_netguard() -> bool:
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
     muse_target = "Muse-US-Auto" if "name: Muse-US-Auto" in txt else "US-Workhorse"
-    for d_m in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com"):
+    for d_m in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com"):
         if f"DOMAIN-SUFFIX,{d_m}," not in txt:
             inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},{muse_target}"')
     if "DOMAIN,ai.meta.com," not in txt:
@@ -644,7 +644,7 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    for d in ("muse.ai", "metaaivm.com", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com"):
+    for d in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
@@ -867,7 +867,7 @@ def main():
         "DOMAIN-SUFFIX,x.ai,US-Workhorse",
         "DOMAIN-SUFFIX,grok.com,US-Workhorse",
         "DOMAIN-SUFFIX,perplexity.ai,US-Workhorse",
-        "DOMAIN-SUFFIX,meta.ai,US-Workhorse",
+        "DOMAIN-SUFFIX,meta.ai,Muse-US-Auto",
         "DOMAIN-SUFFIX,ai,US-Workhorse",
         "MATCH,US-Workhorse",
     ])
@@ -1174,8 +1174,24 @@ rules:
 
     resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"payload": rt_yaml}).encode("utf-8"))
     mihomo_control_call("POST", "/cache/fakeip/flush", secret, ec_http)
+    mihomo_control_call("POST", "/cache/dns/flush", secret, ec_http)
     print("HOT_RELOAD_RESP:", resp.splitlines()[0] if resp else "NO_ACTIVE_CONTROLLER")
     time.sleep(0.5)
+    try:
+        raw_conns = mihomo_control_call("GET", "/connections", secret, ec_http)
+        body_conns = raw_conns.split("\r\n\r\n", 1)[-1]
+        ci, cj = body_conns.find("{"), body_conns.rfind("}")
+        if ci != -1 and cj != -1:
+            for c_item in (json.loads(body_conns[ci : cj + 1]).get("connections") or []):
+                c_md = c_item.get("metadata") or {}
+                c_mp = str(c_md.get("processPath") or c_md.get("process") or "").lower()
+                c_mh = str(c_md.get("host") or c_md.get("sniffHost") or "").lower()
+                if "muse" in c_mp or any(tok in c_mh for tok in ("metaaivm", "meta.ai", "muse.ai")):
+                    c_id = c_item.get("id")
+                    if c_id:
+                        mihomo_control_call("DELETE", f"/connections/{c_id}", secret, ec_http)
+    except Exception:
+        pass
 
     if prev_cn_choice in cn_dom_proxies:
         mihomo_control_call("PUT", "/proxies/CN-Domestic", secret, ec_http, json.dumps({"name": prev_cn_choice}).encode("utf-8"))

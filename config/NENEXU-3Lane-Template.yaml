@@ -177,7 +177,7 @@ dns:
     "+.inflection.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.mistral.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.cohere.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
-    "+.meta.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.huggingface.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.hf.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.cursor.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -1014,7 +1014,7 @@ rules:
   - "DOMAIN-SUFFIX,inflection.ai,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,mistral.ai,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,cohere.com,🤖 美区全量AI通杀仓"
-  - "DOMAIN-SUFFIX,meta.ai,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,huggingface.co,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,hf.co,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,cursor.com,🤖 美区全量AI通杀仓"

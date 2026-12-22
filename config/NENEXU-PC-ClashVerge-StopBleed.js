@@ -211,6 +211,7 @@ function main(config) {
       "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"],
       "+.muse.ai": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.metaaivm.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
+      "+.meta.ai": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.api.meta.ai": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
       "+.auth.meta.com": ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"],
@@ -707,7 +708,7 @@ function main(config) {
     "DOMAIN-SUFFIX,x.ai,US-Workhorse",
     "DOMAIN-SUFFIX,grok.com,US-Workhorse",
     "DOMAIN-SUFFIX,perplexity.ai,US-Workhorse",
-    "DOMAIN-SUFFIX,meta.ai,US-Workhorse",
+    "DOMAIN-SUFFIX,meta.ai,Muse-US-Auto",
     "DOMAIN-SUFFIX,ai,US-Workhorse",
     "MATCH,US-Workhorse",
   ];
