@@ -125,14 +125,14 @@ dns:
     "+.claude.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
-    "+.metaaivm.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.metaaivm.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.auth.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.graph.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
     "ai.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -344,7 +344,7 @@ proxy-groups:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
 
-  # Tab 3B：Meta Muse 美区高速智能容灾仓（优先走高带宽美区日常主力机，秒传图片/视频落盘不超时且 0 扣住宅额度；主力维护时自动回退住宅）
+  # Tab 3B：Meta Muse 信令准入仓（fetch_vms 准入校验必须走纯净住宅防 "You don't have access yet"；大流量沙箱/视频/传图已上移分流至美区主力高速池）
   - name: "🎭 Muse 美区智能容灾"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
@@ -353,9 +353,9 @@ proxy-groups:
     max-failed-times: 2
     lazy: false
     proxies:
-      - "⚡ 美区日常主力机 (US-Workhorse)"
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
+      - "⚡ 美区日常主力机 (US-Workhorse)"
 
   # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，后台主动探活，离线无感回退静态住宅）
   - name: "🤖 美区全量AI通杀仓"
@@ -734,17 +734,17 @@ rules:
   - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
 
-  # 3.1 【Tier 1B Meta Muse 智能美区容灾仓：优先静态住宅，到期自动无感切 9TB 美区池】
+  # 3.1 【Tier 1B Meta Muse 信令准入与高速数据双平面分离：准入走住宅防 no_vm 拒发，沙箱/传图/大视频置顶走 9TB 高速池】
+  - "DOMAIN-SUFFIX,metaaivm.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,rupload.facebook.com,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,com.facebook.aura,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,muse.ai,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,metaaivm.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,hatch-api.meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,api.meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,auth.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,graph.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,rupload.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】
