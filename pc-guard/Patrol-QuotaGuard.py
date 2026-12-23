@@ -591,8 +591,9 @@ def set_windows_sysproxy(enable: bool):
     _, _, mixed_port = read_mihomo_controller_info()
     target = f"{LH}:{mixed_port}"
     hl = load_homelab_cfg()
+    uwp_wam_bypass = ["*.live.com", "*.microsoftonline.com", "*.msauth.net", "*.msftauth.net", "*.sfx.ms", "*.gfx.ms"]
     rm_tokens = {str(t).strip().lower() for t in (hl.get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
-    add_tokens = [str(t).strip() for t in (hl.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]
+    add_tokens = list(dict.fromkeys([*uwp_wam_bypass, *[str(t).strip() for t in (hl.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]]))
     try:
         key_path = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
@@ -610,8 +611,9 @@ def set_windows_sysproxy(enable: bool):
                 ov = ""
             want_en = 1 if enable else 0
             new_ov = ov
-            if enable and (rm_tokens or add_tokens) and ov:
-                kept = [p.strip() for p in str(ov).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+            if enable and (rm_tokens or add_tokens):
+                base_ov = str(ov).strip() or "localhost;127.*;10.*;172.16.*;192.168.*"
+                kept = [p.strip() for p in base_ov.split(";") if p.strip() and p.strip().lower() not in rm_tokens]
                 low_set = {p.lower() for p in kept}
                 for at in add_tokens:
                     if at.lower() not in low_set:
@@ -1439,6 +1441,7 @@ def ensure_mihomo_3lane_guard():
             dy_proc_rule_ok = False
             muse_vm_rule_ok = False
             muse_cdn_rule_ok = False
+            msa_auth_rule_ok = False
             ts_net_rule_ok = not enable_hl
             for r in rules_list:
                 rtype = str(r.get("type") or "")
@@ -1450,9 +1453,11 @@ def ensure_mihomo_3lane_guard():
                     muse_vm_rule_ok = True
                 if rtype == "DomainSuffix" and rpl == "fbcdn.net" and rpx == "US-Workhorse":
                     muse_cdn_rule_ok = True
+                if rtype == "DomainSuffix" and rpl == "login.live.com" and rpx == "Muse-US-Auto":
+                    msa_auth_rule_ok = True
                 if enable_hl and rtype == "DomainSuffix" and rpl == "ts.net" and rpx == "TS-Direct":
                     ts_net_rule_ok = True
-            rules_ok = dy_proc_rule_ok and muse_vm_rule_ok and muse_cdn_rule_ok and ts_net_rule_ok
+            rules_ok = dy_proc_rule_ok and muse_vm_rule_ok and muse_cdn_rule_ok and msa_auth_rule_ok and ts_net_rule_ok
 
     if groups_ok and rules_ok and tun_on and not has_legacy_hijack:
         return True

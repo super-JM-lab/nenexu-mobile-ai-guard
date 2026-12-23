@@ -134,6 +134,20 @@ dns:
     "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "ai.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.login.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.account.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.fpt.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.signup.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.login.microsoftonline.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.account.microsoft.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.msauth.net": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.msftauth.net": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.sfx.ms": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.gfx.ms": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.outlook.live.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.outlook.office.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
+    "+.outlook.office365.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
+    "+.substrate.office.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.oaistatic.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -749,6 +763,20 @@ rules:
   - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,rupload.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,login.live.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,account.live.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,fpt.live.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,signup.live.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,login.microsoftonline.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,account.microsoft.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,msauth.net,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,msftauth.net,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,sfx.ms,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,gfx.ms,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,outlook.live.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,outlook.office.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,outlook.office365.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,substrate.office.com,🤖 美区全量AI通杀仓"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】
   - "PROCESS-NAME,com.openai.chatgpt,🤖 美区全量AI通杀仓"

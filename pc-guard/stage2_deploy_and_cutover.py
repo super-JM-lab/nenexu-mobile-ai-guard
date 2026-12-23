@@ -483,7 +483,7 @@ def upgrade_headless_netguard() -> bool:
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
     muse_target = "Muse-US-Auto" if "name: Muse-US-Auto" in txt else "US-Workhorse"
-    for d_m in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com"):
+    for d_m in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
         if f"DOMAIN-SUFFIX,{d_m}," not in txt:
             inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},{muse_target}"')
     if "DOMAIN,ai.meta.com," not in txt:
@@ -644,9 +644,9 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    for d in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com"):
+    for d in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
-    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com"):
+    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -816,6 +816,20 @@ def main():
         "DOMAIN-SUFFIX,shortwave.facebook.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,rupload.facebook.com,Muse-US-Auto",
         "DOMAIN,ai.meta.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,login.live.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,account.live.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,fpt.live.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,signup.live.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,login.microsoftonline.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,account.microsoft.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,msauth.net,Muse-US-Auto",
+        "DOMAIN-SUFFIX,msftauth.net,Muse-US-Auto",
+        "DOMAIN-SUFFIX,sfx.ms,Muse-US-Auto",
+        "DOMAIN-SUFFIX,gfx.ms,Muse-US-Auto",
+        "DOMAIN-SUFFIX,outlook.live.com,US-Workhorse",
+        "DOMAIN-SUFFIX,outlook.office.com,US-Workhorse",
+        "DOMAIN-SUFFIX,outlook.office365.com,US-Workhorse",
+        "DOMAIN-SUFFIX,substrate.office.com,US-Workhorse",
         *[f"DOMAIN-SUFFIX,{d},US-Workhorse" for d in PROBE_ECHO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},Douyin-Video" for d in DOUYIN_VIDEO_DOMAINS],
         *[f"DOMAIN-SUFFIX,{d},CN-Mainland-Geo" for d in MAINLAND_GEO_DOMAINS],
@@ -1186,7 +1200,7 @@ rules:
                 c_md = c_item.get("metadata") or {}
                 c_mp = str(c_md.get("processPath") or c_md.get("process") or "").lower()
                 c_mh = str(c_md.get("host") or c_md.get("sniffHost") or "").lower()
-                if "muse" in c_mp or any(tok in c_mh for tok in ("metaaivm", "meta.ai", "muse.ai")):
+                if any(p_tok in c_mp for p_tok in ("muse", "olk.exe", "wwahost")) or any(tok in c_mh for tok in ("metaaivm", "meta.ai", "muse.ai", "live.com", "microsoftonline.com", "msauth.net", "msftauth.net")):
                     c_id = c_item.get("id")
                     if c_id:
                         mihomo_control_call("DELETE", f"/connections/{c_id}", secret, ec_http)
@@ -1216,10 +1230,12 @@ rules:
 
     if os.name == "nt":
         try:
+            uwp_wam_bypass = ["*.live.com", "*.microsoftonline.com", "*.msauth.net", "*.msftauth.net", "*.sfx.ms", "*.gfx.ms"]
             rm_tokens = {str(t).strip().lower() for t in (homelab.get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
-            add_tokens = [str(t).strip() for t in (homelab.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]
+            add_tokens = list(dict.fromkeys([*uwp_wam_bypass, *[str(t).strip() for t in (homelab.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]]))
             def _rewrite_bypass(raw_bp: str) -> str:
-                parts = [p.strip() for p in str(raw_bp).split(";") if p.strip() and p.strip().lower() not in rm_tokens]
+                base_bp = str(raw_bp).strip() or "localhost;127.*;10.*;172.16.*;192.168.*"
+                parts = [p.strip() for p in base_bp.split(";") if p.strip() and p.strip().lower() not in rm_tokens]
                 low_set = {p.lower() for p in parts}
                 for at in add_tokens:
                     if at.lower() not in low_set:
@@ -1245,10 +1261,9 @@ rules:
                         cur_ov, _ = winreg.QueryValueEx(k, "ProxyOverride")
                     except Exception:
                         cur_ov = ""
-                    if cur_ov:
-                        new_ov = _rewrite_bypass(cur_ov)
-                        if new_ov != cur_ov:
-                            winreg.SetValueEx(k, "ProxyOverride", 0, winreg.REG_SZ, new_ov)
+                    new_ov = _rewrite_bypass(cur_ov)
+                    if new_ov != cur_ov:
+                        winreg.SetValueEx(k, "ProxyOverride", 0, winreg.REG_SZ, new_ov)
             wininet = ctypes.windll.Wininet
             wininet.InternetSetOptionW(0, 39, 0, 0)
             wininet.InternetSetOptionW(0, 37, 0, 0)
