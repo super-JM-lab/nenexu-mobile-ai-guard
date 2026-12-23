@@ -144,7 +144,7 @@ dns:
     "+.msftauth.net": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.sfx.ms": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.gfx.ms": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.outlook.live.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.outlook.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.outlook.office.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
     "+.outlook.office365.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
     "+.substrate.office.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
@@ -773,7 +773,7 @@ rules:
   - "DOMAIN-SUFFIX,msftauth.net,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,sfx.ms,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,gfx.ms,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,outlook.live.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,outlook.live.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,outlook.office.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,outlook.office365.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,substrate.office.com,🤖 美区全量AI通杀仓"

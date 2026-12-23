@@ -483,7 +483,7 @@ def upgrade_headless_netguard() -> bool:
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
     muse_target = "Muse-US-Auto" if "name: Muse-US-Auto" in txt else "US-Workhorse"
-    for d_m in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
+    for d_m in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.live.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
         if f"DOMAIN-SUFFIX,{d_m}," not in txt:
             inject_rules.append(f'  - "DOMAIN-SUFFIX,{d_m},{muse_target}"')
     if "DOMAIN,ai.meta.com," not in txt:
@@ -644,9 +644,9 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    for d in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
+    for d in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "outlook.live.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
-    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com"):
+    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -826,7 +826,7 @@ def main():
         "DOMAIN-SUFFIX,msftauth.net,Muse-US-Auto",
         "DOMAIN-SUFFIX,sfx.ms,Muse-US-Auto",
         "DOMAIN-SUFFIX,gfx.ms,Muse-US-Auto",
-        "DOMAIN-SUFFIX,outlook.live.com,US-Workhorse",
+        "DOMAIN-SUFFIX,outlook.live.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,outlook.office.com,US-Workhorse",
         "DOMAIN-SUFFIX,outlook.office365.com,US-Workhorse",
         "DOMAIN-SUFFIX,substrate.office.com,US-Workhorse",
