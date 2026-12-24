@@ -431,7 +431,7 @@ def verify_7898_endpoint() -> dict:
         px98 = urllib.request.ProxyHandler({"http": f"http://{LH}:7898", "https": f"http://{LH}:7898"})
         op98 = urllib.request.build_opener(px98)
         req98 = urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"})
-        raw98 = op98.open(req98, timeout=5.5).read().decode("utf-8", errors="replace")
+        raw98 = op98.open(req98, timeout=9.5).read().decode("utf-8", errors="replace")
         kv98 = dict(l.split("=", 1) for l in raw98.splitlines() if "=" in l)
         ip = kv98.get("ip", "").strip()
         loc = kv98.get("loc", "").strip().upper()
@@ -591,7 +591,14 @@ def set_windows_sysproxy(enable: bool):
     _, _, mixed_port = read_mihomo_controller_info()
     target = f"{LH}:{mixed_port}"
     hl = load_homelab_cfg()
-    uwp_wam_bypass = ["*.live.com", "*.microsoftonline.com", "*.msauth.net", "*.msftauth.net", "*.sfx.ms", "*.gfx.ms"]
+    uwp_wam_bypass = [
+        "*.msftconnecttest.com", "*.msftncsi.com",
+        "*.live.com", "*.microsoftonline.com",
+        "*.microsoft.com", "*.s-microsoft.com",
+        "*.windows.com", "*.windows.net", "*.windowsupdate.com", "*.xboxlive.com",
+        "*.msauth.net", "*.msftauth.net", "*.sfx.ms", "*.gfx.ms",
+        "*.msecnd.net", "*.akamaihd.net", "*.akamaized.net", "*.digicert.com",
+    ]
     rm_tokens = {str(t).strip().lower() for t in (hl.get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
     add_tokens = list(dict.fromkeys([*uwp_wam_bypass, *[str(t).strip() for t in (hl.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]]))
     try:
@@ -1442,6 +1449,7 @@ def ensure_mihomo_3lane_guard():
             muse_vm_rule_ok = False
             muse_cdn_rule_ok = False
             msa_auth_rule_ok = False
+            ms_store_rule_ok = False
             ts_net_rule_ok = not enable_hl
             for r in rules_list:
                 rtype = str(r.get("type") or "")
@@ -1455,9 +1463,11 @@ def ensure_mihomo_3lane_guard():
                     muse_cdn_rule_ok = True
                 if rtype == "DomainSuffix" and rpl == "login.live.com" and rpx == "Muse-US-Auto":
                     msa_auth_rule_ok = True
+                if rtype == "DomainSuffix" and rpl == "storeedge.microsoft.com" and rpx == "US-Workhorse":
+                    ms_store_rule_ok = True
                 if enable_hl and rtype == "DomainSuffix" and rpl == "ts.net" and rpx == "TS-Direct":
                     ts_net_rule_ok = True
-            rules_ok = dy_proc_rule_ok and muse_vm_rule_ok and muse_cdn_rule_ok and msa_auth_rule_ok and ts_net_rule_ok
+            rules_ok = dy_proc_rule_ok and muse_vm_rule_ok and muse_cdn_rule_ok and msa_auth_rule_ok and ms_store_rule_ok and ts_net_rule_ok
 
     if groups_ok and rules_ok and tun_on and not has_legacy_hijack:
         return True

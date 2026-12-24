@@ -44,6 +44,7 @@ class TestBootDriftGuard(unittest.TestCase):
                 {"type": "ProcessName", "payload": "douyin.exe", "proxy": dy_proxy},
                 {"type": "DomainSuffix", "payload": "metaaivm.com", "proxy": muse_proxy},
                 {"type": "DomainSuffix", "payload": "login.live.com", "proxy": muse_proxy},
+                {"type": "DomainSuffix", "payload": "storeedge.microsoft.com", "proxy": "US-Workhorse" if muse_proxy == "Muse-US-Auto" else "ATT-Residential"},
                 {"type": "DomainSuffix", "payload": "fbcdn.net", "proxy": "US-Workhorse" if muse_proxy == "Muse-US-Auto" else "ATT-Residential"},
             ]
         }

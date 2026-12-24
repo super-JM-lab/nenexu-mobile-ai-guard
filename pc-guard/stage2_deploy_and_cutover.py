@@ -600,7 +600,7 @@ def main():
     base_fif = [
         "*.lan", "*.local", "*.ts.net", *TAILSCALE_FAKE_IP_FILTER, "+.nenexu.com", "+.nip.io", "*.docker.internal",
         "+.pool.ntp.org", "time.*.com", "ntp.*.com",
-        "msftconnecttest.com", "msftncsi.com", "localhost.ptlogin2.qq.com",
+        "+.msftconnecttest.com", "+.msftncsi.com", "localhost.ptlogin2.qq.com",
         "*.weixin.qq.com", "+.weixin.qq.com", "+.wechat.com", "+.wx.qq.com",
         "+.qpic.cn", "+.qlogo.cn", "+.servicewechat.com", "+.gtimg.cn", "+.tenpay.com",
         # High-bandwidth domestic non-Douyin static CDNs (real IP avoids Fake-IP latency)
@@ -638,6 +638,8 @@ def main():
         "+.ts.net": [f"100.100.100.100#{ts_direct_target}" if enable_hl else "100.100.100.100"],
         "+.nenexu.com": ["119.29.29.29", "223.5.5.5"],
         "+.nip.io": ["119.29.29.29", "223.5.5.5"],
+        "+.msftconnecttest.com": ["119.29.29.29", "223.5.5.5"],
+        "+.msftncsi.com": ["119.29.29.29", "223.5.5.5"],
         "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],
     }
     for d in PROBE_ECHO_DOMAINS:
@@ -646,7 +648,7 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
     for d in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "outlook.live.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
-    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com"):
+    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com", "storeedge.microsoft.com", "mp.microsoft.com", "s-microsoft.com", "xboxlive.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
@@ -687,6 +689,8 @@ def main():
         f"DOMAIN-SUFFIX,ts.net,{ts_direct_target}",
         "DOMAIN-SUFFIX,nenexu.com,DIRECT",
         "DOMAIN-SUFFIX,nip.io,DIRECT",
+        "DOMAIN-SUFFIX,msftconnecttest.com,DIRECT",
+        "DOMAIN-SUFFIX,msftncsi.com,DIRECT",
     ])
     if enable_hl:
         rules_list.extend(homelab.get("extra_direct_rules") or [])
@@ -841,6 +845,10 @@ def main():
         "DOMAIN-SUFFIX,steamcontent.com,DIRECT",
         "DOMAIN-SUFFIX,windowsupdate.com,DIRECT",
         "DOMAIN-SUFFIX,delivery.mp.microsoft.com,DIRECT",
+        "DOMAIN-SUFFIX,storeedge.microsoft.com,US-Workhorse",
+        "DOMAIN-SUFFIX,mp.microsoft.com,US-Workhorse",
+        "DOMAIN-SUFFIX,s-microsoft.com,US-Workhorse",
+        "DOMAIN-SUFFIX,xboxlive.com,US-Workhorse",
         "DOMAIN-SUFFIX,binance.com,HK-Finance-Lock",
         "DOMAIN-SUFFIX,bnbstatic.com,HK-Finance-Lock",
         "DOMAIN-SUFFIX,okx.com,HK-Finance-Lock",
@@ -1230,7 +1238,14 @@ rules:
 
     if os.name == "nt":
         try:
-            uwp_wam_bypass = ["*.live.com", "*.microsoftonline.com", "*.msauth.net", "*.msftauth.net", "*.sfx.ms", "*.gfx.ms"]
+            uwp_wam_bypass = [
+                "*.msftconnecttest.com", "*.msftncsi.com",
+                "*.live.com", "*.microsoftonline.com",
+                "*.microsoft.com", "*.s-microsoft.com",
+                "*.windows.com", "*.windows.net", "*.windowsupdate.com", "*.xboxlive.com",
+                "*.msauth.net", "*.msftauth.net", "*.sfx.ms", "*.gfx.ms",
+                "*.msecnd.net", "*.akamaihd.net", "*.akamaized.net", "*.digicert.com",
+            ]
             rm_tokens = {str(t).strip().lower() for t in (homelab.get("sysproxy_remove_bypass_tokens") or []) if str(t).strip()}
             add_tokens = list(dict.fromkeys([*uwp_wam_bypass, *[str(t).strip() for t in (homelab.get("sysproxy_add_bypass_tokens") or []) if str(t).strip()]]))
             def _rewrite_bypass(raw_bp: str) -> str:
@@ -1267,6 +1282,7 @@ rules:
             wininet = ctypes.windll.Wininet
             wininet.InternetSetOptionW(0, 39, 0, 0)
             wininet.InternetSetOptionW(0, 37, 0, 0)
+            subprocess.run(["ipconfig", "/flushdns"], capture_output=True, creationflags=0x08000000, timeout=5)
         except Exception:
             pass
     print("STAGE2_V2410_UNIVERSAL_RELOAD_OK")
