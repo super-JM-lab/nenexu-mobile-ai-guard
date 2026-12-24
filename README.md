@@ -77,3 +77,28 @@
    - 酒店认证页 Rule 0 探针（`connectivitycheck.gstatic.com/generate_204` 或厂商探针）直连返回 `HTTP 204`；
    - 组网内网/NAS 接口（如有配置槽位 5）直通返回 `HTTP 200`；
    - `VPNGuard v2.3.1` 顶部状态栏显示绿色 `V5.7 全域守护`，且无双重代理或悬浮窗未授权告警。
+## 五、Windows 端排障避坑（Microsoft Store / NCSI 地球图标 / Clash Verge TUN / Tailscale）
+
+在 `v2.4.27` 之外，实测 Windows 终端排查还容易遇到以下 4 个底层环境问题（均为本地系统配置，不含任何节点敏感信息）：
+
+1. **上级路由器 / DHCP DNS 污染导致任务栏反复显示「地球」（无网络）**：
+   - 现象：外网实际连通，但任务栏图标卡在「地球」，`Microsoft-Windows-NCSI/Operational` 报 `SuspectDnsProbeFailed`。
+   - 排查：对比直查默认网关 DNS 与公共 DNS：
+     `Resolve-DnsName dns.msftncsi.com -DnsOnly -NoHostsFile`
+     正常应返回 `131.107.255.255`（A）与 `fd3e:4f5a:5b81::1`（AAAA）；若默认网关 DNS 返回了 `127.0.0.1` 等错误地址，则 NCSI 必然判定失败。
+   - 修复（管理员 PowerShell）：将主网卡 IPv4 DNS 显式改为可靠公共 DNS（如 `223.5.5.5`、`119.29.29.29`）并执行 `ipconfig /flushdns`。
+2. **Clash Verge 服务模式缺失或 `enable_tun_mode` 与内核配置不一致**：
+   - 现象：`sidecar` 日志每 30–40 秒报错 `Start TUN listening error: configure tun interface: Access is denied.`，`Get-NetAdapter` 中没有 `Mihomo`（`Meta Tunnel`）网卡。
+   - 影响：`v2.4.27` 依赖 gVisor TUN 接管绕过系统代理的 UWP / Microsoft Store / WAM 流量；未真正拉起 TUN 时，Store 只会走直连而非 `US-Workhorse` / `Muse-US-Auto`。
+   - 修复（管理员 PowerShell）：运行 `& "C:\Program Files\Clash Verge\resources\clash-verge-service-install.exe"` 安装并启动 `clash_verge_service`，确认 `verge.yaml` 中 `enable_tun_mode: true`，随后重启 Clash Verge。
+3. **未启用 TUN 时 UWP 回环隔离导致 Microsoft Store 报 `0x80072EFD` / `0x80072F30`**：
+   - 若因故无法立即开启 TUN，可在管理员 PowerShell 中给 Store 及相关组件添加回环豁免作为兜底：
+     ```powershell
+     CheckNetIsolation LoopbackExempt -a -n="Microsoft.WindowsStore_8wekyb3d8bbwe"
+     CheckNetIsolation LoopbackExempt -a -n="Microsoft.StorePurchaseApp_8wekyb3d8bbwe"
+     CheckNetIsolation LoopbackExempt -a -n="Microsoft.DesktopAppInstaller_8wekyb3d8bbwe"
+     CheckNetIsolation LoopbackExempt -a -n="Facebook.Muse_8xx8rvfyw5nnt"
+     ```
+4. **切勿直接执行 `Restart-Service NlaSvc -Force`**：
+   - `Tailscale` 服务依赖 `netprofm`，直接强制重启 `NlaSvc` 会尝试停止 `netprofm`，导致 `Tailscale` 服务被连带停止（退出码 `0`）且 `Restart-Service` 仍报无法停止 `netprofm`。
+   - 若已触发，在管理员 PowerShell 中执行 `Start-Service Tailscale` 恢复即可。
