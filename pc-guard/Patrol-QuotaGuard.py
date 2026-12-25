@@ -451,39 +451,48 @@ def verify_7898_endpoint() -> dict:
     return {"ok": True, "ip": ip, "loc": loc or "US"}
 
 
+def _v2rayn_version_sort_key(exe_path: str, running_gui_dirs: set) -> tuple:
+    norm = os.path.normcase(os.path.abspath(exe_path))
+    v2_dir = os.path.normcase(os.path.abspath(os.path.join(os.path.dirname(exe_path), "..", "..")))
+    in_gui = 1 if v2_dir in running_gui_dirs else 0
+    m = re.search(r"v2rayn[^\d\\/]*(\d+)\.(\d+)(?:\.(\d+))?", v2_dir, re.I)
+    ver_tup = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else (0, 0, 0)
+    try:
+        mt = os.path.getmtime(exe_path)
+    except Exception:
+        mt = 0.0
+    return (in_gui, ver_tup, mt, norm)
+
+
 def discover_velocore_paths():
     cfg = load_local_cfg()
-    v_exe = cfg.get("velocore_exe", "")
-    v_conf = cfg.get("velocore_conf", "")
-    if v_exe and v_conf and os.path.isfile(v_exe) and os.path.isfile(v_conf):
-        return v_exe, v_conf
-
     bundled_exe = os.path.join(PANEL_DIR, "velocore", "velocore.exe")
     bundled_conf = os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")
     if os.path.isfile(bundled_exe) and os.path.isfile(bundled_conf):
         return bundled_exe, bundled_conf
 
-    # 1. Fast check if velocore.exe or v2rayN.exe is currently running
+    running_gui_dirs = set()
+    candidates = []
+
     if os.name == "nt":
         try:
-            ps_cmd = "(Get-Process velocore,v2rayN -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -First 2) -join \"`n\""
+            ps_cmd = "(Get-Process v2rayN,velocore -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path) -join \"`n\""
             out = subprocess.check_output(["powershell", "-NoProfile", "-Command", ps_cmd], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=3)
             for line in out.splitlines():
                 lp = line.strip()
                 if not lp or not os.path.isfile(lp):
                     continue
-                v2_dir = os.path.dirname(lp) if lp.lower().endswith("v2rayn.exe") else os.path.abspath(os.path.join(os.path.dirname(lp), "..", ".."))
+                is_gui = lp.lower().endswith("v2rayn.exe")
+                v2_dir = os.path.dirname(lp) if is_gui else os.path.abspath(os.path.join(os.path.dirname(lp), "..", ".."))
+                if is_gui:
+                    running_gui_dirs.add(os.path.normcase(os.path.abspath(v2_dir)))
                 cand_exe = os.path.join(v2_dir, "bin", "velocore", "velocore.exe")
                 cand_conf = os.path.join(v2_dir, "binConfigs", "config.json")
                 if os.path.isfile(cand_exe) and os.path.isfile(cand_conf):
-                    cfg["velocore_exe"] = cand_exe
-                    cfg["velocore_conf"] = cand_conf
-                    save_local_cfg(cfg)
-                    return cand_exe, cand_conf
+                    candidates.append((cand_exe, cand_conf))
         except Exception:
             pass
 
-    # 2. Bounded shallow directory discovery (never deep-walks massive user folders)
     patterns = [
         r"C:\v2rayN*\bin\velocore\velocore.exe",
         r"C:\v2rayN*\*\bin\velocore\velocore.exe",
@@ -501,10 +510,23 @@ def discover_velocore_paths():
             v2_dir = os.path.abspath(os.path.join(os.path.dirname(cand_exe), "..", ".."))
             cand_conf = os.path.join(v2_dir, "binConfigs", "config.json")
             if os.path.isfile(cand_conf):
-                cfg["velocore_exe"] = cand_exe
-                cfg["velocore_conf"] = cand_conf
-                save_local_cfg(cfg)
-                return cand_exe, cand_conf
+                candidates.append((cand_exe, cand_conf))
+
+    v_exe_cached = cfg.get("velocore_exe", "")
+    v_conf_cached = cfg.get("velocore_conf", "")
+    if v_exe_cached and v_conf_cached and os.path.isfile(v_exe_cached) and os.path.isfile(v_conf_cached):
+        candidates.append((v_exe_cached, v_conf_cached))
+
+    if candidates:
+        dedup = {}
+        for ce, cc in candidates:
+            dedup[os.path.normcase(os.path.abspath(ce))] = (ce, cc)
+        best_exe, best_conf = max(dedup.values(), key=lambda pair: _v2rayn_version_sort_key(pair[0], running_gui_dirs))
+        if cfg.get("velocore_exe") != best_exe or cfg.get("velocore_conf") != best_conf:
+            cfg["velocore_exe"] = best_exe
+            cfg["velocore_conf"] = best_conf
+            save_local_cfg(cfg)
+        return best_exe, best_conf
     return "", ""
 
 
@@ -530,42 +552,78 @@ def discover_daily_sub_url_in_v2rayn(v2_dir: str) -> str:
 
 
 def ensure_velocore_headless():
-    """Ensures loopback native kernel (127.0.0.1:30808 + 127.0.0.1:30813) is alive if v2rayN/velocore exists on this PC."""
+    """Ensures loopback native kernel (127.0.0.1:30808 + 127.0.0.1:30813) runs the latest v2rayN/velocore build and syncs node updates."""
+    v_exe, v_conf = discover_velocore_paths()
+    headless_conf = os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")
+    meta_path = os.path.join(PANEL_DIR, "headless_velocore_loopback.meta.json")
     api = f"http://{LH}:30813/proxies"
-    try:
-        DIRECT_OPENER.open(api, timeout=2.6).read(64)
-        return True
-    except Exception:
-        pass
 
+    v2_dir = os.path.abspath(os.path.join(os.path.dirname(v_exe), "..", "..")) if v_exe else ""
+    nodes_conf = os.path.join(v2_dir, "binConfigs", "velo-nodes.conf") if v2_dir else ""
+    want_sig = ""
+    if v_exe and v_conf and os.path.isfile(v_conf):
+        try:
+            n_mt = int(os.path.getmtime(nodes_conf)) if (nodes_conf and os.path.isfile(nodes_conf)) else 0
+            want_sig = f"{os.path.normcase(os.path.abspath(v_exe))}|{int(os.path.getmtime(v_conf))}|{n_mt}"
+        except Exception:
+            want_sig = os.path.normcase(os.path.abspath(v_exe))
+
+    cur_sig = ""
+    if os.path.isfile(meta_path):
+        try:
+            cur_sig = str((json.load(open(meta_path, encoding="utf-8")) or {}).get("sig") or "")
+        except Exception:
+            cur_sig = ""
+
+    api_alive = False
+    prev_selected = ""
+    try:
+        raw_px = DIRECT_OPENER.open(api, timeout=2.2).read().decode("utf-8", errors="replace")
+        api_alive = True
+        prev_selected = ((json.loads(raw_px).get("proxies") or {}).get("proxy") or {}).get("now", "")
+    except Exception:
+        api_alive = False
+
+    if api_alive and (not want_sig or cur_sig == want_sig):
+        return True
+
+    if not v_exe or not v_conf:
+        return api_alive
+
+    # Cleanly stop only old headless :30808/:30813 velocore instances (never touch v2rayN GUI's own :30818 instance)
     if os.name == "nt":
         try:
-            tl = subprocess.check_output(["tasklist", "/FI", "IMAGENAME eq velocore.exe", "/NH"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=2.5)
-            if "velocore.exe" in tl.lower():
-                time.sleep(0.6)
-                try:
-                    DIRECT_OPENER.open(api, timeout=2.6).read(64)
-                    return True
-                except Exception:
-                    return True
+            ps_kill = (
+                "Get-CimInstance Win32_Process -Filter \"Name='velocore.exe'\" -ErrorAction SilentlyContinue "
+                "| Where-Object { $_.CommandLine -like '*headless_velocore_loopback.conf*' } "
+                "| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+            )
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps_kill], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=5)
+            # Also evict any stale velocore holding port 30808 from an older v2rayN version directory
+            ns_out = subprocess.check_output(["netstat", "-ano"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=3)
+            for ln in ns_out.splitlines():
+                if "LISTENING" in ln and (f"{LH}:30808 " in ln or f"{LH}:30813 " in ln):
+                    pid_tok = ln.strip().split()[-1]
+                    if pid_tok.isdigit():
+                        subprocess.run(["taskkill", "/F", "/PID", pid_tok], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=3)
+            time.sleep(0.35)
         except Exception:
             pass
 
-    v_exe, v_conf = discover_velocore_paths()
-    if not v_exe or not v_conf:
-        return False
-
-    v2_dir = os.path.abspath(os.path.join(os.path.dirname(v_exe), "..", ".."))
     discover_daily_sub_url_in_v2rayn(v2_dir)
 
     raw_conf = open(v_conf, encoding="utf-8", errors="replace").read()
     raw_conf = re.sub(r"(?m)^mixed-listen\s*=.*$", f"mixed-listen = {LH}:30808", raw_conf)
     raw_conf = re.sub(r"(?m)^api-listen\s*=.*$", f"api-listen = {LH}:30813", raw_conf)
+    raw_conf = re.sub(r"(?m)^dns-server\s*=.*$", "dns-server = 223.5.5.5, 119.29.29.29", raw_conf)
     raw_conf = re.sub(r"(?m)^mode\s*=.*$", "mode = global", raw_conf)
     raw_conf = re.sub(r"(?ms)^\[Rule\].*?(?=^\[|\Z)", "[Rule]\nFINAL,proxy\n\n", raw_conf)
     raw_conf = re.sub(r"(?ms)(\[Tun\][^\[]*?enable\s*=\s*)true", r"\1false", raw_conf)
-    headless_conf = os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")
     open(headless_conf, "w", encoding="utf-8").write(raw_conf)
+    try:
+        open(meta_path, "w", encoding="utf-8").write(json.dumps({"sig": want_sig, "v_exe": v_exe, "updated_at": time.time()}, ensure_ascii=False))
+    except Exception:
+        pass
 
     try:
         subprocess.Popen(
@@ -575,10 +633,26 @@ def ensure_velocore_headless():
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        for _ in range(12):
+        for _ in range(14):
             time.sleep(0.25)
             try:
-                urllib.request.urlopen(api, timeout=0.8).read(64)
+                DIRECT_OPENER.open(api, timeout=0.9).read(64)
+                try:
+                    req_g = urllib.request.Request(
+                        f"http://{LH}:30813/proxies/GLOBAL",
+                        data=json.dumps({"name": "proxy"}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="PUT",
+                    )
+                    DIRECT_OPENER.open(req_g, timeout=1.5).read()
+                except Exception:
+                    pass
+                target_restore = prev_selected or (load_local_cfg().get("selected_daily_name") or "")
+                if target_restore and "🤖" not in target_restore:
+                    try:
+                        set_velocore_proxy(target_restore)
+                    except Exception:
+                        pass
                 return True
             except Exception:
                 continue
@@ -833,6 +907,16 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
 
 
 def set_velocore_proxy(node_name: str) -> bool:
+    try:
+        req_g = urllib.request.Request(
+            f"http://{LH}:30813/proxies/GLOBAL",
+            data=json.dumps({"name": "proxy"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="PUT",
+        )
+        DIRECT_OPENER.open(req_g, timeout=1.8).read()
+    except Exception:
+        pass
     req = urllib.request.Request(
         f"http://{LH}:30813/proxies/proxy",
         data=json.dumps({"name": node_name}).encode("utf-8"),

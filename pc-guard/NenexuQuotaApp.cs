@@ -69,7 +69,7 @@ namespace NenexuWpfDashboard
         private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.27");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.28");
         private static bool isBusy = false;
         private static bool isSwitching = false;
         private static bool isTogglingOh = false;
@@ -87,7 +87,7 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4.27 · 精准去重归因版 (Ctrl+Alt+Q)'
+        Title='NENEXU 200G 流量看板 v2.4.28 · 精准去重归因版 (Ctrl+Alt+Q)'
         Width='1060' Height='775' MinWidth='920' MinHeight='640'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
