@@ -129,6 +129,71 @@ class TestBootDriftGuard(unittest.TestCase):
             self.assertTrue(ok)
             self.assertEqual(run_mock.call_count, 0)
 
+    def test_tiered_expiry_alerts_and_http_404_detection(self):
+        now = 1800000000.0
+        q_ok = {}
+        self.mod._apply_quota_numbers(q_ok, 0, 50 * (1024 ** 3), 200 * (1024 ** 3), int(now + 12 * 86400), now, 200)
+        self.assertEqual(q_ok["alert_tier"], "ok")
+        self.assertFalse(q_ok["is_expired"])
+
+        q_7d = {}
+        self.mod._apply_quota_numbers(q_7d, 0, 50 * (1024 ** 3), 200 * (1024 ** 3), int(now + 6 * 86400), now, 200)
+        self.assertEqual(q_7d["alert_tier"], "7d")
+        self.assertFalse(q_7d["is_expired"])
+
+        q_3d = {}
+        self.mod._apply_quota_numbers(q_3d, 0, 50 * (1024 ** 3), 200 * (1024 ** 3), int(now + 2 * 86400), now, 200)
+        self.assertEqual(q_3d["alert_tier"], "3d")
+        self.assertFalse(q_3d["is_expired"])
+
+        q_24h = {}
+        self.mod._apply_quota_numbers(q_24h, 0, 50 * (1024 ** 3), 200 * (1024 ** 3), int(now + 10 * 3600), now, 200)
+        self.assertEqual(q_24h["alert_tier"], "24h")
+        self.assertFalse(q_24h["is_expired"])
+
+        q_exp = {}
+        self.mod._apply_quota_numbers(q_exp, 0, 141 * (1024 ** 3), 200 * (1024 ** 3), int(now - 300), now, 200)
+        self.assertEqual(q_exp["alert_tier"], "expired")
+        self.assertTrue(q_exp["is_expired"])
+        self.assertEqual(q_exp["days_left"], 0)
+
+        q_404 = {}
+        self.mod._apply_quota_numbers(q_404, 0, 50 * (1024 ** 3), 200 * (1024 ** 3), int(now + 5 * 86400), now, 404)
+        self.assertEqual(q_404["alert_tier"], "expired")
+        self.assertTrue(q_404["is_expired"])
+
+    def test_instant_failover_muse_on_expiry_flips_and_flushes_dead_resi_sockets(self):
+        calls = []
+
+        def fake_pipe(method, path, payload=None):
+            calls.append((method, path))
+            if method == "GET" and path == "/proxies/Muse-US-Auto":
+                if any("/delay?" in p for _, p in calls):
+                    return ({"now": "US-VeloCore-Bridge"}, 200)
+                return ({"now": "美国 AT&T 住宅 · 主线"}, 200)
+            if method == "GET" and "/delay?" in path:
+                return ({"delay": 170}, 200)
+            if method == "GET" and path == "/connections":
+                return ({
+                    "connections": [
+                        {"id": "c-dead-muse", "chains": ["美国 AT&T 住宅 · 主线", "Muse-US-Auto"]},
+                        {"id": "c-healthy-daily", "chains": ["US-VeloCore-Bridge", "US-Workhorse"]},
+                    ]
+                }, 200)
+            if method == "DELETE":
+                return ({}, 204)
+            return ({}, 200)
+
+        with mock.patch.object(self.mod, "ensure_velocore_headless", return_value=True), \
+             mock.patch.object(self.mod, "mihomo_pipe_request", side_effect=fake_pipe):
+            res = self.mod.instant_failover_muse_on_expiry()
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["switched"])
+            self.assertEqual(res["now"], "US-VeloCore-Bridge")
+            self.assertEqual(res["closed_conns"], 1)
+            self.assertIn(("DELETE", "/connections/c-dead-muse"), calls)
+            self.assertNotIn(("DELETE", "/connections/c-healthy-daily"), calls)
+
 
 if __name__ == "__main__":
     unittest.main()

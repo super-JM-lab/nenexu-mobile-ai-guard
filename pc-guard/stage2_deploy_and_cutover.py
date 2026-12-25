@@ -542,6 +542,12 @@ def main():
         return
 
     workhorse_nodes, extra_wh_names, extra_wh_yaml_lines = build_workhorse_nodes(cv_dir, prof_info)
+    raw_backup_resi = load_json_opt(os.path.join(PANEL_DIR, "backup_residential_nodes.json"), [])
+    backup_resi_nodes = [
+        n for n in (raw_backup_resi if isinstance(raw_backup_resi, list) else [])
+        if isinstance(n, dict) and n.get("name") and n.get("type") and n.get("server")
+    ]
+    backup_resi_names = [n["name"] for n in backup_resi_nodes]
     tun_excludes = list(homelab.get("tun_route_exclude_address") or []) if enable_hl else list(DEFAULT_TUN_EXCLUDES)
     if not tun_excludes:
         tun_excludes = list(DEFAULT_TUN_EXCLUDES)
@@ -894,15 +900,16 @@ def main():
         "MATCH,US-Workhorse",
     ])
 
-    injected_proxies = [*workhorse_nodes, *extra_proxies]
-    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.8 (Auto-compiled for local Clash Verge profile)
+    injected_proxies = [*backup_resi_nodes, *workhorse_nodes, *extra_proxies]
+    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.29 (Auto-compiled for local Clash Verge profile)
 function main(config, profileName) {{
   const injectedProxies = {json.dumps(injected_proxies, ensure_ascii=False, indent=2)};
+  const backupResiNames = {json.dumps(backup_resi_names, ensure_ascii=False)};
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
   const origProxies = (Array.isArray(config.proxies) ? config.proxies : [])
     .filter(p => p && p.name && !p.name.startsWith("NENEXU-Residential") && !p.name.startsWith("NENEXU-Quota"));
   const attNodes = origProxies.filter(p => resiRegex.test(p.name)).map(p => p.name);
-  const attFallbackList = attNodes.length > 0 ? attNodes : origProxies.map(p => p.name);
+  const attFallbackList = Array.from(new Set([...(attNodes.length > 0 ? attNodes : origProxies.map(p => p.name)), ...backupResiNames]));
 
   const existingNames = new Set(origProxies.map(p => p.name));
   for (const ipx of injectedProxies) {{
@@ -944,10 +951,10 @@ function main(config, profileName) {{
   const museUsFallback = Array.from(new Set([...attFallbackList, ...whNames]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
-    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 120, lazy: false, proxies: attFallbackList }},
-    {{ name: "Muse-US-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 90, lazy: false, proxies: museUsFallback }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 30, lazy: false, proxies: attFallbackList }},
+    {{ name: "Muse-US-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 25, lazy: false, proxies: museUsFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
-    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 180, lazy: false, proxies: whNames }},
+    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 45, lazy: false, proxies: whNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
     {{ name: "HK-Finance-Lock", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
@@ -1015,8 +1022,9 @@ function main(config, profileName) {{
 
     resi_pairs = extract_inline_proxy_lines(resi_raw)
     att_pairs = [(nm, yl) for nm, yl in resi_pairs if RESI_RE.search(nm)] or resi_pairs
-    att_names = [nm for nm, _ in att_pairs]
-    att_lines = [yl for _, yl in att_pairs]
+    backup_resi_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in backup_resi_nodes]
+    att_names = list(dict.fromkeys([nm for nm, _ in att_pairs] + backup_resi_names))
+    att_lines = [yl for _, yl in att_pairs] + backup_resi_lines
 
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
     wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
@@ -1109,13 +1117,13 @@ proxy-groups:
   - name: ATT-Residential
     type: fallback
     url: https://www.gstatic.com/generate_204
-    interval: 120
+    interval: 30
     lazy: false
     proxies: {json.dumps(att_names, ensure_ascii=False)}
   - name: Muse-US-Auto
     type: fallback
     url: https://www.gstatic.com/generate_204
-    interval: 90
+    interval: 25
     lazy: false
     proxies: {json.dumps(muse_us_names, ensure_ascii=False)}
   - name: US-Workhorse
@@ -1124,7 +1132,7 @@ proxy-groups:
   - name: US-Workhorse-Auto
     type: fallback
     url: https://www.gstatic.com/generate_204
-    interval: 180
+    interval: 45
     lazy: false
     proxies: {json.dumps(wh_names, ensure_ascii=False)}
   - name: Global-Direct-First

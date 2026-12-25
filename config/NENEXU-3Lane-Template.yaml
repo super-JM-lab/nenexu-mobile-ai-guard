@@ -99,8 +99,9 @@ dns:
     - "connect.rom.miui.com"
     - "wifi.vivo.com.cn"
     - "captive.apple.com"
-    - "+.msftconnecttest.com"
-    - "+.msftncsi.com"
+    - "msftconnecttest.com"
+    - "www.msftconnecttest.com"
+    - "msftncsi.com"
     - "neverssl.com"
     - "nmcheck.gnome.org"
     - "network-test.debian.org"
@@ -124,6 +125,7 @@ dns:
     "+.claude.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.metaaivm.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
@@ -133,20 +135,6 @@ dns:
     "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "ai.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.login.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
-    "+.account.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
-    "+.fpt.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.signup.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.login.microsoftonline.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
-    "+.account.microsoft.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.msauth.net": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.msftauth.net": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.sfx.ms": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.gfx.ms": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
-    "+.outlook.live.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
-    "+.outlook.office.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
-    "+.outlook.office365.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
-    "+.substrate.office.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.oaistatic.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -190,7 +178,6 @@ dns:
     "+.inflection.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.mistral.ai": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.cohere.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
-    "+.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.huggingface.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.hf.co": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.cursor.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -357,13 +344,13 @@ proxy-groups:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
 
-  # Tab 3B：Meta Muse 同 IP 沙箱容灾仓（hatch-api fetch_vms 与 hatch.metaaivm.com 网关强制校验同源客户端 IP，否则报 GatewayRejectedException_403 卡 Warming up；静态媒体 CDN 走日常高速池）
+  # Tab 3B：Meta Muse 同源准入与沙箱仓（hatch-api 与 metaaivm 严格保持同出口 IP 防 403 正在预热；静态媒体 fbcdn 走日常高速池）
   - name: "🎭 Muse 美区智能容灾"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 90
-    timeout: 2800
-    max-failed-times: 2
+    interval: 25
+    timeout: 2200
+    max-failed-times: 1
     lazy: false
     proxies:
       - "🇺🇸 美国纯净住宅 · 主线"
@@ -374,9 +361,9 @@ proxy-groups:
   - name: "🤖 美区全量AI通杀仓"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 60
-    timeout: 2800
-    max-failed-times: 2
+    interval: 25
+    timeout: 2200
+    max-failed-times: 1
     lazy: false
     proxies:
       - "⚡ 美区日常主力机 (US-Workhorse)"
@@ -449,8 +436,9 @@ rules:
   - "DOMAIN,connect.rom.miui.com,DIRECT"
   - "DOMAIN,wifi.vivo.com.cn,DIRECT"
   - "DOMAIN,captive.apple.com,DIRECT"
-  - "DOMAIN-SUFFIX,msftconnecttest.com,DIRECT"
-  - "DOMAIN-SUFFIX,msftncsi.com,DIRECT"
+  - "DOMAIN,msftconnecttest.com,DIRECT"
+  - "DOMAIN,www.msftconnecttest.com,DIRECT"
+  - "DOMAIN,msftncsi.com,DIRECT"
   - "DOMAIN-SUFFIX,neverssl.com,DIRECT"
   - "DOMAIN,nmcheck.gnome.org,DIRECT"
   - "DOMAIN,network-test.debian.org,DIRECT"
@@ -746,35 +734,19 @@ rules:
   - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
 
-  # 3.1 【Tier 1B Meta Muse 同源 IP 沙箱仓：VmLease 与 metaaivm 网关必须同住宅 IP 防 403 卡 Warming up，静态 CDN (fbcdn/fbsbx/cdninstagram) 置顶走 9TB 高速池】
-  - "DOMAIN-SUFFIX,fbcdn.net,🤖 美区全量AI通杀仓"
-  - "DOMAIN-SUFFIX,fbsbx.com,🤖 美区全量AI通杀仓"
-  - "DOMAIN-SUFFIX,cdninstagram.com,🤖 美区全量AI通杀仓"
+  # 3.1 【Tier 1B Meta Muse 同源准入与沙箱保护：hatch-api 与 metaaivm 统一同组同出口 IP 防 403 正在预热，到期 25s 秒切 9TB】
   - "PROCESS-NAME,com.facebook.aura,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,muse.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,metaaivm.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,rupload.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,hatch-api.meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,api.meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,auth.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,graph.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,rupload.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,login.live.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,account.live.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,fpt.live.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,signup.live.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,login.microsoftonline.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,account.microsoft.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,msauth.net,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,msftauth.net,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,sfx.ms,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,gfx.ms,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,outlook.live.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,outlook.office.com,🤖 美区全量AI通杀仓"
-  - "DOMAIN-SUFFIX,outlook.office365.com,🤖 美区全量AI通杀仓"
-  - "DOMAIN-SUFFIX,substrate.office.com,🤖 美区全量AI通杀仓"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】
   - "PROCESS-NAME,com.openai.chatgpt,🤖 美区全量AI通杀仓"
@@ -1040,7 +1012,6 @@ rules:
   - "DOMAIN-SUFFIX,inflection.ai,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,mistral.ai,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,cohere.com,🤖 美区全量AI通杀仓"
-  - "DOMAIN-SUFFIX,meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,huggingface.co,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,hf.co,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,cursor.com,🤖 美区全量AI通杀仓"

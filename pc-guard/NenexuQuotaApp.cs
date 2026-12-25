@@ -63,13 +63,17 @@ namespace NenexuWpfDashboard
         private static Window win;
         private static TextBlock txtSub, txtTodayAtt, txtTodayAttSub, txtTodaySaved, txtTodaySavedSub, txtPoolRemain, txtPoolSub, txtFooterStatus, txtDailyCurrent;
         private static TextBlock txtLaneClaude, txtLaneDaily, txtLaneDomestic;
+        private static Border bannerExpiryAlert;
+        private static TextBlock txtExpiryBanner;
         private static ComboBox cmbDailyNodes;
         private static ProgressBar barPool;
         private static StackPanel listDaily, listProcs;
         private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.28");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.29");
+        private static string lastAckExpiryUid = "";
+        private static bool expiryPopupShowing = false;
         private static bool isBusy = false;
         private static bool isSwitching = false;
         private static bool isTogglingOh = false;
@@ -87,8 +91,8 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4.28 · 精准去重归因版 (Ctrl+Alt+Q)'
-        Width='1060' Height='775' MinWidth='920' MinHeight='640'
+        Title='NENEXU 200G 流量看板 v2.4.29 · 精准去重归因版 (Ctrl+Alt+Q)'
+        Width='1060' Height='795' MinWidth='920' MinHeight='640'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
         FontFamily='Microsoft YaHei UI' TextOptions.TextFormattingMode='Display' UseLayoutRounding='True'>
@@ -102,23 +106,28 @@ namespace NenexuWpfDashboard
             <RowDefinition Height='Auto'/>
         </Grid.RowDefinitions>
 
-        <!-- Row 0: Header -->
-        <Grid Grid.Row='0' Margin='0,0,0,12'>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width='*'/>
-                <ColumnDefinition Width='Auto'/>
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Name='TxtTitle' Text='NENEXU 200G 流量管家 · 精准去重对账与美区容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
-                <TextBlock Name='TxtSub' Text='正在读取三车道实时出口与账单数据...' FontSize='12.5' Foreground='#94A3B8' Margin='0,4,0,0'/>
-            </StackPanel>
-            <StackPanel Grid.Column='1' Orientation='Horizontal' VerticalAlignment='Center'>
-                <Button Name='BtnOtaUpdate' Content='🔄 重启更新' Padding='14,9' Margin='0,0,8,0' Visibility='Collapsed'
-                        Background='#059669' Foreground='White' FontSize='13' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                <Button Name='BtnRefresh' Content='立即刷新并验真' Padding='18,9'
-                        Background='#0284C7' Foreground='White' FontSize='13' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-            </StackPanel>
-        </Grid>
+        <!-- Row 0: Header + Tiered Expiry Alert Banner -->
+        <StackPanel Grid.Row='0' Margin='0,0,0,12'>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width='*'/>
+                    <ColumnDefinition Width='Auto'/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Name='TxtTitle' Text='NENEXU 200G 流量管家 · 精准去重对账与美区容灾池' FontSize='20.5' FontWeight='Bold' Foreground='#F8FAFC'/>
+                    <TextBlock Name='TxtSub' Text='正在读取三车道实时出口与账单数据...' FontSize='12.5' Foreground='#94A3B8' Margin='0,4,0,0'/>
+                </StackPanel>
+                <StackPanel Grid.Column='1' Orientation='Horizontal' VerticalAlignment='Center'>
+                    <Button Name='BtnOtaUpdate' Content='🔄 重启更新' Padding='14,9' Margin='0,0,8,0' Visibility='Collapsed'
+                            Background='#059669' Foreground='White' FontSize='13' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                    <Button Name='BtnRefresh' Content='立即刷新并验真' Padding='18,9'
+                            Background='#0284C7' Foreground='White' FontSize='13' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                </StackPanel>
+            </Grid>
+            <Border Name='BannerExpiryAlert' Visibility='Collapsed' Background='#7F1D1D' BorderBrush='#EF4444' BorderThickness='1.2' CornerRadius='8' Padding='14,9' Margin='0,10,0,0'>
+                <TextBlock Name='TxtExpiryBanner' Text='' FontSize='12.5' FontWeight='Bold' Foreground='#FEE2E2' TextWrapping='Wrap'/>
+            </Border>
+        </StackPanel>
 
         <!-- Row 1: 3-Lane Live Egress Shield Bar -->
         <Border Grid.Row='1' Background='#132033' BorderBrush='#1E3A5F' BorderThickness='1' CornerRadius='10' Padding='14,10' Margin='0,0,0,12'>
@@ -595,10 +604,83 @@ namespace NenexuWpfDashboard
                 double remPct = GetDbl(q, "remain_pct");
                 double usedG = GetDbl(q, "used_gib");
                 double safeG = GetDbl(q, "daily_safe_gib");
+                int daysLeft = (int)GetDbl(q, "days_left", 1);
                 string expStr = GetStr(q, "expire_str", "未回报");
-                txtPoolRemain.Text = string.Format("{0:0.00} GiB ({1:0.0}%)", remG, remPct);
-                barPool.Value = Math.Max(0, Math.Min(100, remPct));
-                txtPoolSub.Text = string.Format("已用 {0:0.00} GiB · 到期 {1} · 日均安全线 {2:0.00} GiB", usedG, expStr.Split(' ')[0], safeG);
+                bool isExpired = q.ContainsKey("is_expired") && Convert.ToBoolean(q["is_expired"]);
+                string tier = GetStr(q, "alert_tier", "ok");
+                string alertTitle = GetStr(q, "alert_title", "");
+                string alertBanner = GetStr(q, "alert_banner", "");
+                string alertUid = GetStr(q, "alert_uid", "");
+
+                if (isExpired)
+                {
+                    txtPoolRemain.Text = "已到期 (待续费)";
+                    txtPoolRemain.Foreground = BrushHex("#F87171");
+                    barPool.Value = 0;
+                    barPool.Foreground = BrushHex("#EF4444");
+                    txtPoolSub.Text = string.Format("到期前已用 {0:0.00} GiB · 到期 {1} · 日常与Muse已切备线", usedG, expStr.Split(' ')[0]);
+                }
+                else
+                {
+                    txtPoolRemain.Text = string.Format("{0:0.00} GiB ({1:0.0}%)", remG, remPct);
+                    txtPoolRemain.Foreground = (tier == "24h" || tier == "3d") ? BrushHex("#FB923C") : (tier == "7d" ? BrushHex("#FBBF24") : BrushHex("#F8FAFC"));
+                    barPool.Value = Math.Max(0, Math.Min(100, remPct));
+                    barPool.Foreground = (tier == "24h" || tier == "3d") ? BrushHex("#F97316") : BrushHex("#10B981");
+                    txtPoolSub.Text = string.Format("已用 {0:0.00} GiB · 到期 {1} (剩{2}天) · 日均安全线 {3:0.00} GiB", usedG, expStr.Split(' ')[0], daysLeft, safeG);
+                }
+
+                if (bannerExpiryAlert != null && txtExpiryBanner != null)
+                {
+                    if (!string.IsNullOrEmpty(alertBanner) && tier != "ok")
+                    {
+                        txtExpiryBanner.Text = alertBanner;
+                        if (tier == "expired" || tier == "24h")
+                        {
+                            bannerExpiryAlert.Background = BrushHex("#7F1D1D");
+                            bannerExpiryAlert.BorderBrush = BrushHex("#EF4444");
+                            txtExpiryBanner.Foreground = BrushHex("#FEE2E2");
+                        }
+                        else if (tier == "3d")
+                        {
+                            bannerExpiryAlert.Background = BrushHex("#7C2D12");
+                            bannerExpiryAlert.BorderBrush = BrushHex("#FB923C");
+                            txtExpiryBanner.Foreground = BrushHex("#FFEDD5");
+                        }
+                        else
+                        {
+                            bannerExpiryAlert.Background = BrushHex("#451A03");
+                            bannerExpiryAlert.BorderBrush = BrushHex("#F59E0B");
+                            txtExpiryBanner.Foreground = BrushHex("#FEF3C7");
+                        }
+                        bannerExpiryAlert.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        bannerExpiryAlert.Visibility = Visibility.Collapsed;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(alertUid) && tier != "ok" && !expiryPopupShowing && !string.Equals(alertUid, lastAckExpiryUid, StringComparison.Ordinal))
+                {
+                    lastAckExpiryUid = alertUid;
+                    try { File.WriteAllText(Path.Combine(PanelDir, ".last_ack_expiry_alert"), alertUid, Encoding.UTF8); } catch { }
+                    expiryPopupShowing = true;
+                    string popTitle = string.IsNullOrEmpty(alertTitle) ? "静态住宅包到期提醒" : alertTitle;
+                    string popBody = alertBanner + "\n\n（本提醒在 7天 / 3天 / 24小时 / 已到期 关键节点自动弹出，续费并点击『立即刷新并验真』后自动解除）";
+                    win.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        try
+                        {
+                            if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal;
+                            win.Activate();
+                            win.Topmost = true;
+                            win.Topmost = false;
+                            MessageBox.Show(win, popBody, "NENEXU 流量管家 · " + popTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                        catch { }
+                        finally { expiryPopupShowing = false; }
+                    }));
+                }
             }
 
             var ds = (d.ContainsKey("daily_selector") && d["daily_selector"] is Dictionary<string, object>)
@@ -798,6 +880,14 @@ namespace NenexuWpfDashboard
             txtTitle = (TextBlock)win.FindName("TxtTitle");
             if (txtTitle != null) txtTitle.Text = "NENEXU 200G 流量管家 v" + AppVersion + " · 精准去重对账与美区容灾池";
             win.Title = "NENEXU 200G 流量管家 v" + AppVersion + " · 精准去重归因版 (Ctrl+Alt+Q)";
+            bannerExpiryAlert = (Border)win.FindName("BannerExpiryAlert");
+            txtExpiryBanner = (TextBlock)win.FindName("TxtExpiryBanner");
+            try
+            {
+                string ackFile = Path.Combine(PanelDir, ".last_ack_expiry_alert");
+                if (File.Exists(ackFile)) lastAckExpiryUid = File.ReadAllText(ackFile, Encoding.UTF8).Trim();
+            }
+            catch { }
             txtSub = (TextBlock)win.FindName("TxtSub");
             txtLaneClaude = (TextBlock)win.FindName("TxtLaneClaude");
             txtLaneDaily = (TextBlock)win.FindName("TxtLaneDaily");

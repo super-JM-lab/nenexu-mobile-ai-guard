@@ -827,7 +827,11 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                         d1 = int(json.loads(DIRECT_OPENER.open(u1, timeout=3.2).read().decode("utf-8"))["delay"])
                         u2 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://api.openai.com", safe="") + "&timeout=2600"
                         d2 = int(json.loads(DIRECT_OPENER.open(u2, timeout=3.2).read().decode("utf-8"))["delay"])
-                        avg_ms = int(round((d1 + d2) / 2.0))
+                        u3 = f"http://{LH}:30813/proxies/{enc}/delay?url=" + urllib.parse.quote("https://hatch-api.meta.ai", safe="") + "&timeout=2600"
+                        d3 = int(json.loads(DIRECT_OPENER.open(u3, timeout=3.2).read().decode("utf-8"))["delay"])
+                        if d1 <= 0 or d2 <= 0 or d3 <= 0:
+                            return (99999, 99999, nm, pt)
+                        avg_ms = int(round((d1 + d2 + d3) / 3.0))
                         aff = (-50 if "1083" in nm else -35) if any(k in nm for k in my_pref) else 0
                         bonus = (-18 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0) + aff
                         return (avg_ms + bonus, avg_ms, nm, pt)
@@ -1996,9 +2000,15 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
         ensure_optional_homelab_hooks(state)
         active_daily = guard_us_pool_high_inertia()
         state["velocore_us_node"] = active_daily
+        try:
+            refresh_residential_quota_and_guard(state, time.time(), force_network=False, allow_ui_spawn=True)
+        except Exception:
+            pass
     else:
         ensure_clash_verge_running(wait_sec=0.0)
         active_daily = state.get("velocore_us_node") or load_local_cfg().get("selected_daily_name", "美区智能池")
+        if isinstance(state.get("quota_cache"), dict) and state["quota_cache"].get("ok"):
+            _recompute_expiry_tier(state["quota_cache"], time.time())
     state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
     save_json_file(LEDGER_FILE, state)
 
@@ -2054,13 +2064,83 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
     }
 
 
-def _apply_quota_numbers(qcache: dict, up: int, dn: int, tot: int, exp: int, now_ts: float):
+def _recompute_expiry_tier(qcache: dict, now_ts: float) -> dict:
+    exp = int(qcache.get("expire_ts") or 0)
+    rem_g = float(qcache.get("remain_gib") or 0.0)
+    tot_g = float(qcache.get("total_gib") or 200.0)
+    sub_code = int(qcache.get("sub_http_code") or 200)
+    exp_str = datetime.datetime.fromtimestamp(exp, TZ_HK).strftime("%Y-%m-%d %H:%M") if exp > 0 else qcache.get("expire_str", "--")
+
+    sec_left = (exp - now_ts) if exp > 0 else None
+    http_dead = sub_code in (401, 403, 404, 410)
+    quota_dead = (tot_g > 0 and rem_g <= 0.01 and qcache.get("ok"))
+    time_dead = (sec_left is not None and sec_left <= 0)
+    is_expired = bool(time_dead or http_dead or quota_dead)
+
+    if is_expired:
+        days_left = 0
+        hours_left = 0.0
+        daily_safe = 0.0
+        tier = "expired"
+        if quota_dead and not time_dead and not http_dead:
+            reason = "流量已耗尽"
+        elif exp > 0:
+            reason = f"已于 {exp_str} 到期"
+        else:
+            reason = f"订阅接口已失效 (HTTP {sub_code})"
+        title = "静态住宅包已到期 · Muse/日常已自动秒切备线"
+        banner = f"🚨 静态住宅包已下线（{reason}）｜✅ Muse 与日常 AI 已自动秒切 v2rayN 美区备线不断联 · 🔒 Claude(:7898) 宁断勿污已保护停用，续费后点右上角『立即刷新并验真』即可恢复"
+    else:
+        days_left = max(1, int((sec_left + 86399) // 86400)) if sec_left is not None else 30
+        hours_left = round(max(0.0, sec_left / 3600.0), 1) if sec_left is not None else 720.0
+        daily_safe = round(rem_g / max(1.0, (sec_left / 86400.0) if sec_left else 1.0), 2)
+        if sec_left is not None and sec_left <= 86400:
+            tier = "24h"
+            title = "静态住宅包不足 24 小时到期强提醒"
+            banner = f"🚨 24小时强提醒：静态住宅包仅剩 {hours_left:.1f} 小时到期（{exp_str}）！到期瞬间 Muse/日常将自动秒切 v2rayN 美区备线，Claude(:7898) 将熔断保护，请尽快续费或接入备用包。"
+        elif sec_left is not None and sec_left <= 3 * 86400:
+            tier = "3d"
+            title = "静态住宅包剩余不足 3 天强提醒"
+            banner = f"⚠️ 3天到期提醒：静态住宅包还剩 {days_left} 天（约 {hours_left:.0f} 小时，{exp_str} 到期），建议提前续费或配置按量不限时备用住宅包。"
+        elif sec_left is not None and sec_left <= 7 * 86400:
+            tier = "7d"
+            title = "静态住宅包 7 天到期预警"
+            banner = f"⏰ 7天到期预警：静态住宅包将于 {days_left} 天后（{exp_str}）到期，当前剩余 {rem_g:.2f} GiB，可提前安排续费。"
+        else:
+            tier = "ok"
+            title = ""
+            banner = ""
+
+    today_hk = hk_now_str("%Y-%m-%d")
+    if tier in ("24h", "expired"):
+        alert_uid = f"{exp}:{tier}:{today_hk}"
+    elif tier in ("7d", "3d"):
+        alert_uid = f"{exp}:{tier}"
+    else:
+        alert_uid = ""
+
+    qcache.update({
+        "expire_ts": exp,
+        "expire_str": exp_str,
+        "days_left": days_left,
+        "hours_left": hours_left,
+        "daily_safe_gib": daily_safe,
+        "is_expired": is_expired,
+        "sub_http_code": sub_code,
+        "alert_tier": tier,
+        "alert_title": title,
+        "alert_banner": banner,
+        "alert_uid": alert_uid,
+    })
+    return qcache
+
+
+def _apply_quota_numbers(qcache: dict, up: int, dn: int, tot: int, exp: int, now_ts: float, sub_http_code: int = 200):
     tot = tot if tot > 0 else 214748364800
     used_g = (up + dn) / (1024 ** 3)
     tot_g = tot / (1024 ** 3)
     rem_g = max(0.0, tot_g - used_g)
     pct = (rem_g / tot_g * 100.0) if tot_g > 0 else 0.0
-    days_left = max(1, int((exp - now_ts) / 86400)) if exp > 0 else 1
     qcache.update({
         "ts": now_ts,
         "ok": True,
@@ -2068,25 +2148,83 @@ def _apply_quota_numbers(qcache: dict, up: int, dn: int, tot: int, exp: int, now
         "remain_gib": round(rem_g, 2),
         "total_gib": round(tot_g, 2),
         "remain_pct": round(pct, 1),
-        "expire_str": datetime.datetime.fromtimestamp(exp, TZ_HK).strftime("%Y-%m-%d %H:%M") if exp else "--",
-        "days_left": days_left,
-        "daily_safe_gib": round(rem_g / days_left, 2),
+        "expire_ts": int(exp or 0),
+        "sub_http_code": int(sub_http_code or 200),
     })
+    return _recompute_expiry_tier(qcache, now_ts)
 
 
-def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
-    snap = update_ledger_snapshot(fast_ui_only=fast_ui_only)
-    state = load_json_file(LEDGER_FILE, {})
-    qcache = state.get("quota_cache", {})
-    now_ts = time.time()
+def instant_failover_muse_on_expiry() -> dict:
+    """Zero-wait emergency failover: when primary residential sub expires or 404s, immediately verifies
+    headless VeloCore (:30808), probes Muse-US-Auto so Mihomo flips off dead residential in <2.5s instead
+    of waiting 90s, and closes stalled residential sockets while keeping Claude (:7898) strictly Fail-Closed."""
+    ensure_velocore_headless()
+    grp, code = mihomo_pipe_request("GET", "/proxies/Muse-US-Auto")
+    if code != 200 or not isinstance(grp, dict):
+        return {"ok": False, "reason": "muse_group_unavailable"}
+    prev_now = str(grp.get("now") or "")
+    if not prev_now or not RESI_RE.search(prev_now):
+        return {"ok": True, "switched": False, "now": prev_now}
 
-    if check_ports or ((not fast_ui_only) and (now_ts - qcache.get("ts", 0) > 60)):
+    enc_grp = urllib.parse.quote("Muse-US-Auto", safe="")
+    t_url = urllib.parse.quote("https://www.gstatic.com/generate_204", safe="")
+    mihomo_pipe_request("GET", f"/proxies/{enc_grp}/delay?url={t_url}&timeout=1800")
+    grp2, _ = mihomo_pipe_request("GET", "/proxies/Muse-US-Auto")
+    new_now = str((grp2 or {}).get("now") or prev_now)
+
+    # Flush any half-open sockets still pinned to dead residential under Muse-US-Auto so Muse reconnects instantly
+    conns, c_code = mihomo_pipe_request("GET", "/connections")
+    closed_cnt = 0
+    if c_code == 200 and isinstance(conns, dict):
+        for c in conns.get("connections") or []:
+            chains = [str(x) for x in (c.get("chains") or [])]
+            if "Muse-US-Auto" in chains and any(RESI_RE.search(x) for x in chains):
+                cid = c.get("id")
+                if cid:
+                    mihomo_pipe_request("DELETE", f"/connections/{cid}")
+                    closed_cnt += 1
+    return {"ok": True, "switched": (new_now != prev_now), "prev": prev_now, "now": new_now, "closed_conns": closed_cnt}
+
+
+def _maybe_spawn_panel_for_alert(state: dict, qcache: dict):
+    alert_uid = str(qcache.get("alert_uid") or "")
+    tier = str(qcache.get("alert_tier") or "ok")
+    if not alert_uid or tier == "ok":
+        return
+    sent = state.setdefault("daemon_alerted_uids", [])
+    if alert_uid in sent:
+        return
+    sent.append(alert_uid)
+    if len(sent) > 30:
+        del sent[:-30]
+    if os.name != "nt":
+        return
+    for exe_cand in glob.glob(os.path.join(PANEL_DIR, "NENEXU*.exe")):
+        if os.path.isfile(exe_cand):
+            try:
+                subprocess.Popen(
+                    [exe_cand, "--expiry-alert"],
+                    cwd=PANEL_DIR,
+                    creationflags=CREATE_NO_WINDOW,
+                    close_fds=True,
+                )
+            except Exception:
+                pass
+            break
+
+
+def refresh_residential_quota_and_guard(state: dict, now_ts: float, force_network: bool = False, allow_ui_spawn: bool = False) -> dict:
+    qcache = state.setdefault("quota_cache", {})
+    need_net = force_network or (now_ts - float(qcache.get("ts", 0)) > 60.0)
+    if need_net:
         sub_url, _, extra_q = discover_residential_profile()
         fetched_live = False
+        sub_http_code = 200
         if sub_url:
             try:
                 req = urllib.request.Request(sub_url, headers={"User-Agent": "clash-verge/v2.0.0"})
                 with urllib.request.urlopen(req, timeout=5) as resp:
+                    sub_http_code = int(getattr(resp, "status", 200) or 200)
                     hdr = resp.headers.get("subscription-userinfo") or resp.headers.get("Subscription-Userinfo")
                     if hdr:
                         kv = dict(re.findall(r"(\w+)=(\d+)", hdr))
@@ -2097,16 +2235,58 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
                             int(kv.get("total", 214748364800)),
                             int(kv.get("expire", 0)),
                             now_ts,
+                            sub_http_code=sub_http_code,
                         )
                         fetched_live = True
+            except urllib.error.HTTPError as he:
+                sub_http_code = int(he.code or 500)
             except Exception:
                 pass
-        if (not fetched_live) and extra_q.get("total", 0) > 0 and not qcache.get("ok"):
-            _apply_quota_numbers(qcache, extra_q["upload"], extra_q["download"], extra_q["total"], extra_q["expire"], now_ts)
-            fetched_live = True
+        if not fetched_live:
+            if extra_q.get("total", 0) > 0 or extra_q.get("expire", 0) > 0:
+                _apply_quota_numbers(
+                    qcache,
+                    int(extra_q.get("upload", 0)),
+                    int(extra_q.get("download", 0)),
+                    int(extra_q.get("total", 214748364800)),
+                    int(extra_q.get("expire", 0)),
+                    now_ts,
+                    sub_http_code=sub_http_code,
+                )
+                fetched_live = True
+            elif qcache.get("ok"):
+                qcache["ts"] = now_ts
+                qcache["sub_http_code"] = sub_http_code
+                _recompute_expiry_tier(qcache, now_ts)
+                fetched_live = True
         if fetched_live:
             state["quota_cache"] = qcache
             save_json_file(LEDGER_FILE, state)
+    elif qcache.get("ok"):
+        _recompute_expiry_tier(qcache, now_ts)
+
+    if qcache.get("is_expired"):
+        try:
+            fo = instant_failover_muse_on_expiry()
+            qcache["last_failover"] = fo
+        except Exception:
+            pass
+    if allow_ui_spawn and qcache.get("alert_tier") in ("7d", "3d", "24h", "expired"):
+        _maybe_spawn_panel_for_alert(state, qcache)
+        save_json_file(LEDGER_FILE, state)
+    return qcache
+
+
+def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
+    snap = update_ledger_snapshot(fast_ui_only=fast_ui_only)
+    state = load_json_file(LEDGER_FILE, {})
+    now_ts = time.time()
+    qcache = refresh_residential_quota_and_guard(
+        state,
+        now_ts,
+        force_network=bool(check_ports or (not fast_ui_only)),
+        allow_ui_spawn=False,
+    )
 
     _, _, mixed_port = read_mihomo_controller_info()
     sys_proxy = "DISABLED"
@@ -2169,8 +2349,18 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
     else:
         daily_badge = f"{port7897_ip} ({port7897_loc} · {nodes_info.get('velo_now') or '美区池'} · {nodes_info.get('reserve_count', 0)}热备)"
 
+    if qcache.get("is_expired"):
+        if port7898_ip not in ("UNREACHABLE", "--", "") and port7898_ip not in expected_ips:
+            claude_badge = f"{port7898_ip} (备用静态住宅已无感接管 · :7898 宁断勿污)"
+        else:
+            port7898_ip = "UNREACHABLE"
+            claude_badge = "已到期熔断保护 (宁断勿污 · 待续费或接入备用住宅包)"
+    else:
+        claude_badge = f"{port7898_ip} (美国静态住宅 · :7898 顶层焊死)"
+
+    snap["port7898_ip"] = port7898_ip
     snap["lane_badges"] = {
-        "claude": f"{port7898_ip} (美国静态住宅 · :7898 顶层焊死)",
+        "claude": claude_badge,
         "daily": daily_badge,
         "domestic": cn_label,
     }
