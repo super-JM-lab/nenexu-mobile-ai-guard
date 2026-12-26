@@ -160,6 +160,16 @@ dns:
     "+.robin-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.robinfrontend-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.assistant-s3-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.speechs3proto2-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.speech.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.aratea-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.multimodal-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.aisandbox-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.kalimba-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.footprints-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.lensfrontend-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.signaler-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.assistant.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.accounts.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.oauth2.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.ogs.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -748,9 +758,10 @@ rules:
   - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
 
-  # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（优先 9.04TiB 美区池，离线自动回退 AT&T 住宅；注：已移除 googlequicksearchbox 避免系统桌面后台绕美）】
+  # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（含 googlequicksearchbox 宿主进程，确保安卓 Gemini Live 实时语音不漏回香港本地 SIM 报 1060 地区限制）】
   - "PROCESS-NAME,com.openai.chatgpt,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,com.google.android.apps.bard,🤖 美区全量AI通杀仓"
+  - "PROCESS-NAME,com.google.android.googlequicksearchbox,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,ai.x.grok,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,ai.perplexity.app.android,🤖 美区全量AI通杀仓"
   - "PROCESS-NAME,com.microsoft.copilot,🤖 美区全量AI通杀仓"
@@ -994,6 +1005,16 @@ rules:
   - "DOMAIN-SUFFIX,robin-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,robinfrontend-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,assistant-s3-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,speechs3proto2-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,speech.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,aratea-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,multimodal-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,aisandbox-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,kalimba-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,footprints-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,lensfrontend-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,signaler-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,assistant.google.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,accounts.google.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,oauth2.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,ogs.google.com,🤖 美区全量AI通杀仓"

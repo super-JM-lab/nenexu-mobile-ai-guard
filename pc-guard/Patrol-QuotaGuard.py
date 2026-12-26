@@ -40,6 +40,8 @@ RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
 BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
 BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963|bluevps|as62005)", re.I)
+EYEBALL_ISP_RE = re.compile(r"(at&t|as7018|sbcglobal|verizon|as701\b|comcast|as7922|charter|spectrum|t-mobile|cox|frontier|centurylink|lumen)", re.I)
+DATACENTER_PROXY_ASN_RE = re.compile(r"(baxet|as26383|interserver|as19318|colocrossing|psychz|sharktech|multacom|zenlayer|choopa|vultr|cogent|leaseweb|hostinger|contabo)", re.I)
 BAD_AI_IP_PREFIXES = ("154.83.", "182.16.", "38.143.", "192.3.101.", "192.255.214.", "62.204.")
 KNOWN_POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
 CHROME_PROBE_UA = (
@@ -917,10 +919,13 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                             "velo_now": velo_now,
                         }
 
-                is_hk_host = bool(load_homelab_cfg().get("enable_cn_homelab", False))
-                hk_pref = ("1083", "1082", "1073", "1074", "1077", "98", "802")
+                hl_cfg = load_homelab_cfg()
+                is_hk_host = bool(hl_cfg.get("enable_cn_homelab", False))
+                hk_pref = ("1083", "1073", "1077", "98", "802")
                 cn_pref = ("1083", "1073", "1077", "801", "101")
                 my_pref = hk_pref if is_hk_host else cn_pref
+                pref_region = str(hl_cfg.get("preferred_us_region") or ("California" if os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault")) else "")).strip()
+                ipinfo_cache = cfg.get("node_ipinfo_cache") or {}
 
                 def score_velo(item):
                     nm, pt, _ = item
@@ -935,8 +940,13 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                         if d1 <= 0 or d2 <= 0 or d3 <= 0:
                             return (99999, 99999, nm, pt)
                         avg_ms = int(round((d1 + d2 + d3) / 3.0))
-                        aff = (-50 if "1083" in nm else -35) if any(k in nm for k in my_pref) else 0
-                        bonus = (-65 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0) + aff
+                        aff = (-110 if "1083" in nm else -30) if any(k in nm for k in my_pref) else 0
+                        n_meta = ipinfo_cache.get(nm) or {}
+                        n_reg = str(n_meta.get("region") or "")
+                        n_org = str(n_meta.get("org") or "")
+                        state_bonus = (-95 if (pref_region and n_reg.lower() == pref_region.lower()) else (55 if (pref_region and n_reg and n_reg.lower() != pref_region.lower()) else 0))
+                        asn_adj = (-75 if (n_org and EYEBALL_ISP_RE.search(n_org)) else (140 if (n_org and DATACENTER_PROXY_ASN_RE.search(n_org)) else 0))
+                        bonus = (-65 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0) + aff + state_bonus + asn_adj
                         return (avg_ms + bonus, avg_ms, nm, pt)
                     except Exception:
                         return (99999, 99999, nm, pt)
@@ -1086,6 +1096,7 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
             if not ip:
                 continue
             org = ""
+            region = ""
             if strict_google_ai:
                 if any(ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
                     return ip, "CN_POISONED", colo
@@ -1093,9 +1104,12 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
                     info_raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
                     info_j = json.loads(info_raw)
                     org = str(info_j.get("org") or "")
+                    region = str(info_j.get("region") or "")
                     c_ipinfo = str(info_j.get("country") or loc).upper()
                     if c_ipinfo != "US" or BAD_AI_ASN_RE.search(org):
                         return ip, "CN_POISONED", colo
+                    if region or org:
+                        colo = f"{colo}|{region}|{org}" if colo else f"{region}|{org}"
                 except Exception:
                     pass
                 g_resp = op.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": CHROME_PROBE_UA}), timeout=4.8)
@@ -1112,8 +1126,14 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
                         timeout=4.5,
                     )
                     g_gl = extract_google_real_gl(p_resp.read(300000).decode("utf-8", errors="replace"))
-                if g_gl != "US":
-                    return ip, f"GOOGLE_GL_{g_gl or 'NON_US'}", colo
+                if g_gl and g_gl != "US":
+                    return ip, f"GOOGLE_GL_{g_gl}", colo
+                if not g_gl:
+                    # Google Dec-2026 logged-out HTML often omits MgUcDb/gl tokens; verify authoritative Gemini /app region gate directly
+                    gem_resp = op.open(urllib.request.Request("https://gemini.google.com/app", headers={"User-Agent": CHROME_PROBE_UA}), timeout=5.5)
+                    gem_url = (gem_resp.geturl() or "").lower()
+                    if "/faq" in gem_url or "unsupported" in gem_url:
+                        return ip, "GOOGLE_GEMINI_FAQ_BLOCKED", colo
             return ip, loc, colo
         except Exception as e:
             last_err = e
@@ -1427,6 +1447,10 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
         backend = pool.get("backend", "velo")
         candidates = list(pool.get("all_healthy") or [])
 
+    hl_cfg = load_homelab_cfg()
+    pref_region = str(hl_cfg.get("preferred_us_region") or ("California" if os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault")) else "")).strip()
+    fallback_verified = None
+
     for cand in candidates[:12]:
         if cand in bad_geo:
             continue
@@ -1438,7 +1462,7 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
                 _, code = mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": cand})
                 if code not in (200, 204):
                     continue
-            exit_ip, loc, colo = probe_daily_real_exit(strict_google_ai=True)
+            exit_ip, loc, colo_meta = probe_daily_real_exit(strict_google_ai=True)
             if exit_ip in resi_ips:
                 continue
             if loc != "US" or any(exit_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
@@ -1446,31 +1470,59 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
                 cfg["bad_geo_nodes"] = sorted(bad_geo)
                 save_local_cfg(cfg)
                 continue
-            prev_ip = cfg.get("selected_daily_exit_ip", "")
-            cfg["selected_daily_mode"] = "auto"
-            cfg["selected_daily_id"] = AUTO_POOL_ID
-            cfg["selected_daily_name"] = cand
-            cfg["selected_daily_proto"] = "MASQUE-AutoPool" if backend == "velo" else "Mihomo-AutoPool"
-            cfg["selected_daily_exit_ip"] = exit_ip
-            cfg["selected_daily_loc"] = loc
-            cfg["last_health_check_ts"] = time.time()
-            cfg["fail_streak"] = 0
-            cfg["updated_at"] = hk_now_str()
-            save_local_cfg(cfg)
-            if prev_ip != exit_ip:
-                sever_stale_browser_ai_conns()
-            return {
-                "ok": True,
-                "id": AUTO_POOL_ID,
-                "name": f"🤖 智能防断联池 (当前承载: {cand})",
-                "underlying_node": cand,
-                "proto": f"Top-6容灾+{pool.get('reserve_count', 0)}热备",
-                "exit_ip": exit_ip,
-                "loc": loc,
-                "colo": colo,
-            }
+            parts_cm = str(colo_meta or "").split("|")
+            colo = parts_cm[0] if parts_cm else ""
+            reg_cm = parts_cm[1] if len(parts_cm) > 1 else ""
+            org_cm = parts_cm[2] if len(parts_cm) > 2 else ""
+            if reg_cm or org_cm:
+                ip_cache = dict(cfg.get("node_ipinfo_cache") or {})
+                ip_cache[cand] = {"ip": exit_ip, "region": reg_cm, "org": org_cm, "ts": time.time()}
+                if len(ip_cache) > 80:
+                    oldest_k = sorted(ip_cache.keys(), key=lambda k: ip_cache[k].get("ts", 0))[:20]
+                    for ok_k in oldest_k:
+                        ip_cache.pop(ok_k, None)
+                cfg["node_ipinfo_cache"] = ip_cache
+                save_local_cfg(cfg)
+            if pref_region and reg_cm and (reg_cm.lower() != pref_region.lower() or (org_cm and DATACENTER_PROXY_ASN_RE.search(org_cm))):
+                if fallback_verified is None:
+                    fallback_verified = (cand, exit_ip, loc, colo)
+                continue
+            chosen_tuple = (cand, exit_ip, loc, colo)
+            break
         except Exception:
             continue
+    else:
+        chosen_tuple = fallback_verified
+
+    if chosen_tuple is not None:
+        cand, exit_ip, loc, colo = chosen_tuple
+        if backend == "velo":
+            set_velocore_proxy(cand)
+        else:
+            mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": cand})
+        prev_ip = cfg.get("selected_daily_exit_ip", "")
+        cfg["selected_daily_mode"] = "auto"
+        cfg["selected_daily_id"] = AUTO_POOL_ID
+        cfg["selected_daily_name"] = cand
+        cfg["selected_daily_proto"] = "MASQUE-AutoPool" if backend == "velo" else "Mihomo-AutoPool"
+        cfg["selected_daily_exit_ip"] = exit_ip
+        cfg["selected_daily_loc"] = loc
+        cfg["last_health_check_ts"] = time.time()
+        cfg["fail_streak"] = 0
+        cfg["updated_at"] = hk_now_str()
+        save_local_cfg(cfg)
+        if prev_ip != exit_ip:
+            sever_stale_browser_ai_conns()
+        return {
+            "ok": True,
+            "id": AUTO_POOL_ID,
+            "name": f"🤖 智能防断联池 (当前承载: {cand})",
+            "underlying_node": cand,
+            "proto": f"Top-6容灾+{pool.get('reserve_count', 0)}热备",
+            "exit_ip": exit_ip,
+            "loc": loc,
+            "colo": colo,
+        }
 
     return {"ok": False, "error": "未能从美区热备池中验真到 loc=US 节点，请检查日常美区机场订阅是否在线。"}
 

@@ -347,6 +347,11 @@ class TestBootDriftGuard(unittest.TestCase):
                 self.assertEqual(len(pushed), 2)
                 self.assertIn("new-acct", pushed[-1])
 
+    def test_california_eyeball_isp_beats_out_of_state_datacenter_asn(self):
+        self.assertIsNotNone(self.mod.EYEBALL_ISP_RE.search("AS7018 AT&T Enterprises, LLC"))
+        self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS26383 Baxet Group Inc."))
+        self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS19318 Interserver, Inc"))
+
 
 if __name__ == "__main__":
     unittest.main()
