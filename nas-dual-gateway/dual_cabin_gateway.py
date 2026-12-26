@@ -976,6 +976,8 @@ def run_gateway_daemon(cfg_path: str = CONFIG_PATH):
 
     signal.signal(signal.SIGTERM, _on_sig)
     signal.signal(signal.SIGINT, _on_sig)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
     try:
         while not stop_evt.wait(20.0):
