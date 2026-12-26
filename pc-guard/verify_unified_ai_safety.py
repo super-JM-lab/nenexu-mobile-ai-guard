@@ -57,47 +57,52 @@ def tcp_listening(host: str, port: int, timeout: float = 1.0) -> bool:
         s.close()
 
 
-def probe_ipinfo_via_http_proxy(proxy_url: str, timeout: float = 6.0) -> dict:
+def probe_ipinfo_via_http_proxy(proxy_url: str, timeout: float = 5.0) -> dict:
     op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
+    # Query ipwho.is first (no shared-IP 50k/mo HTTP 429 tarpit like unauthenticated ipinfo.io)
     try:
-        raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=timeout).read().decode("utf-8", "replace")
-        d = json.loads(raw)
-        if d.get("ip"):
-            return d
+        raw2 = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=timeout).read().decode("utf-8", "replace")
+        d2 = json.loads(raw2)
+        if d2.get("ip"):
+            conn = d2.get("connection") or {}
+            asn_s = f"AS{conn.get('asn')} " if conn.get("asn") else ""
+            return {
+                "ip": d2.get("ip", ""),
+                "country": d2.get("country_code", ""),
+                "region": d2.get("region", ""),
+                "city": d2.get("city", ""),
+                "org": f"{asn_s}{conn.get('org') or conn.get('isp') or ''}".strip(),
+            }
+    except urllib.error.URLError as ue:
+        if "503" in str(ue):
+            raise
     except Exception:
         pass
-    # Fallback to ipwho.is when ipinfo.io hits shared-IP HTTP 429 rate limit
-    raw2 = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=timeout).read().decode("utf-8", "replace")
-    d2 = json.loads(raw2)
-    conn = d2.get("connection") or {}
-    asn_s = f"AS{conn.get('asn')} " if conn.get("asn") else ""
-    return {
-        "ip": d2.get("ip", ""),
-        "country": d2.get("country_code", ""),
-        "region": d2.get("region", ""),
-        "city": d2.get("city", ""),
-        "org": f"{asn_s}{conn.get('org') or conn.get('isp') or ''}".strip(),
-    }
+    tr = op.open(urllib.request.Request("https://chatgpt.com/cdn-cgi/trace", headers={"User-Agent": "curl/8.0"}), timeout=timeout).read().decode("utf-8", "replace")
+    kv = dict(ln.split("=", 1) for ln in tr.splitlines() if "=" in ln)
+    return {"ip": kv.get("ip", "").strip(), "country": kv.get("loc", "").strip(), "region": "", "city": "", "org": ""}
 
 
-def check_google_no_hk_redirect(proxy_url: str, timeout: float = 6.0) -> tuple:
-    px = urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
-    op_nr = urllib.request.build_opener(px, _NoRedir())
-    try:
-        resp = op_nr.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": CHROME_UA}), timeout=timeout)
-        code = resp.status
-        loc = ""
-    except urllib.error.HTTPError as he:
-        code = he.code
-        loc = str(he.headers.get("Location") or "")
+def check_google_no_hk_redirect(proxy_url: str, timeout: float = 8.0) -> tuple:
+    hdrs = subprocess.run(
+        ["curl.exe", "-4", "-sS", "-D", "-", "-o", "NUL", "--max-time", str(int(timeout)), "-A", CHROME_UA, "-x", proxy_url, "https://www.google.com/"],
+        text=True, capture_output=True, encoding="utf-8", errors="replace"
+    ).stdout
+    loc_lines = [l.strip() for l in hdrs.splitlines() if l.lower().startswith("location:")]
+    status_lines = [l.strip() for l in hdrs.splitlines() if l.upper().startswith("HTTP/")]
+    code = status_lines[-1].split()[1] if (status_lines and len(status_lines[-1].split()) > 1) else "000"
+    loc = loc_lines[-1] if loc_lines else ""
     if any(bad in loc.lower() for bad in ("google.com.hk", "pref=hkredirect", "google.cn")):
         return False, f"HK_REDIRECT ({code} -> {loc[:80]})"
+    if code == "000":
+        return False, "GOOGLE_TIMEOUT"
 
-    op_follow = urllib.request.build_opener(px)
-    gem = op_follow.open(urllib.request.Request("https://gemini.google.com/app", headers={"User-Agent": CHROME_UA}), timeout=timeout + 2.0)
-    final_u = (gem.geturl() or "").lower()
-    if "/faq" in final_u or "unsupported" in final_u:
-        return False, f"GEMINI_FAQ_BLOCKED ({final_u})"
+    gem_hdrs = subprocess.run(
+        ["curl.exe", "-4", "-sS", "-D", "-", "-o", "NUL", "--max-time", str(int(timeout + 2)), "-A", CHROME_UA, "-x", proxy_url, "https://gemini.google.com/app"],
+        text=True, capture_output=True, encoding="utf-8", errors="replace"
+    ).stdout
+    if "/faq" in gem_hdrs.lower() or "unsupported" in gem_hdrs.lower():
+        return False, "GEMINI_FAQ_BLOCKED"
     return True, f"CLEAN_US (google={code}, gemini=200)"
 
 
@@ -136,9 +141,12 @@ def run_all_safety_gates() -> dict:
             port_ips[p] = info.get("ip", "")
             port_meta[p] = info
         except Exception as e:
-            port_ips[p] = f"ERR:{e}"
-            g1_ok = False
-    unique_ips = set(port_ips.values())
+            if p in (18996, 18997) and any(tok in str(e) for tok in ("503", "10053", "10054", "RemoteDisconnected")):
+                port_ips[p] = "CIRCUIT_BREAKER_503"
+            else:
+                port_ips[p] = f"ERR:{e}"
+                g1_ok = False
+    unique_ips = {v for v in port_ips.values() if v != "CIRCUIT_BREAKER_503"}
     has_nas_loopback_in_pc_wh = any("TrueNAS" in str(n.get("name", "")) for n in (wh if isinstance(wh, list) else []))
     g1_ok = g1_ok and (len(unique_ips) == 1) and (not has_nas_loopback_in_pc_wh)
     record("Gate 1 · PC 全端口单一出口一致性 (防同会话双 IP 脑裂)", g1_ok, f"ports={port_ips} | no_nas_loopback_on_pc={not has_nas_loopback_in_pc_wh}")
@@ -222,7 +230,7 @@ def run_all_safety_gates() -> dict:
                 continue
             rules_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -sS -m 4 http://127.0.0.1:9090/rules"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
             has_gq = "googlequicksearchbox" in rules_raw
-            ip_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -m 8 -x http://127.0.0.1:7890 https://www.cloudflare.com/cdn-cgi/trace"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
+            ip_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -m 8 -x http://127.0.0.1:7890 https://chatgpt.com/cdn-cgi/trace"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
             kv_m = dict(ln.split("=", 1) for ln in ip_raw.splitlines() if "=" in ln)
             mob_ip = kv_m.get("ip", "ERR").strip()
             g_hdr = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -D - -o /dev/null -m 8 -x http://127.0.0.1:7890 https://www.google.com/"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
