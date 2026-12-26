@@ -354,10 +354,70 @@ class TestBootDriftGuard(unittest.TestCase):
 
     def test_unified_ai_safety_verifier_has_zero_private_ips(self):
         v_path = os.path.join(REPO_ROOT, "pc-guard", "verify_unified_ai_safety.py")
-        src = open(v_path, encoding="utf-8").read()
+        with open(v_path, encoding="utf-8") as vf:
+            src = vf.read()
         import re
         leaks = re.findall(r"\b100\.(?!64\.)\d{1,3}\.\d{1,3}\.\d{1,3}\b", src)
         self.assertEqual(leaks, [])
+
+    def test_round3_verifier_eliminates_header_timeout_and_dns_false_greens(self):
+        import importlib.util
+        v_path = os.path.join(REPO_ROOT, "pc-guard", "verify_unified_ai_safety.py")
+        spec = importlib.util.spec_from_file_location("verify_unified_ai_safety", v_path)
+        vmod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vmod)
+
+        # P1-01: Received HTTP 200 headers followed by curl transfer timeout (rc=28) MUST return "000", never "200"
+        hdr_200 = "HTTP/1.1 200 Connection established\r\n\r\nHTTP/2 200 \r\ncontent-type: text/html\r\n\r\n"
+        self.assertEqual(vmod._parse_origin_http_status(hdr_200, returncode=0), "200")
+        self.assertEqual(vmod._parse_origin_http_status(hdr_200, returncode=28), "000")
+
+        # P1-02a: TCP ESTABLISHED on 127.0.0.1:1053 without LISTENING MUST fail
+        ns_estab = (
+            "  TCP    127.0.0.1:1053         127.0.0.1:54321        ESTABLISHED     1234\n"
+            "  UDP    127.0.0.1:1053         *:*                                    1234\n"
+        )
+        ok_est, _ = vmod.check_dns_1053_loopback_only(ns_estab)
+        self.assertFalse(ok_est)
+
+        # P1-02b: Valid loopback TCP+UDP PLUS extra specific NIC listener (e.g. 192.168.1.10:1053) MUST fail
+        ns_extra_nic = (
+            "  TCP    127.0.0.1:1053         0.0.0.0:0              LISTENING       1234\n"
+            "  UDP    127.0.0.1:1053         *:*                                    1234\n"
+            "  TCP    192.168.1.10:1053      0.0.0.0:0              LISTENING       1234\n"
+        )
+        ok_nic, det_nic = vmod.check_dns_1053_loopback_only(ns_extra_nic)
+        self.assertFalse(ok_nic)
+        self.assertIn("TCP:192.168.1.10:1053", det_nic["exposed"])
+
+        # Clean loopback TCP LISTENING + UDP bound passes
+        ns_clean = (
+            "  TCP    127.0.0.1:1053         0.0.0.0:0              LISTENING       1234\n"
+            "  UDP    127.0.0.1:1053         *:*                                    1234\n"
+        )
+        ok_clean, _ = vmod.check_dns_1053_loopback_only(ns_clean)
+        self.assertTrue(ok_clean)
+
+    def test_selector_reconciles_with_live_velocore_node(self):
+        cfg = {
+            "selected_daily_name": "美国32",
+            "selected_daily_exit_ip": "161.153.4.250",
+            "updated_at": "2026-12-26 23:09:34",
+            "node_ipinfo_cache": {
+                "美国1083原生优化-清": {
+                    "ip": "99.49.252.38",
+                    "region": "California",
+                    "org": "AS7018 AT&T Enterprises, LLC",
+                }
+            },
+        }
+        changed = self.mod.reconcile_selector_with_live_core(cfg, "美国1083原生优化-清", live_proto="MASQUE-AutoPool")
+        self.assertTrue(changed)
+        self.assertEqual(cfg["selected_daily_name"], "美国1083原生优化-清")
+        self.assertEqual(cfg["selected_daily_exit_ip"], "99.49.252.38")
+        self.assertEqual(cfg["selected_daily_region"], "California")
+        self.assertEqual(cfg["previous_selected_snapshot"]["name"], "美国32")
+        self.assertEqual(cfg["previous_selected_snapshot"]["exit_ip"], "161.153.4.250")
 
 
 if __name__ == "__main__":

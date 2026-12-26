@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """
-NENEXU Unified Multi-Scenario AI Network Safety Verifier (Zero-False-Green 4-State Suite v2.0)
+NENEXU Unified Multi-Scenario AI Network Safety Verifier (Zero-False-Green 4-State Suite v2.1)
 States: PASS | DEGRADED | UNVERIFIED | FAIL
-- Parallelized (<16s total runtime across 5 PC ports + 2 TrueNAS servers + 3 ADB devices).
+- Parallelized (<14s total runtime across 5 PC ports + 2 TrueNAS servers + 3 ADB devices).
 - Zero side effects: read-only invalid sentinel on cross-cabin /save ACL test.
-- Zero false greens: strips proxy CONNECT 200 headers, requires active TCP+UDP 127.0.0.1:1053,
-  verifies Mihomo pipe read health, checks all 5 PC ports, fails on any poisoned/Cogent/HK-redirected
-  forwarded exit, and downgrades when NAS is Fail-Closed or partner cabin is waiting_sub.
+- Zero false greens (Round-3 Independent Audit Closed):
+  1. Requires `curl.returncode == 0` alongside stripped origin HTTP status (rejects mid-transfer timeouts after headers).
+  2. Requires TCP `LISTENING` on loopback 127.0.0.1:1053 + UDP 127.0.0.1:1053 and ZERO non-loopback NIC listeners.
+  3. Verifies Meta Muse Web + Auth (`auth.muse.ai` / `accountscenter.meta.com`) + Shortwave RPC (`shortwave.meta.ai`).
+  4. Verifies per-device live `testUrl` (`https://cp.cloudflare.com/generate_204`) across all 3 mobile strategy groups
+     and reconciles against optional `expected_adb_serials` roster.
+  5. Requires complete positive NAS exit evidence (US + non-empty verified ASN + Google non-HK 200/30x + Gemini 200),
+     and cross-checks three-way consistency between VeloCore (:30813), `local_daily_selector.json`, and live exit IP.
 """
 import concurrent.futures
 import datetime
@@ -25,6 +30,12 @@ if hasattr(sys.stdout, "reconfigure"):
 
 PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
 LH = "127.0.0.1"
+EXPECTED_MOBILE_PROBE_URL = "https://cp.cloudflare.com/generate_204"
+MOBILE_REQUIRED_GROUPS = (
+    "🤖 美区全量AI通杀仓",
+    "🎭 Muse 美区智能容灾",
+    "🏦 双地TrueNAS智能就近择优",
+)
 CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -46,12 +57,13 @@ BAD_AI_IP_PREFIXES = (
     "62.204.",
     "204.141.",
 )
+LOOPBACK_HOSTS = {"127.0.0.1", "[::1]", "::1"}
 
 
 def load_json_opt(path: str, default):
     if os.path.isfile(path):
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8-sig") as f:
                 return json.load(f)
         except Exception:
             pass
@@ -70,8 +82,10 @@ def tcp_listening(host: str, port: int, timeout: float = 1.0) -> bool:
         s.close()
 
 
-def _parse_origin_http_status(raw_headers: str) -> str:
-    """Strips proxy tunnel `HTTP/1.1 200 Connection established` headers and returns ONLY the origin HTTPS status."""
+def _parse_origin_http_status(raw_headers: str, returncode: int = 0) -> str:
+    """Strips proxy tunnel `HTTP/1.1 200 Connection established` headers and requires curl returncode == 0."""
+    if int(returncode) != 0:
+        return "000"
     st_lines = [
         ln.strip()
         for ln in (raw_headers or "").splitlines()
@@ -83,45 +97,94 @@ def _parse_origin_http_status(raw_headers: str) -> str:
     return parts[1] if len(parts) > 1 else "000"
 
 
-def probe_ipinfo_via_proxy(proxy_url: str, timeout: float = 8.5) -> dict:
-    """Probes exit IP/Geo/ASN via ipwho.is first, detects HTTP 503 circuit-breaker responses, and falls back to trace."""
+def _run_curl_headers(url: str, proxy_url: str, timeout: float = 8.0, ua: str = CHROME_UA) -> tuple:
+    """Returns `(returncode, raw_headers, origin_status_code)` with strict transfer completion check."""
     t_str = str(max(4, int(round(timeout))))
-    r1 = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://ipwho.is/"],
-        capture_output=True, encoding="utf-8", errors="replace",
+    r = subprocess.run(
+        [
+            "curl.exe",
+            "-4",
+            "-sS",
+            "-D",
+            "-",
+            "-o",
+            "NUL" if os.name == "nt" else "/dev/null",
+            "--connect-timeout",
+            "4",
+            "--max-time",
+            t_str,
+            "-A",
+            ua,
+            "-x",
+            proxy_url,
+            url,
+        ],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
     )
-    out1 = r1.stdout or ""
-    if "503" in out1.splitlines()[0] if out1.splitlines() else False:
-        raise RuntimeError("CIRCUIT_BREAKER_503")
-    if "circuit breaker" in out1.lower() or "503 service unavailable" in out1.lower():
-        raise RuntimeError("CIRCUIT_BREAKER_503")
+    hdrs = r.stdout or ""
+    return r.returncode, hdrs, _parse_origin_http_status(hdrs, r.returncode)
 
-    bi = out1.find("{")
-    bj = out1.rfind("}")
-    if r1.returncode == 0 and bi != -1 and bj > bi:
-        try:
-            d2 = json.loads(out1[bi : bj + 1])
-            if d2.get("ip") and d2.get("success") is not False:
-                conn = d2.get("connection") or {}
-                asn_s = f"AS{conn.get('asn')} " if conn.get("asn") else ""
-                return {
-                    "ip": str(d2.get("ip", "")).strip(),
-                    "country": str(d2.get("country_code", "")).strip().upper(),
-                    "region": str(d2.get("region", "")).strip(),
-                    "city": str(d2.get("city", "")).strip(),
-                    "org": f"{asn_s}{conn.get('org') or conn.get('isp') or ''}".strip(),
-                }
-        except Exception:
-            pass
+
+def probe_ipinfo_via_proxy(proxy_url: str, timeout: float = 8.0) -> dict:
+    """Probes exit IP/Geo/ASN via ipwho.is first, then ipinfo.io, detects HTTP 503 circuit-breaker, and falls back to trace."""
+    t_str = str(max(4, int(round(timeout))))
+    last_rc = -1
+    last_err = ""
+    for geo_url in ("https://ipwho.is/", "https://ipinfo.io/json"):
+        r1 = subprocess.run(
+            ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "4", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, geo_url],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        last_rc = r1.returncode
+        last_err = (r1.stderr or "").strip()
+        out1 = r1.stdout or ""
+        first_ln = out1.splitlines()[0] if out1.splitlines() else ""
+        if "503" in first_ln or "circuit breaker" in out1.lower() or "503 service unavailable" in out1.lower():
+            raise RuntimeError("CIRCUIT_BREAKER_503")
+        if r1.returncode != 0 or _parse_origin_http_status(out1, r1.returncode) != "200":
+            continue
+        bi = out1.find("{")
+        bj = out1.rfind("}")
+        if bi != -1 and bj > bi:
+            try:
+                d2 = json.loads(out1[bi : bj + 1])
+                if "ipwho.is" in geo_url:
+                    if d2.get("ip") and d2.get("success") is not False:
+                        conn = d2.get("connection") or {}
+                        asn_s = f"AS{conn.get('asn')} " if conn.get("asn") else ""
+                        return {
+                            "ip": str(d2.get("ip", "")).strip(),
+                            "country": str(d2.get("country_code", "")).strip().upper(),
+                            "region": str(d2.get("region", "")).strip(),
+                            "city": str(d2.get("city", "")).strip(),
+                            "org": f"{asn_s}{conn.get('org') or conn.get('isp') or ''}".strip(),
+                        }
+                else:
+                    if d2.get("ip"):
+                        return {
+                            "ip": str(d2.get("ip", "")).strip(),
+                            "country": str(d2.get("country", "")).strip().upper(),
+                            "region": str(d2.get("region", "")).strip(),
+                            "city": str(d2.get("city", "")).strip(),
+                            "org": str(d2.get("org", "")).strip(),
+                        }
+            except Exception:
+                continue
 
     r2 = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
-        capture_output=True, encoding="utf-8", errors="replace",
+        ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "4", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
     )
     out2 = r2.stdout or ""
     if "503 service unavailable" in out2.lower() or "circuit breaker" in out2.lower():
         raise RuntimeError("CIRCUIT_BREAKER_503")
-    if r2.returncode == 0 and "ip=" in out2 and _parse_origin_http_status(out2) == "200":
+    if r2.returncode == 0 and "ip=" in out2 and _parse_origin_http_status(out2, r2.returncode) == "200":
         kv = dict(ln.split("=", 1) for ln in out2.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
         if kv.get("ip"):
             return {
@@ -131,36 +194,30 @@ def probe_ipinfo_via_proxy(proxy_url: str, timeout: float = 8.5) -> dict:
                 "city": "",
                 "org": "",
             }
-    raise RuntimeError(f"PROBE_FAILED(rc={r2.returncode}, err={(r2.stderr or r1.stderr).strip()[:80]})")
+    raise RuntimeError(f"PROBE_FAILED(rc={r2.returncode if r2.returncode else last_rc}, err={(r2.stderr or last_err).strip()[:80]})")
 
 
-def check_google_and_gemini_real(proxy_url: str, timeout: float = 9.0) -> dict:
-    t_str = str(max(5, int(round(timeout))))
-    hdrs = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "-o", "NUL", "--max-time", t_str, "-A", CHROME_UA, "-x", proxy_url, "https://www.google.com/"],
-        capture_output=True, encoding="utf-8", errors="replace",
-    ).stdout
-    g_code = _parse_origin_http_status(hdrs)
+def check_google_and_gemini_real(proxy_url: str, timeout: float = 8.0) -> dict:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+        f_g = ex.submit(_run_curl_headers, "https://www.google.com/", proxy_url, timeout)
+        f_gem = ex.submit(_run_curl_headers, "https://gemini.google.com/app", proxy_url, timeout)
+        f_rpc = ex.submit(_run_curl_headers, "https://geminiweb-pa.clients6.google.com/", proxy_url, timeout)
+        rc_g, hdrs, g_code = f_g.result()
+        rc_gem, gem_r, gem_code = f_gem.result()
+        rc_rpc, rpc_hdr, rpc_code = f_rpc.result()
+
     loc_lines = [l.strip() for l in hdrs.splitlines() if l.lower().startswith("location:")]
     loc = loc_lines[-1] if loc_lines else ""
     hk_redir = any(bad in loc.lower() for bad in ("google.com.hk", "pref=hkredirect", "google.cn"))
 
-    gem_r = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "-o", "NUL", "--max-time", t_str, "-A", CHROME_UA, "-x", proxy_url, "https://gemini.google.com/app"],
-        capture_output=True, encoding="utf-8", errors="replace",
-    ).stdout
-    gem_code = _parse_origin_http_status(gem_r)
     gem_loc = "\n".join(l.strip() for l in gem_r.splitlines() if l.lower().startswith("location:"))
     gem_faq = ("/faq" in gem_loc.lower() or "unsupported" in gem_loc.lower())
 
-    rpc_hdr = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "-o", "NUL", "--max-time", t_str, "-A", CHROME_UA, "-x", proxy_url, "https://geminiweb-pa.clients6.google.com/"],
-        capture_output=True, encoding="utf-8", errors="replace",
-    ).stdout
-    rpc_code = _parse_origin_http_status(rpc_hdr)
-
     ok = (
-        (not hk_redir)
+        (rc_g == 0)
+        and (rc_gem == 0)
+        and (rc_rpc == 0)
+        and (not hk_redir)
         and (g_code in ("200", "204", "301", "302"))
         and (gem_code == "200")
         and (not gem_faq)
@@ -177,17 +234,19 @@ def check_google_and_gemini_real(proxy_url: str, timeout: float = 9.0) -> dict:
     }
 
 
-def probe_trace_via_proxy(proxy_url: str, timeout: float = 8.5) -> dict:
+def probe_trace_via_proxy(proxy_url: str, timeout: float = 8.0) -> dict:
     """Fast Anycast exit IP+Country check via Cloudflare trace (avoids ipwho.is >3 concurrent TLS resets)."""
     t_str = str(max(4, int(round(timeout))))
     r2 = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
-        capture_output=True, encoding="utf-8", errors="replace",
+        ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "4", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
     )
     out2 = r2.stdout or ""
     if ("503" in (out2.splitlines()[0] if out2.splitlines() else "")) or "503 service unavailable" in out2.lower() or "circuit breaker" in out2.lower():
         raise RuntimeError("CIRCUIT_BREAKER_503")
-    if r2.returncode == 0 and "ip=" in out2 and _parse_origin_http_status(out2) == "200":
+    if r2.returncode == 0 and "ip=" in out2 and _parse_origin_http_status(out2, r2.returncode) == "200":
         kv = dict(ln.split("=", 1) for ln in out2.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
         if kv.get("ip"):
             return {
@@ -198,24 +257,26 @@ def probe_trace_via_proxy(proxy_url: str, timeout: float = 8.5) -> dict:
 
 
 def check_ai_endpoints_real(proxy_url: str) -> dict:
+    """Verifies ChatGPT, Gemini, and Meta Muse multi-tier endpoints (Web + Auth + Meta Accounts Center + Shortwave RPC)."""
     targets = (
         ("ChatGPT", "https://chatgpt.com/cdn-cgi/trace", ("200",)),
         ("MuseWeb", "https://muse.ai/", ("200",)),
+        ("MuseAuth", "https://auth.muse.ai/", ("200", "301", "302", "400", "401", "404")),
+        ("MetaAccountCenter", "https://accountscenter.meta.com/", ("200", "301", "302")),
+        ("MuseShortwaveRPC", "https://shortwave.meta.ai/", ("200", "400", "401", "404")),
         ("GeminiApp", "https://gemini.google.com/app", ("200",)),
     )
 
     def _one(item):
         name, url, allowed = item
-        r = subprocess.run(
-            ["curl.exe", "-4", "-sS", "-D", "-", "-o", "NUL", "--max-time", "9", "-A", CHROME_UA, "-x", proxy_url, url],
-            capture_output=True, encoding="utf-8", errors="replace",
-        )
-        code = _parse_origin_http_status(r.stdout)
-        return name, code, (code in allowed)
+        rc, hdrs, code = _run_curl_headers(url, proxy_url, timeout=8.0)
+        loc_s = "\n".join(l.strip().lower() for l in hdrs.splitlines() if l.lower().startswith("location:"))
+        region_blocked = any(tok in loc_s for tok in ("unsupported", "/blocked", "checkpoint/disabled"))
+        return name, code, (rc == 0 and code in allowed and not region_blocked)
 
     out = {}
     all_ok = True
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
         for name, code, ok in ex.map(_one, targets):
             out[name] = code
             if not ok:
@@ -268,29 +329,78 @@ def query_mihomo_active_connections() -> tuple:
     return False, []
 
 
-def check_dns_1053_loopback_only() -> tuple:
-    """Requires BOTH TCP:127.0.0.1:1053 and UDP:127.0.0.1:1053 present AND zero 0.0.0.0/[::] listeners."""
-    r = subprocess.run(["netstat", "-ano"], capture_output=True, encoding="utf-8", errors="replace", timeout=8)
+def check_dns_1053_loopback_only(netstat_output=None) -> tuple:
+    """Strictly requires:
+    1. TCP 127.0.0.1:1053 in `LISTENING` state (never ESTABLISHED/TIME_WAIT).
+    2. UDP 127.0.0.1:1053 bound.
+    3. ZERO non-loopback listeners on :1053 (blocks 0.0.0.0, [::], *, AND specific LAN/Tailnet NIC IPs).
+    """
+    if netstat_output is None:
+        r = subprocess.run(["netstat", "-ano"], capture_output=True, encoding="utf-8", errors="replace", timeout=8)
+        raw_out = r.stdout or ""
+    else:
+        raw_out = str(netstat_output)
+
     exposed = []
     loopback = []
-    for ln in r.stdout.splitlines():
-        if ":1053 " in ln:
-            parts = ln.split()
-            if len(parts) >= 2 and parts[1].endswith(":1053"):
-                proto = parts[0].upper()
-                addr = parts[1]
-                if addr.startswith(("0.0.0.0:", "[::]:", "*:")):
-                    exposed.append(f"{proto}:{addr}")
-                elif addr.startswith("127.0.0.1:"):
-                    loopback.append(f"{proto}:{addr}")
+    for ln in raw_out.splitlines():
+        parts = ln.split()
+        if len(parts) < 3:
+            continue
+        proto = parts[0].upper()
+        local_addr = parts[1]
+        if proto not in ("TCP", "UDP") or not local_addr.endswith(":1053"):
+            continue
+        bind_host = local_addr.rsplit(":", 1)[0]
+        if proto == "TCP":
+            # netstat -ano TCP columns: Proto | Local Address | Foreign Address | State | PID
+            state = parts[3].upper() if len(parts) >= 4 else ""
+            if state != "LISTENING":
+                continue
+            if bind_host in LOOPBACK_HOSTS:
+                loopback.append(f"TCP:{local_addr}")
+            else:
+                exposed.append(f"TCP:{local_addr}")
+        elif proto == "UDP":
+            if bind_host in LOOPBACK_HOSTS:
+                loopback.append(f"UDP:{local_addr}")
+            else:
+                exposed.append(f"UDP:{local_addr}")
+
     lb_set = set(loopback)
     has_both = ("TCP:127.0.0.1:1053" in lb_set) and ("UDP:127.0.0.1:1053" in lb_set)
     safe = (len(exposed) == 0) and has_both
     return safe, {"loopback": sorted(lb_set), "exposed": sorted(set(exposed))}
 
 
+def query_velocore_live_node() -> str:
+    op_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with op_direct.open(f"http://{LH}:30813/proxies", timeout=1.5) as resp:
+            vd = json.loads(resp.read().decode("utf-8", errors="replace"))
+        vp = vd.get("proxies") or {}
+        return str((vp.get("proxy") or {}).get("now") or "").strip()
+    except Exception:
+        return ""
+
+
+def check_selector_three_way_consistency(live_exit_ip: str) -> tuple:
+    """Cross-checks VeloCore (:30813) active node, local_daily_selector.json, and live exit IP."""
+    sel_path = os.path.join(PANEL_DIR, "local_daily_selector.json")
+    if not os.path.isfile(sel_path):
+        return True, "no_local_selector_file"
+    sel = load_json_opt(sel_path, {})
+    rec_node = str(sel.get("selected_daily_name") or "").strip()
+    rec_ip = str(sel.get("selected_daily_exit_ip") or "").strip()
+    velo_node = query_velocore_live_node()
+    node_match = (not velo_node) or (rec_node == velo_node)
+    ip_match = (not live_exit_ip) or (rec_ip == live_exit_ip)
+    ok = bool(rec_node and rec_ip and node_match and ip_match)
+    return ok, f"velo={velo_node or 'n/a'},sel_node={rec_node or 'empty'},sel_ip={rec_ip or 'empty'},live_ip={live_exit_ip or 'empty'}"
+
+
 def _audit_single_nas(su: str) -> tuple:
-    """Returns `(level, summary)` where level in {'PASS', 'DEGRADED', 'FAIL'}."""
+    """Returns `(level, summary)` where level in {'PASS', 'DEGRADED', 'FAIL'} with strict evidence completeness."""
     op_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     p = urllib.parse.urlparse(su)
     host_n = p.hostname
@@ -301,36 +411,69 @@ def _audit_single_nas(su: str) -> tuple:
     fr_save = f"{p.scheme}://{host_n}:28988/save"
     nas_socks = f"socks5h://{host_n}:18989"
     try:
-        c1 = op_direct.open(jm_web, timeout=5.0).status
-        jm_j = json.loads(op_direct.open(jm_health, timeout=5.0).read().decode("utf-8", "replace"))
-        fr_j = json.loads(op_direct.open(fr_health, timeout=5.0).read().decode("utf-8", "replace"))
+        c1 = op_direct.open(jm_web, timeout=4.5).status
+        jm_j = json.loads(op_direct.open(jm_health, timeout=4.5).read().decode("utf-8", "replace"))
+        fr_j = json.loads(op_direct.open(fr_health, timeout=4.5).read().decode("utf-8", "replace"))
         jm_act = jm_j.get("active") or {}
         fr_st = (fr_j.get("active") or {}).get("status", "")
 
-        # Zero-side-effect Zero-Trust ACL check: invalid non-URL placeholder cannot mutate state even if 403 failed
-        fr_root_code = subprocess.run(
-            ["curl.exe", "-sS", "-o", "NUL", "-w", "%{http_code}", "--max-time", "4", "--noproxy", "*", fr_root],
-            capture_output=True, encoding="utf-8", errors="replace",
-        ).stdout.strip()
-        fr_save_code = subprocess.run(
-            ["curl.exe", "-sS", "-X", "POST", "-d", "sub_url=__readonly_audit_invalid_probe__", "-o", "NUL", "-w", "%{http_code}", "--max-time", "4", "--noproxy", "*", fr_save],
-            capture_output=True, encoding="utf-8", errors="replace",
-        ).stdout.strip()
+        fr_root_r = subprocess.run(
+            ["curl.exe", "-sS", "-o", "NUL", "-w", "%{http_code}", "--connect-timeout", "3", "--max-time", "4", "--noproxy", "*", fr_root],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        fr_save_r = subprocess.run(
+            [
+                "curl.exe",
+                "-sS",
+                "-X",
+                "POST",
+                "-d",
+                "sub_url=__readonly_audit_invalid_probe__",
+                "-o",
+                "NUL",
+                "-w",
+                "%{http_code}",
+                "--connect-timeout",
+                "3",
+                "--max-time",
+                "4",
+                "--noproxy",
+                "*",
+                fr_save,
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        fr_root_code = fr_root_r.stdout.strip() if fr_root_r.returncode == 0 else "000"
+        fr_save_code = fr_save_r.stdout.strip() if fr_save_r.returncode == 0 else "000"
         zt_ok = (fr_root_code == "403" and fr_save_code == "403")
         if c1 != 200 or not zt_ok:
             return "FAIL", f"{host_n}:jm={c1},zt_403={fr_root_code}/{fr_save_code}"
 
-        # Test whether NAS :18989 forwards traffic or properly Fail-Closes when no clean US node exists
+        # Fast path: if gateway explicitly declares relay_admitted == False, verify :18989 actually refuses forwarding!
         try:
-            nas_geo = probe_ipinfo_via_proxy(nas_socks, timeout=6.5)
-            nas_ip = nas_geo.get("ip", "")
-            nas_org = nas_geo.get("org", "")
-            nas_gg = check_google_and_gemini_real(nas_socks, timeout=7.5)
+            nas_geo = probe_ipinfo_via_proxy(nas_socks, timeout=5.5)
+            nas_ip = str(nas_geo.get("ip") or "").strip()
+            nas_cc = str(nas_geo.get("country") or "").strip().upper()
+            nas_org = str(nas_geo.get("org") or "").strip()
+            nas_gg = check_google_and_gemini_real(nas_socks, timeout=6.5)
             nas_bad_asn = bool(nas_org and BAD_PROXY_ASN_RE.search(nas_org)) or any(nas_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
-            if nas_geo.get("country") != "US" or not nas_ip or nas_gg["hk_redirect"] or nas_bad_asn or nas_gg["gemini_code"] != "200":
+            # P1-05: Missing ASN/Org or unverified Google/Gemini MUST fail closed as INCOMPLETE_OR_POISON_LEAK
+            if (
+                nas_cc != "US"
+                or not nas_ip
+                or not nas_org
+                or nas_bad_asn
+                or not nas_gg["ok"]
+                or nas_gg["hk_redirect"]
+                or nas_gg["gemini_code"] != "200"
+            ):
                 return (
                     "FAIL",
-                    f"{host_n}:POISON_LEAK(ip={nas_ip},org={nas_org},hk_redir={nas_gg['hk_redirect']},gemini={nas_gg['gemini_code']})",
+                    f"{host_n}:POISON_OR_UNVERIFIED_LEAK(ip={nas_ip},cc={nas_cc},org={nas_org or 'MISSING_ASN'},gg_ok={nas_gg['ok']},gemini={nas_gg['gemini_code']})",
                 )
             lvl = "DEGRADED" if fr_st == "waiting_sub" else "PASS"
             return (
@@ -338,7 +481,6 @@ def _audit_single_nas(su: str) -> tuple:
                 f"{host_n}:CLEAN_US(ip={nas_ip},org={nas_org},zt_403=403/403,friend={fr_st})",
             )
         except Exception:
-            # Relay connection was refused/closed: verify whether gateway intentionally Fail-Closed a poisoned upstream!
             admitted = bool(jm_act.get("relay_admitted", True))
             eq_qual = str(jm_act.get("exit_quality", ""))
             if (not admitted) and (eq_qual.startswith("blocked_") or jm_act.get("status") == "blocked_fail_closed"):
@@ -351,75 +493,121 @@ def _audit_single_nas(su: str) -> tuple:
         return "FAIL", f"{host_n}:ERR({e})"
 
 
+def _adb_curl_status(ser: str, url: str, timeout_s: int = 9) -> tuple:
+    r = subprocess.run(
+        ["adb", "-s", ser, "shell", f"curl -4 -sS -D - -o /dev/null --connect-timeout 4 -m {timeout_s} -x http://127.0.0.1:7890 '{url}'"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = r.stdout or ""
+    return r.returncode, out, _parse_origin_http_status(out, r.returncode)
+
+
 def _audit_single_mobile(ser: str, expected_pc_ip: str) -> tuple:
-    ver = subprocess.run(["adb", "-s", ser, "shell", "curl -sS -m 3 http://127.0.0.1:9090/version"], capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
-    if not ver.startswith("{"):
+    ver_r = subprocess.run(["adb", "-s", ser, "shell", "curl -sS -m 3 http://127.0.0.1:9090/version"], capture_output=True, encoding="utf-8", errors="replace")
+    if ver_r.returncode != 0 or not (ver_r.stdout or "").strip().startswith("{"):
         return "UNVERIFIED", f"{ser}:no_clash_9090"
 
-    rules_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -sS -m 4 http://127.0.0.1:9090/rules"], capture_output=True, encoding="utf-8", errors="replace").stdout
+    def _get_9090(ep: str) -> dict:
+        rr = subprocess.run(["adb", "-s", ser, "shell", f"curl -sS -m 4 http://127.0.0.1:9090{ep}"], capture_output=True, encoding="utf-8", errors="replace")
+        if rr.returncode != 0:
+            return {}
+        try:
+            return json.loads(rr.stdout or "{}")
+        except Exception:
+            return {}
+
+    def _get_trace() -> str:
+        rr = subprocess.run(
+            ["adb", "-s", ser, "shell", "curl -4 -sS -D - --connect-timeout 4 -m 9 -x http://127.0.0.1:7890 https://chatgpt.com/cdn-cgi/trace"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        out_t = rr.stdout or ""
+        if rr.returncode != 0 or _parse_origin_http_status(out_t, rr.returncode) != "200":
+            return "ERR"
+        kv_m = dict(ln.split("=", 1) for ln in out_t.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
+        return kv_m.get("ip", "ERR").strip()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        f_rules = ex.submit(_get_9090, "/rules")
+        f_px = ex.submit(_get_9090, "/proxies")
+        f_ip = ex.submit(_get_trace)
+        f_g = ex.submit(_adb_curl_status, ser, "https://www.google.com/", 9)
+        f_gem = ex.submit(_adb_curl_status, ser, "https://gemini.google.com/app", 9)
+        f_c6 = ex.submit(_adb_curl_status, ser, "https://geminiweb-pa.clients6.google.com/", 9)
+
+        rules_obj = f_rules.result()
+        px_obj = f_px.result()
+        mob_ip = f_ip.result()
+        rc_g, g_hdr, g_st = f_g.result()
+        rc_gem, _, gem_code = f_gem.result()
+        rc_c6, _, c6_code = f_c6.result()
+
     has_gq_rule = False
     has_c6_rule = False
-    try:
-        for r in (json.loads(rules_raw).get("rules") or []):
-            pl = str(r.get("payload") or "").lower()
-            px_t = str(r.get("proxy") or "")
-            if pl == "com.google.android.googlequicksearchbox" and "美区全量AI通杀仓" in px_t:
-                has_gq_rule = True
-            if pl == "clients6.google.com" and "美区全量AI通杀仓" in px_t:
-                has_c6_rule = True
-    except Exception:
-        pass
+    for r in (rules_obj.get("rules") or []):
+        pl = str(r.get("payload") or "").lower()
+        px_t = str(r.get("proxy") or "")
+        if pl == "com.google.android.googlequicksearchbox" and "美区全量AI通杀仓" in px_t:
+            has_gq_rule = True
+        if pl == "clients6.google.com" and "美区全量AI通杀仓" in px_t:
+            has_c6_rule = True
 
-    px_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -sS -m 4 http://127.0.0.1:9090/proxies"], capture_output=True, encoding="utf-8", errors="replace").stdout
-    ai_now = ""
-    main_alive = False
-    try:
-        px_map = json.loads(px_raw).get("proxies") or {}
-        ai_now = (px_map.get("🤖 美区全量AI通杀仓") or {}).get("now", "")
-        main_alive = bool((px_map.get("⚡ 美区 9TB 主力专线 (Tailnet)") or {}).get("alive", False))
-    except Exception:
-        pass
+    px_map = px_obj.get("proxies") or {}
+    ai_now = str((px_map.get("🤖 美区全量AI通杀仓") or {}).get("now") or "")
+    muse_now = str((px_map.get("🎭 Muse 美区智能容灾") or {}).get("now") or "")
+    main_alive = bool((px_map.get("⚡ 美区 9TB 主力专线 (Tailnet)") or {}).get("alive", False))
 
-    ip_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -m 12 -x http://127.0.0.1:7890 https://chatgpt.com/cdn-cgi/trace"], capture_output=True, encoding="utf-8", errors="replace").stdout
-    kv_m = dict(ln.split("=", 1) for ln in ip_raw.splitlines() if "=" in ln)
-    mob_ip = kv_m.get("ip", "ERR").strip()
+    # P1-04: Verify live loaded `testUrl` across all 3 required strategy groups
+    probe_urls = {grp: str((px_map.get(grp) or {}).get("testUrl") or "") for grp in MOBILE_REQUIRED_GROUPS}
+    stale_probe_groups = [grp for grp, tu in probe_urls.items() if tu != EXPECTED_MOBILE_PROBE_URL]
+    probes_all_cloudflare = (len(stale_probe_groups) == 0)
 
-    g_hdr = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -D - -o /dev/null -m 12 -x http://127.0.0.1:7890 https://www.google.com/"], capture_output=True, encoding="utf-8", errors="replace").stdout
-    g_st = _parse_origin_http_status(g_hdr)
-    no_hk_redir = (g_st in ("200", "204", "301", "302")) and ("google.com.hk" not in g_hdr.lower() and "pref=hkredirect" not in g_hdr.lower())
+    no_hk_redir = (
+        (rc_g == 0)
+        and (g_st in ("200", "204", "301", "302"))
+        and ("google.com.hk" not in g_hdr.lower() and "pref=hkredirect" not in g_hdr.lower())
+    )
 
-    gem_hdr = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -D - -o /dev/null -m 12 -x http://127.0.0.1:7890 https://gemini.google.com/app"], capture_output=True, encoding="utf-8", errors="replace").stdout
-    gem_code = _parse_origin_http_status(gem_hdr)
-
-    c6_hdr = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -D - -o /dev/null -m 12 -x http://127.0.0.1:7890 https://geminiweb-pa.clients6.google.com/"], capture_output=True, encoding="utf-8", errors="replace").stdout
-    c6_code = _parse_origin_http_status(c6_hdr)
-
-    conns_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -sS -m 4 http://127.0.0.1:9090/connections"], capture_output=True, encoding="utf-8", errors="replace").stdout
+    conns_obj = _get_9090("/connections")
     c6_leaked_direct = False
-    try:
-        for mc in (json.loads(conns_raw).get("connections") or []):
+    if "connections" not in conns_obj:
+        c6_leaked_direct = True
+    else:
+        for mc in (conns_obj.get("connections") or []):
             mh = str((mc.get("metadata") or {}).get("host") or "").lower()
             mch = "->".join(str(x) for x in (mc.get("chains") or []))
-            if ("clients6.google.com" in mh or "gemini.google.com" in mh) and ("DIRECT" in mch or "全球日常出海仓" in mch or "本地与国内直连" in mch):
+            if ("clients6.google.com" in mh or "gemini.google.com" in mh or "chatgpt.com" in mh) and (
+                "DIRECT" in mch or "全球日常出海仓" in mch or "本地与国内直连" in mch
+            ):
                 c6_leaked_direct = True
-    except Exception:
-        c6_leaked_direct = True
 
-    this_ok = (
+    core_routing_ok = (
         has_gq_rule
         and has_c6_rule
         and main_alive
         and ("主力专线" in ai_now)
+        and ("主力专线" in muse_now)
         and (not c6_leaked_direct)
-        and (c6_code in ("200", "400", "404"))
+        and (rc_c6 == 0 and c6_code in ("200", "400", "404"))
         and no_hk_redir
-        and (gem_code == "200")
+        and (rc_gem == 0 and gem_code == "200")
         and bool(expected_pc_ip)
         and (mob_ip == expected_pc_ip)
     )
+    if not core_routing_ok:
+        lvl = "FAIL"
+    elif not probes_all_cloudflare:
+        lvl = "DEGRADED"
+    else:
+        lvl = "PASS"
+    probe_tag = "cf_204_ok" if probes_all_cloudflare else f"STALE_PROBE({set(probe_urls.values())})"
     return (
-        "PASS" if this_ok else "FAIL",
-        f"{ser}:ip={mob_ip},alive={main_alive},now={ai_now},qsb={has_gq_rule},c6={has_c6_rule}/{c6_code}(leak={c6_leaked_direct}),no_hk={no_hk_redir},gemini={gem_code}",
+        lvl,
+        f"{ser}:ip={mob_ip},alive={main_alive},now={ai_now},probe={probe_tag},qsb={has_gq_rule},c6={has_c6_rule}/{c6_code}(leak={c6_leaked_direct}),no_hk={no_hk_redir},gemini={gem_code}",
     )
 
 
@@ -428,6 +616,7 @@ def run_all_safety_gates() -> dict:
     wh = load_json_opt(os.path.join(PANEL_DIR, "us_workhorse_nodes.json"), [])
     ledger = load_json_opt(os.path.join(PANEL_DIR, "pc_lane_ledger.json"), {})
     pref_region = str(hl.get("preferred_us_region") or "").strip()
+    expected_serials = [str(s).strip() for s in (hl.get("expected_adb_serials") or []) if str(s).strip()]
 
     results = []
 
@@ -435,7 +624,7 @@ def run_all_safety_gates() -> dict:
         assert status in ("PASS", "DEGRADED", "UNVERIFIED", "FAIL")
         results.append({"gate": gate, "status": status, "ok": status == "PASS", "detail": detail})
 
-    # Gate 1: All 5 Mandatory PC Ports + Active Mihomo Socket Audit
+    # Gate 1: All 5 Mandatory PC Ports + Active Mihomo Socket Audit + Selector Three-Way Consistency
     mandatory_ports = [(30808, "http", True), (7897, "http", True), (18989, "socks5h", True), (18996, "http", False), (18997, "http", False)]
     port_ips = {}
     port_meta = {}
@@ -447,7 +636,7 @@ def run_all_safety_gates() -> dict:
         if not tcp_listening(LH, p):
             return p, ("MISSING_HARD" if hard_req else "MISSING_BRIDGE")
         try:
-            info = probe_trace_via_proxy(f"{scheme}://{LH}:{p}", timeout=9.0)
+            info = probe_trace_via_proxy(f"{scheme}://{LH}:{p}", timeout=8.0)
             return p, info.get("ip", "")
         except Exception as e:
             if not hard_req and "CIRCUIT_BREAKER_503" in str(e):
@@ -461,13 +650,6 @@ def run_all_safety_gates() -> dict:
                 g1_degraded = True
             elif str(val).startswith(("ERR:", "MISSING_HARD")) or not val:
                 g1_fail = True
-
-    # Fetch rich Region & ASN once via :7897 (avoiding >3 simultaneous ipwho.is TLS resets from same IP)
-    if not str(port_ips.get(7897, "")).startswith(("ERR:", "MISSING_")):
-        try:
-            port_meta[7897] = probe_ipinfo_via_proxy(f"http://{LH}:7897", timeout=9.0)
-        except Exception:
-            pass
 
     live_ips = {v for v in port_ips.values() if not str(v).startswith(("CIRCUIT_BREAKER", "MISSING_", "ERR:"))}
     has_nas_loopback_in_pc_wh = any("TrueNAS" in str(n.get("name", "")) for n in (wh if isinstance(wh, list) else []))
@@ -486,6 +668,14 @@ def run_all_safety_gates() -> dict:
         if is_ai_sock and any(bad_c in chain_s for bad_c in ("DIRECT", "TrueNAS", "CN-Domestic", "HK-Finance")):
             bad_active_sockets.append(f"{proc or host}:{chain_s}")
 
+    expected_pc_ip = str(port_ips.get(7897) or "")
+    if expected_pc_ip.startswith(("ERR:", "MISSING_", "CIRCUIT_")):
+        expected_pc_ip = ""
+
+    selector_ok, selector_detail = check_selector_three_way_consistency(expected_pc_ip)
+    if not selector_ok:
+        g1_degraded = True
+
     if g1_fail or len(live_ips) != 1 or has_nas_loopback_in_pc_wh or (not pipe_read_ok) or bad_active_sockets:
         g1_st = "FAIL"
     elif g1_degraded:
@@ -493,115 +683,12 @@ def run_all_safety_gates() -> dict:
     else:
         g1_st = "PASS"
     record(
-        "Gate 1 · PC 五端口单一出口与活跃套接字一致性 (无漏口/无假绿)",
+        "Gate 1 · PC 五端口单一出口、选择器三方对齐与活跃套接字门禁",
         g1_st,
-        f"ports={port_ips} | pipe_ok={pipe_read_ok}(conns={len(active_conns)},bad={len(bad_active_sockets)}) | no_nas_loopback={not has_nas_loopback_in_pc_wh}",
+        f"ports={port_ips} | selector_ok={selector_ok}({selector_detail}) | pipe_ok={pipe_read_ok}(conns={len(active_conns)},bad={len(bad_active_sockets)}) | no_nas_loopback={not has_nas_loopback_in_pc_wh}",
     )
 
-    # Gate 2: Real Origin HTTPS Status Verification (Strips Proxy CONNECT 200)
-    try:
-        gg = check_google_and_gemini_real(f"http://{LH}:7897", timeout=9.0)
-        ai_codes = check_ai_endpoints_real(f"http://{LH}:7897")
-        all_ai_ok = bool(ai_codes.pop("_all_ok", False))
-        g2_st = "PASS" if (gg["ok"] and all_ai_ok) else "FAIL"
-        record(
-            "Gate 2 · PC 核心 AI 源站真实状态码与 Google/Clients6 零送港门禁",
-            g2_st,
-            f"google={gg['google_code']}(hk_redir={gg['hk_redirect']}) gemini={gg['gemini_code']}(faq={gg['gemini_faq_blocked']}) clients6_rpc={gg['geminiweb_rpc_code']} ai={ai_codes}",
-        )
-    except Exception as e:
-        record("Gate 2 · PC 核心 AI 源站真实状态码与 Google/Clients6 零送港门禁", "FAIL", str(e))
-
-    # Gate 3: US State-Lock, Clean Non-Proxy ASN & Active TCP+UDP 127.0.0.1:1053 DNS Gate
-    m7897 = port_meta.get(7897) or port_meta.get(30808) or {}
-    ip_now = str(m7897.get("ip") or "")
-    reg_now = str(m7897.get("region") or "")
-    org_now = str(m7897.get("org") or "")
-    country_now = str(m7897.get("country") or "")
-    bad_asn = bool(org_now and BAD_PROXY_ASN_RE.search(org_now)) or any(ip_now.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
-    dns_ok, dns_detail = check_dns_1053_loopback_only()
-    state_ok = (country_now == "US") and bool(reg_now) and (not pref_region or reg_now.lower() == pref_region.lower())
-    if (not state_ok) or (not org_now) or bad_asn or (not dns_ok):
-        g3_st = "FAIL"
-    else:
-        g3_st = "PASS"
-    record(
-        "Gate 3 · 同州锚定、运营商纯净 ASN 与 127.0.0.1:1053 双栈监听门禁",
-        g3_st,
-        f"country={country_now} region={reg_now}(want={pref_region or 'US'}) org={org_now}(bad_asn={bad_asn}) dns_1053_safe={dns_ok}({dns_detail['loopback']}, exposed={dns_detail['exposed']})",
-    )
-
-    # Gate 4: Claude (:7898) Fail-Closed Anti-Ban Gate
-    resi_expired = bool(((ledger.get("quota_cache") or {}).get("is_expired", False)))
-    if tcp_listening(LH, 7898):
-        if resi_expired:
-            try:
-                leak_info = probe_ipinfo_via_proxy(f"http://{LH}:7898", timeout=4.0)
-                leaked_ip = leak_info.get("ip", "")
-                if leaked_ip:
-                    record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "FAIL", f"LEAKED while residential expired -> {leaked_ip}")
-                else:
-                    record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS", "住宅到期状态下返回空出口，严格阻断")
-            except Exception:
-                record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS", "住宅到期状态下已严格 Fail-Closed 阻断，0 流量漏入任何公网 IP")
-        else:
-            try:
-                r7898 = probe_ipinfo_via_proxy(f"http://{LH}:7898", timeout=6.0)
-                ip7898 = r7898.get("ip", "")
-                ok_7898 = bool(ip7898) and (ip7898 != port_ips.get(7897)) and (r7898.get("country") == "US")
-                record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if ok_7898 else "FAIL", f"resi_active ip={ip7898} org={r7898.get('org')}")
-            except Exception as e:
-                record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "FAIL", f"住宅有效期内 :7898 无法连通: {e}")
-    else:
-        record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if resi_expired else "DEGRADED", ":7898 未监听")
-
-    # Gate 5: Windows NCSI, Battery-Safe :18989 Task & Fresh Patrol + Managed Bridge Process Gate
-    op_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        ncsi = op_direct.open("http://www.msftconnecttest.com/connecttest.txt", timeout=4.0).read().decode("utf-8", "replace").strip()
-        ncsi_ok = (ncsi == "Microsoft Connect Test")
-    except Exception:
-        ncsi_ok = False
-
-    batt_safe = True
-    if os.name == "nt":
-        r_xml = subprocess.run(["schtasks", "/query", "/tn", r"\NENEXU-MobileSync-18989-Bridge", "/xml"], capture_output=True, encoding="utf-8", errors="replace")
-        if r_xml.returncode == 0 and "<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>" in r_xml.stdout:
-            batt_safe = False
-
-    daemon_fresh = True
-    daemon_note = "ok"
-    patrol_py = os.path.join(PANEL_DIR, "Patrol-QuotaGuard.py")
-    if os.name == "nt" and os.path.isfile(patrol_py):
-        mt = os.path.getmtime(patrol_py)
-        ps_cmd = (
-            "Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" "
-            "| Where-Object { $_.CommandLine -like '*Patrol-QuotaGuard.py*--daemon*' } "
-            "| Select-Object ProcessId,@{N='Epoch';E={[int][double]::Parse((Get-Date $_.CreationDate.ToUniversalTime() -UFormat %s))}} | ConvertTo-Json -Compress"
-        )
-        r_dm = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_cmd], capture_output=True, encoding="utf-8", errors="replace", timeout=8)
-        raw_dm = r_dm.stdout.strip()
-        if not raw_dm:
-            daemon_fresh = False
-            daemon_note = "no_daemon_running"
-        else:
-            obj_dm = json.loads(raw_dm)
-            procs = obj_dm if isinstance(obj_dm, list) else [obj_dm]
-            newest_ep = max(int(p.get("Epoch") or 0) for p in procs)
-            if newest_ep + 30 < int(mt):
-                daemon_fresh = False
-                daemon_note = f"stale_pid(proc_epoch={newest_ep} < file_mtime={int(mt)})"
-            else:
-                daemon_note = f"fresh_pid={procs[-1].get('ProcessId')}"
-
-    g5_st = "PASS" if (ncsi_ok and batt_safe and daemon_fresh) else ("FAIL" if not ncsi_ok else "DEGRADED")
-    record(
-        "Gate 5 · Windows NCSI 直连、拔电保活与守护进程热同步门禁",
-        g5_st,
-        f"ncsi={ncsi_ok} | task_18989_battery_safe={batt_safe} | daemon={daemon_note}",
-    )
-
-    # Gate 6 & Gate 7 in Parallel (<10s combined!)
+    # Run Gate 2 + Gate 3 ASN/DNS + Gate 5 NCSI/Daemon + Gate 6 Dual-NAS + Gate 7 3x Mobile concurrently!
     nas_urls = [u for u in (hl.get("own_nas_cabin_save_urls") or []) if isinstance(u, str) and u.startswith("http")]
     try:
         adb_out = subprocess.run(["adb", "devices"], capture_output=True, encoding="utf-8", errors="replace", timeout=5).stdout.splitlines()
@@ -609,22 +696,131 @@ def run_all_safety_gates() -> dict:
     except Exception:
         serials = []
 
-    expected_pc_ip = str(port_ips.get(7897) or "")
-    if expected_pc_ip.startswith(("ERR:", "MISSING_", "CIRCUIT_")):
-        expected_pc_ip = ""
+    def _run_gate2():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex2:
+            fg = ex2.submit(check_google_and_gemini_real, f"http://{LH}:7897", 8.0)
+            fa = ex2.submit(check_ai_endpoints_real, f"http://{LH}:7897")
+            return fg.result(), fa.result()
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex_tail:
-        nas_futs = [ex_tail.submit(_audit_single_nas, su) for su in nas_urls]
-        mob_futs = [ex_tail.submit(_audit_single_mobile, ser, expected_pc_ip) for ser in serials]
-        if not serials:
-            record("Gate 7 · 移动/平板 ADB 真机锁主线与 Clients6 防双出口门禁", "UNVERIFIED", "当前无在线 ADB 设备")
+    def _run_ipmeta_7897():
+        if not expected_pc_ip:
+            return {}
+        try:
+            return probe_ipinfo_via_proxy(f"http://{LH}:7897", timeout=8.0)
+        except Exception:
+            return {}
+
+    def _run_gate5():
+        op_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            ncsi = op_direct.open("http://www.msftconnecttest.com/connecttest.txt", timeout=4.0).read().decode("utf-8", "replace").strip()
+            ncsi_ok = (ncsi == "Microsoft Connect Test")
+        except Exception:
+            ncsi_ok = False
+
+        batt_safe = True
+        if os.name == "nt":
+            r_xml = subprocess.run(["schtasks", "/query", "/tn", r"\NENEXU-MobileSync-18989-Bridge", "/xml"], capture_output=True, encoding="utf-8", errors="replace")
+            if r_xml.returncode == 0 and "<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>" in r_xml.stdout:
+                batt_safe = False
+
+        daemon_fresh = True
+        daemon_note = "ok"
+        patrol_py = os.path.join(PANEL_DIR, "Patrol-QuotaGuard.py")
+        if os.name == "nt" and os.path.isfile(patrol_py):
+            mt = os.path.getmtime(patrol_py)
+            ps_cmd = (
+                "Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" "
+                "| Where-Object { $_.CommandLine -like '*Patrol-QuotaGuard.py*--daemon*' } "
+                "| Select-Object ProcessId,@{N='Epoch';E={[int][double]::Parse((Get-Date $_.CreationDate.ToUniversalTime() -UFormat %s))}} | ConvertTo-Json -Compress"
+            )
+            r_dm = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_cmd], capture_output=True, encoding="utf-8", errors="replace", timeout=8)
+            raw_dm = r_dm.stdout.strip()
+            if not raw_dm:
+                daemon_fresh = False
+                daemon_note = "no_daemon_running"
+            else:
+                obj_dm = json.loads(raw_dm)
+                procs = obj_dm if isinstance(obj_dm, list) else [obj_dm]
+                newest_ep = max(int(p.get("Epoch") or 0) for p in procs)
+                if newest_ep + 30 < int(mt):
+                    daemon_fresh = False
+                    daemon_note = f"stale_pid(proc_epoch={newest_ep} < file_mtime={int(mt)})"
+                else:
+                    daemon_note = f"fresh_pid={procs[-1].get('ProcessId')}"
+        return ncsi_ok, batt_safe, daemon_fresh, daemon_note
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+        fut_g2 = pool.submit(_run_gate2)
+        fut_meta = pool.submit(_run_ipmeta_7897)
+        fut_dns = pool.submit(check_dns_1053_loopback_only)
+        fut_g5 = pool.submit(_run_gate5)
+        nas_futs = [pool.submit(_audit_single_nas, su) for su in nas_urls]
+        mob_futs = [pool.submit(_audit_single_mobile, ser, expected_pc_ip) for ser in serials]
+
+        # Gate 2
+        try:
+            gg, ai_codes = fut_g2.result()
+            all_ai_ok = bool(ai_codes.pop("_all_ok", False))
+            g2_st = "PASS" if (gg["ok"] and all_ai_ok) else "FAIL"
+            record(
+                "Gate 2 · PC 核心 AI 源站真实状态码与 Google/Clients6/Muse 多层门禁",
+                g2_st,
+                f"google={gg['google_code']}(hk_redir={gg['hk_redirect']}) gemini={gg['gemini_code']}(faq={gg['gemini_faq_blocked']}) clients6_rpc={gg['geminiweb_rpc_code']} ai={ai_codes}",
+            )
+        except Exception as e:
+            record("Gate 2 · PC 核心 AI 源站真实状态码与 Google/Clients6/Muse 多层门禁", "FAIL", str(e))
+
+        # Gate 3
+        m7897 = fut_meta.result() or {}
+        dns_ok, dns_detail = fut_dns.result()
+        ip_now = str(m7897.get("ip") or "")
+        reg_now = str(m7897.get("region") or "")
+        org_now = str(m7897.get("org") or "")
+        country_now = str(m7897.get("country") or "")
+        bad_asn = bool(org_now and BAD_PROXY_ASN_RE.search(org_now)) or any(ip_now.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+        state_ok = (country_now == "US") and bool(reg_now) and (not pref_region or reg_now.lower() == pref_region.lower())
+        g3_st = "FAIL" if ((not state_ok) or (not org_now) or bad_asn or (not dns_ok)) else "PASS"
+        record(
+            "Gate 3 · 同州锚定、运营商纯净 ASN 与 127.0.0.1:1053 严格 LISTENING 双栈门禁",
+            g3_st,
+            f"country={country_now} region={reg_now}(want={pref_region or 'US'}) org={org_now}(bad_asn={bad_asn}) dns_1053_safe={dns_ok}({dns_detail['loopback']}, exposed={dns_detail['exposed']})",
+        )
+
+        # Gate 4
+        resi_expired = bool(((ledger.get("quota_cache") or {}).get("is_expired", False)))
+        if tcp_listening(LH, 7898):
+            if resi_expired:
+                try:
+                    leak_info = probe_ipinfo_via_proxy(f"http://{LH}:7898", timeout=4.0)
+                    leaked_ip = leak_info.get("ip", "")
+                    if leaked_ip:
+                        record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "FAIL", f"LEAKED while residential expired -> {leaked_ip}")
+                    else:
+                        record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS", "住宅到期状态下返回空出口，严格阻断")
+                except Exception:
+                    record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS", "住宅到期状态下已严格 Fail-Closed 阻断，0 流量漏入任何公网 IP")
+            else:
+                try:
+                    r7898 = probe_ipinfo_via_proxy(f"http://{LH}:7898", timeout=6.0)
+                    ip7898 = r7898.get("ip", "")
+                    ok_7898 = bool(ip7898) and (ip7898 != port_ips.get(7897)) and (r7898.get("country") == "US")
+                    record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if ok_7898 else "FAIL", f"resi_active ip={ip7898} org={r7898.get('org')}")
+                except Exception as e:
+                    record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "FAIL", f"住宅有效期内 :7898 无法连通: {e}")
         else:
-            mob_res = [f.result() for f in mob_futs]
-            mob_lvls = [lv for lv, _ in mob_res]
-            mob_txts = [tx for _, tx in mob_res]
-            g7_st = "FAIL" if "FAIL" in mob_lvls else ("UNVERIFIED" if "UNVERIFIED" in mob_lvls else "PASS")
-            record("Gate 7 · 移动/平板 ADB 真机锁主线与 Clients6 防双出口门禁", g7_st, " | ".join(mob_txts))
+            record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if resi_expired else "DEGRADED", ":7898 未监听")
 
+        # Gate 5
+        ncsi_ok, batt_safe, daemon_fresh, daemon_note = fut_g5.result()
+        g5_st = "PASS" if (ncsi_ok and batt_safe and daemon_fresh) else ("FAIL" if not ncsi_ok else "DEGRADED")
+        record(
+            "Gate 5 · Windows NCSI 直连、拔电保活与守护进程热同步门禁",
+            g5_st,
+            f"ncsi={ncsi_ok} | task_18989_battery_safe={batt_safe} | daemon={daemon_note}",
+        )
+
+        # Gate 6
         if not nas_urls:
             record("Gate 6 · 双地 TrueNAS 准入拦截与双舱零信任 403 门禁", "UNVERIFIED", "未配置 own_nas_cabin_save_urls")
         else:
@@ -633,6 +829,26 @@ def run_all_safety_gates() -> dict:
             nas_txts = [tx for _, tx in nas_res]
             g6_st = "FAIL" if "FAIL" in nas_lvls else ("DEGRADED" if "DEGRADED" in nas_lvls else "PASS")
             record("Gate 6 · 双地 TrueNAS 准入拦截与双舱零信任 403 门禁", g6_st, " | ".join(nas_txts))
+
+        # Gate 7
+        missing_expected = [s for s in expected_serials if s not in serials]
+        if not serials:
+            record("Gate 7 · 移动/平板 ADB 真机锁主线、探针版本与 Clients6 防双出口门禁", "UNVERIFIED", f"当前无在线 ADB 设备 (expected={len(expected_serials)})")
+        else:
+            mob_res = [f.result() for f in mob_futs]
+            mob_lvls = [lv for lv, _ in mob_res]
+            mob_txts = [tx for _, tx in mob_res]
+            if missing_expected:
+                mob_txts.append(f"MISSING_ROSTER_DEVICES={missing_expected}")
+            if "FAIL" in mob_lvls:
+                g7_st = "FAIL"
+            elif "DEGRADED" in mob_lvls or missing_expected:
+                g7_st = "DEGRADED"
+            elif "UNVERIFIED" in mob_lvls:
+                g7_st = "UNVERIFIED"
+            else:
+                g7_st = "PASS"
+            record("Gate 7 · 移动/平板 ADB 真机锁主线、探针版本与 Clients6 防双出口门禁", g7_st, " | ".join(mob_txts))
 
     statuses = [r["status"] for r in results]
     if "FAIL" in statuses:

@@ -57,7 +57,9 @@ TZ_HK = datetime.timezone(datetime.timedelta(hours=8))
 
 MAX_LEDGER_DAYS = 14
 MAX_DEVICES_PER_DAY = 64
+MAX_ACTIVE_RELAY_SOCKETS = 512
 RELAY_IDLE_TIMEOUT_SEC = 300.0
+EXIT_QUALITY_CACHE_TTL_SEC = 25.0
 FLUSH_INTERVAL_SEC = 15.0
 
 
@@ -164,12 +166,24 @@ CGNAT_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 
 
 class _SafeHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """OWASP hop-by-hop anti-SSRF redirect validator: blocks any redirect to http:// or private/CGNAT/loopback IPs."""
+    """OWASP hop-by-hop anti-SSRF redirect validator: blocks >3 hops, http://, or private/CGNAT/loopback IPs."""
+
+    max_repeats = 3
+    max_redirections = 3
+
+    def __init__(self, max_hops: int = 3):
+        super().__init__()
+        self._max_hops = max(1, int(max_hops))
+        self._hops_seen = 0
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         abs_url = urllib.parse.urljoin(req.full_url, newurl)
         if not validate_sub_url(abs_url, resolve_dns=True):
             raise urllib.error.URLError(f"Blocked unsafe redirect target: {abs_url}")
+        prior_hops = len(getattr(req, "redirect_dict", {}) or {})
+        self._hops_seen += 1
+        if prior_hops >= self._max_hops or self._hops_seen > self._max_hops:
+            raise urllib.error.URLError(f"Blocked excessive redirects (>{self._max_hops} hops)")
         return super().redirect_request(req, fp, code, msg, headers, abs_url)
 
 
@@ -394,7 +408,10 @@ class IsolatedCabinRuntime:
         self.ledger = BoundedCabinLedger(os.path.join(self.cabin_dir, "traffic_ledger.json"))
         self.proc_lock = threading.Lock()
         self.mihomo_proc = None
-        self._exit_quality_cache = {"quality": "unknown", "checked_at": 0.0}
+        self._exit_quality_cache = {"quality": "unknown", "checked_at": 0.0, "active_node": ""}
+        self._relay_sock_lock = threading.Lock()
+        self._active_relay_sockets = set()
+        self._node_peek_cache = {"node": "", "ts": 0.0}
 
         # Seed initial cabin_state.json from global_cfg if not yet created
         init_c = (global_cfg.get("cabins") or {}).get(cabin_key) or {}
@@ -500,34 +517,111 @@ class IsolatedCabinRuntime:
             self.mihomo_proc = None
 
     def stop(self) -> None:
+        self.sever_active_relay_sockets()
         with self.proc_lock:
             self._stop_mihomo_locked()
         self.ledger.flush()
 
+    def register_relay_sockets(self, cli_sock, up_sock) -> bool:
+        with self._relay_sock_lock:
+            if len(self._active_relay_sockets) >= MAX_ACTIVE_RELAY_SOCKETS:
+                return False
+            if cli_sock is not None:
+                self._active_relay_sockets.add(cli_sock)
+            if up_sock is not None:
+                self._active_relay_sockets.add(up_sock)
+            return True
+
+    def unregister_relay_sockets(self, cli_sock, up_sock) -> None:
+        with self._relay_sock_lock:
+            if cli_sock is not None:
+                self._active_relay_sockets.discard(cli_sock)
+            if up_sock is not None:
+                self._active_relay_sockets.discard(up_sock)
+
+    def sever_active_relay_sockets(self) -> int:
+        with self._relay_sock_lock:
+            to_close = list(self._active_relay_sockets)
+            self._active_relay_sockets.clear()
+        closed = 0
+        for sk in to_close:
+            try:
+                sk.shutdown(socket.SHUT_RDWR)
+            except Exception:
+                pass
+            try:
+                sk.close()
+                closed += 1
+            except Exception:
+                pass
+        return closed
+
+    def _peek_mihomo_selected_node(self, max_age: float = 2.0):
+        """Returns current Mihomo US-AI-Auto selected node name, or None if controller isn't queried/configured."""
+        now = time.time()
+        if (now - float(self._node_peek_cache.get("ts") or 0.0)) < max_age and self._node_peek_cache.get("ts"):
+            return self._node_peek_cache.get("node")
+        st = self.get_state()
+        c_port = int(st.get("controller_port") or 0)
+        if c_port <= 0:
+            return None
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{c_port}/proxies/US-AI-Auto", timeout=0.9) as r:
+                d = json.loads(r.read().decode("utf-8"))
+                now_n = str(d.get("now") or "")
+            self._node_peek_cache = {"node": now_n, "ts": now}
+            return now_n
+        except Exception:
+            return None
+
     def audit_exit_quality(self, force: bool = False) -> dict:
         now = time.time()
-        if not force and (now - float(self._exit_quality_cache.get("checked_at") or 0.0)) < 120.0:
+        cur_node = self._peek_mihomo_selected_node()
+        cached_node = self._exit_quality_cache.get("active_node")
+        node_changed = (cur_node is not None and cached_node not in (None, "") and cur_node != cached_node)
+        if not force and not node_changed and (now - float(self._exit_quality_cache.get("checked_at") or 0.0)) < EXIT_QUALITY_CACHE_TTL_SEC:
             return dict(self._exit_quality_cache)
         st = self.get_state()
         if not validate_sub_url(st.get("sub_url", "")) and not st.get("extra_proxies"):
-            res = {"quality": "waiting_sub", "checked_at": now}
+            res = {"quality": "waiting_sub", "admitted": False, "checked_at": now, "active_node": cur_node or ""}
             self._exit_quality_cache = res
+            self.sever_active_relay_sockets()
+            return dict(res)
+        if cur_node in ("REJECT",):
+            res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now, "active_node": cur_node}
+            self._exit_quality_cache = res
+            self.sever_active_relay_sockets()
             return dict(res)
         m_port = int(st.get("mihomo_port") or 31808)
         px = f"http://127.0.0.1:{m_port}"
         ip_s, cc_s, reg_s, org_s = "", "", "", ""
-        try:
-            op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
-            raw_ip = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=5.0).read().decode("utf-8", "replace")
-            j_ip = json.loads(raw_ip)
-            if j_ip.get("ip"):
-                conn_o = j_ip.get("connection") or {}
-                asn_p = f"AS{conn_o.get('asn')} " if conn_o.get("asn") else ""
-                ip_s = str(j_ip.get("ip") or "").strip()
-                cc_s = str(j_ip.get("country_code") or "").strip().upper()
-                reg_s = str(j_ip.get("region") or "").strip()
-                org_s = f"{asn_p}{conn_o.get('org') or conn_o.get('isp') or ''}".strip()
-        except Exception:
+        for geo_u in ("https://ipwho.is/", "https://ipinfo.io/json"):
+            try:
+                op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
+                raw_ip = op.open(urllib.request.Request(geo_u, headers={"User-Agent": "curl/8.0", "Accept": "application/json"}), timeout=5.0).read().decode("utf-8", "replace")
+                j_ip = json.loads(raw_ip)
+                if "ipwho.is" in geo_u:
+                    if j_ip.get("success") is False or not j_ip.get("ip"):
+                        continue
+                    conn_o = j_ip.get("connection") or {}
+                    asn_p = f"AS{conn_o.get('asn')} " if conn_o.get("asn") else ""
+                    ip_s = str(j_ip.get("ip") or "").strip()
+                    cc_s = str(j_ip.get("country_code") or "").strip().upper()
+                    reg_s = str(j_ip.get("region") or "").strip()
+                    org_s = f"{asn_p}{conn_o.get('org') or conn_o.get('isp') or ''}".strip()
+                else:
+                    if not j_ip.get("ip"):
+                        continue
+                    ip_s = str(j_ip.get("ip") or "").strip()
+                    cc_s = str(j_ip.get("country") or "").strip().upper()
+                    reg_s = str(j_ip.get("region") or "").strip()
+                    org_s = str(j_ip.get("org") or "").strip()
+                if ip_s and cc_s and org_s:
+                    break
+            except Exception:
+                continue
+
+        if not ip_s:
             try:
                 op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
                 tr = op.open(urllib.request.Request("https://chatgpt.com/cdn-cgi/trace", headers={"User-Agent": "curl/8.0"}), timeout=5.0).read().decode("utf-8", "replace")
@@ -535,36 +629,49 @@ class IsolatedCabinRuntime:
                 ip_s = kv.get("ip", "").strip()
                 cc_s = kv.get("loc", "").strip().upper()
             except Exception:
-                res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now}
+                res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now, "active_node": cur_node or ""}
                 self._exit_quality_cache = res
+                self.sever_active_relay_sockets()
                 return dict(res)
 
         hk_redir = False
         g_code = "000"
+        g_ok = False
         try:
             r_g = subprocess.run(
                 ["curl", "-4", "-sS", "-D", "-", "-o", "/dev/null", "-m", "6", "-x", px, "https://www.google.com/"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8,
             )
-            st_lines = [l.strip() for l in r_g.stdout.splitlines() if l.upper().startswith("HTTP/")]
-            loc_lines = [l.strip() for l in r_g.stdout.splitlines() if l.lower().startswith("location:")]
-            g_code = st_lines[-1].split()[1] if (st_lines and len(st_lines[-1].split()) > 1) else "000"
+            st_lines = [
+                l.strip()
+                for l in (r_g.stdout or "").splitlines()
+                if l.strip().upper().startswith("HTTP/") and "connection established" not in l.lower()
+            ]
+            loc_lines = [l.strip() for l in (r_g.stdout or "").splitlines() if l.lower().startswith("location:")]
+            if r_g.returncode == 0 and st_lines and len(st_lines[-1].split()) > 1:
+                g_code = st_lines[-1].split()[1]
             loc_v = loc_lines[-1].lower() if loc_lines else ""
             if any(b in loc_v for b in ("google.com.hk", "pref=hkredirect", "google.cn")):
                 hk_redir = True
+            g_ok = (r_g.returncode == 0) and (g_code in ("200", "204", "301", "302")) and (not hk_redir)
         except Exception:
-            pass
+            g_ok = False
 
         bad_asn = bool(org_s and BAD_PROXY_ASN_RE.search(org_s))
         bad_ip = any(ip_s.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+        # Strictly affirmative Fail-Closed criteria: missing country, missing ASN/Org, or unverified Google MUST block!
         if not ip_s:
             qual = "blocked_no_clean_us"
-        elif cc_s and cc_s != "US":
-            qual = f"blocked_non_us_{cc_s.lower()}"
+        elif not cc_s or cc_s != "US":
+            qual = f"blocked_non_us_{(cc_s or 'unknown').lower()}"
         elif hk_redir:
             qual = "blocked_hk_redirect"
         elif bad_asn or bad_ip:
             qual = "blocked_bad_asn"
+        elif not org_s:
+            qual = "blocked_unverified_asn"
+        elif not g_ok:
+            qual = "blocked_google_unverified"
         else:
             qual = "clean_us"
 
@@ -579,13 +686,22 @@ class IsolatedCabinRuntime:
             "google_hk_redirect": hk_redir,
             "bad_asn": (bad_asn or bad_ip),
             "checked_at": now,
+            "active_node": cur_node or "",
         }
         self._exit_quality_cache = res
+        if qual != "clean_us":
+            self.sever_active_relay_sockets()
         return dict(res)
 
     def is_relay_admitted(self) -> bool:
         """Fail-Closed Exit Admission Control: NEVER forward client AI traffic unless NAS active exit is verified `clean_us`!"""
-        eq = self.audit_exit_quality(force=False)
+        cur_node = self._peek_mihomo_selected_node()
+        if cur_node in ("REJECT",):
+            self.sever_active_relay_sockets()
+            return False
+        cached_node = self._exit_quality_cache.get("active_node")
+        force_recheck = (cur_node is not None and cached_node not in (None, "") and cur_node != cached_node)
+        eq = self.audit_exit_quality(force=force_recheck)
         return eq.get("quality") == "clean_us"
 
     def query_active_node(self) -> dict:
@@ -617,8 +733,10 @@ class IsolatedCabinRuntime:
             return {"status": "starting", "node": "内核正在启动或拉取订阅...", "count": 0, "exit_quality": "starting", "relay_admitted": False}
 
     def verify_remote_sub_redirects_safe(self, url: str) -> tuple:
-        """Actively verifies subscription URL with hop-by-hop anti-SSRF redirect handler (max 3 HTTPS public hops)."""
-        opener = urllib.request.build_opener(_SafeHTTPSRedirectHandler())
+        """Actively verifies subscription URL with hop-by-hop anti-SSRF redirect handler (max 3 HTTPS public hops, strict Fail-Closed)."""
+        if not validate_sub_url(url, resolve_dns=True):
+            return False, "订阅链接安全校验未通过：必须为公网 https:// 域名或公网单播 IP（已阻断私网/组网地址）"
+        opener = urllib.request.build_opener(_SafeHTTPSRedirectHandler(max_hops=3))
         req = urllib.request.Request(url, headers={"User-Agent": "ClashMetaForAndroid/2.11.5"}, method="GET")
         try:
             with opener.open(req, timeout=6.0) as resp:
@@ -627,13 +745,18 @@ class IsolatedCabinRuntime:
                     return False, "订阅重定向目标命中非公网或非 HTTPS 地址，已被安全网关拦截"
                 resp.read(256)
             return True, "ok"
+        except urllib.error.HTTPError as he:
+            if "Blocked" in str(he):
+                return False, "订阅重定向链超过 3 跳或命中非安全地址，已被防 SSRF 网关阻断"
+            return False, f"订阅远端返回异常状态码 (HTTP {he.code})，为防止未验证重定向已拒绝保存"
         except urllib.error.URLError as ue:
+            if "Blocked excessive redirects" in str(ue):
+                return False, "订阅重定向跳数超过 3 次上限，已被防 SSRF 网关阻断"
             if "Blocked unsafe redirect" in str(ue):
                 return False, "订阅重定向链包含内网或非 HTTPS 地址，已被防 SSRF 网关阻断"
-            # Allow offline/DNS-only save in isolated unit tests when network isn't reachable
-            return True, "dns_verified"
-        except Exception:
-            return True, "dns_verified"
+            return False, f"订阅远端 HTTPS 握手或连通性校验失败 ({str(ue.reason)[:80]})，已按 Fail-Closed 原则拒绝写入"
+        except Exception as exc:
+            return False, f"订阅远端安全预检异常 ({str(exc)[:80]})，已按 Fail-Closed 原则拒绝写入"
 
     def update_subscription(self, new_sub_url: str, extra_ip: str = "", extra_label: str = "", propagate_peer: bool = True) -> tuple:
         u = extract_clean_sub_url(new_sub_url)
@@ -788,9 +911,9 @@ dns:
 proxy-groups:
   - name: "⚡ 双地NAS智能就近择优"
     type: fallback
-    url: "https://www.gstatic.com/generate_204"
+    url: "https://cp.cloudflare.com/generate_204"
     interval: 90
-    timeout: 5000
+    timeout: 8500
     max-failed-times: 2
     lazy: false
     proxies:
@@ -798,9 +921,9 @@ proxy-groups:
       - "🏦 常驻NAS网关B ({sh})"
 {cloud_group_block}  - name: "🤖 双地常驻AI智能漫游"
     type: fallback
-    url: "https://www.gstatic.com/generate_204"
-    interval: 45
-    timeout: 5000
+    url: "https://cp.cloudflare.com/generate_204"
+    interval: 60
+    timeout: 8500
     max-failed-times: 3
     lazy: false
     proxies:
@@ -922,9 +1045,12 @@ def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
             upstream = None
             try:
                 upstream = socket.create_connection(("127.0.0.1", m_port), timeout=4.0)
+                if not cabin.register_relay_sockets(self.request, upstream):
+                    return
                 for s in (self.request, upstream):
                     try:
                         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                         s.settimeout(RELAY_IDLE_TIMEOUT_SEC)
                     except Exception:
                         pass
@@ -960,6 +1086,7 @@ def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
             except Exception:
                 pass
             finally:
+                cabin.unregister_relay_sockets(self.request, upstream)
                 for sk in (upstream, self.request):
                     if sk is not None:
                         try:

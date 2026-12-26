@@ -1936,6 +1936,62 @@ def sync_tailscale_exitnode_mode():
             mihomo_pipe_request("PUT", "/proxies/CN-Domestic", {"name": cn_pure_name})
 
 
+def reconcile_selector_with_live_core(
+    cfg: dict,
+    live_node: str,
+    live_proto: str = "",
+    live_ip: str = "",
+    live_loc: str = "",
+    live_region: str = "",
+    live_org: str = "",
+) -> bool:
+    """Keeps local_daily_selector.json synchronized with the actual running VeloCore/Mihomo node & exit IP,
+    while archiving any superseded selection into `previous_selected_snapshot` for clear audit provenance."""
+    if not isinstance(cfg, dict) or not live_node or "🤖" in live_node:
+        return False
+    ip_cache = cfg.get("node_ipinfo_cache") if isinstance(cfg.get("node_ipinfo_cache"), dict) else {}
+    cached_meta = ip_cache.get(live_node) if isinstance(ip_cache.get(live_node), dict) else {}
+    eff_ip = (live_ip or str(cached_meta.get("ip") or "")).strip()
+    eff_reg = (live_region or str(cached_meta.get("region") or "")).strip()
+    eff_org = (live_org or str(cached_meta.get("org") or "")).strip()
+    eff_loc = (live_loc or "US").strip().upper()
+    eff_proto = (live_proto or str(cfg.get("selected_daily_proto") or "MASQUE-AutoPool")).strip()
+
+    old_name = str(cfg.get("selected_daily_name") or "").strip()
+    old_ip = str(cfg.get("selected_daily_exit_ip") or "").strip()
+    old_reg = str(cfg.get("selected_daily_region") or "").strip()
+    old_org = str(cfg.get("selected_daily_org") or "").strip()
+
+    name_changed = bool(old_name != live_node)
+    ip_changed = bool(eff_ip and old_ip != eff_ip)
+    meta_missing = bool((eff_reg and not old_reg) or (eff_org and not old_org))
+    if not (name_changed or ip_changed or meta_missing):
+        return False
+
+    if name_changed or (eff_ip and old_ip and old_ip != eff_ip):
+        cfg["previous_selected_snapshot"] = {
+            "name": old_name,
+            "exit_ip": old_ip,
+            "region": old_reg,
+            "org": old_org,
+            "updated_at": str(cfg.get("updated_at") or ""),
+            "superseded_at": hk_now_str(),
+        }
+    cfg["selected_daily_name"] = live_node
+    if eff_proto:
+        cfg["selected_daily_proto"] = eff_proto
+    if eff_ip:
+        cfg["selected_daily_exit_ip"] = eff_ip
+    if eff_loc:
+        cfg["selected_daily_loc"] = eff_loc
+    if eff_reg:
+        cfg["selected_daily_region"] = eff_reg
+    if eff_org:
+        cfg["selected_daily_org"] = eff_org
+    cfg["updated_at"] = hk_now_str()
+    return True
+
+
 def guard_us_pool_high_inertia() -> str:
     global _LAST_HEALTH_CHECK_TS, _ACTIVE_FAIL_STREAK
     sync_tailscale_exitnode_mode()
@@ -1980,6 +2036,9 @@ def guard_us_pool_high_inertia() -> str:
             res = promote_best_verified_us_node(force_reprobe=False)
             return res.get("underlying_node") or cfg.get("selected_daily_name", "美区智能池")
 
+        if reconcile_selector_with_live_core(cfg, velo_now, live_proto=f"{velo_proto}-AutoPool" if velo_proto else ""):
+            save_local_cfg(cfg)
+
         if saved_mode == "auto":
             m_px = (query_mihomo_pipe("/proxies/US-Workhorse") or {}).get("now", "")
             if m_px not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
@@ -2010,7 +2069,7 @@ def guard_us_pool_high_inertia() -> str:
                 else:
                     if now_ts - last_geo_ts >= 180.0:
                         try:
-                            eip, eloc, _ = probe_daily_real_exit(strict_google_ai=True)
+                            eip, eloc, ecolo_meta = probe_daily_real_exit(strict_google_ai=True)
                             cfg["last_google_geo_ts"] = now_ts
                             if eloc != "US":
                                 bad_geo.add(velo_now)
@@ -2018,6 +2077,18 @@ def guard_us_pool_high_inertia() -> str:
                                 save_local_cfg(cfg)
                                 res = promote_best_verified_us_node(force_reprobe=False)
                                 return res.get("underlying_node") or velo_now
+                            parts_ec = str(ecolo_meta or "").split("|")
+                            ereg = parts_ec[1] if len(parts_ec) > 1 else ""
+                            eorg = parts_ec[2] if len(parts_ec) > 2 else ""
+                            reconcile_selector_with_live_core(
+                                cfg,
+                                velo_now,
+                                live_proto=f"{velo_proto}-AutoPool" if velo_proto else "",
+                                live_ip=eip,
+                                live_loc=eloc,
+                                live_region=ereg,
+                                live_org=eorg,
+                            )
                         except Exception:
                             pass
                     cfg["fail_streak"] = 0

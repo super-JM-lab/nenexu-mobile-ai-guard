@@ -88,10 +88,11 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertEqual(self.mod.build_mihomo_cabin_yaml("", 32808, 32813), "")
 
             # Fail-Closed Exit Admission Control: poisoned/hk_redirect/waiting_sub MUST NOT be admitted to forward traffic
-            c_jm._exit_quality_cache = {"quality": "blocked_hk_redirect", "checked_at": 9999999999.0}
-            self.assertFalse(c_jm.is_relay_admitted())
-            c_jm._exit_quality_cache = {"quality": "clean_us", "checked_at": 9999999999.0}
-            self.assertTrue(c_jm.is_relay_admitted())
+            with unittest.mock.patch.object(c_jm, "_peek_mihomo_selected_node", return_value=None):
+                c_jm._exit_quality_cache = {"quality": "blocked_hk_redirect", "checked_at": 9999999999.0, "active_node": ""}
+                self.assertFalse(c_jm.is_relay_admitted())
+                c_jm._exit_quality_cache = {"quality": "clean_us", "checked_at": 9999999999.0, "active_node": ""}
+                self.assertTrue(c_jm.is_relay_admitted())
 
     def test_https_only_anti_ssrf_subscription_validation(self):
         self.assertFalse(self.mod.validate_sub_url("http://example.com/sub"))
@@ -113,6 +114,63 @@ class TestDualCabinGateway(unittest.TestCase):
             h.redirect_request(req, None, 302, "Found", {}, "https://100.64.0.10:18988/admin")
         redir_ok = h.redirect_request(req, None, 302, "Found", {}, "https://8.8.4.4/sub-clean")
         self.assertEqual(redir_ok.full_url, "https://8.8.4.4/sub-clean")
+        # Enforce strict <=3 redirect hops cap (4th hop MUST fail closed)
+        h_cap = self.mod._SafeHTTPSRedirectHandler(max_hops=3)
+        for hop_i in range(3):
+            h_cap.redirect_request(req, None, 302, "Found", {}, f"https://8.8.4.4/hop-{hop_i}")
+        with self.assertRaises(urllib.error.URLError):
+            h_cap.redirect_request(req, None, 302, "Found", {}, "https://8.8.4.4/hop-4-excessive")
+
+    def test_affirmative_clean_us_and_fail_closed_ssrf_errors(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.mod.BASE_DIR = td
+            gcfg = {
+                "node_name": "HK-TrueNAS",
+                "bind_ips": ["127.0.0.1"],
+                "admin_ips": ["100.64.1.1"],
+                "cabins": {
+                    "jm": {
+                        "title": "JM Cabin",
+                        "owner_label": "JM",
+                        "web_port": 18988,
+                        "relay_port": 18989,
+                        "mihomo_port": 31808,
+                        "controller_port": 31813,
+                        "initial_sub_url": "https://8.8.8.8/sub/jm",
+                        "allowed_devices": {"100.64.1.1": "JM-Laptop"},
+                    }
+                },
+            }
+            c_jm = self.mod.IsolatedCabinRuntime(gcfg, "jm")
+            # Network failure during SSRF preflight MUST fail closed (never return True/"dns_verified")
+            with unittest.mock.patch("urllib.request.OpenerDirector.open", side_effect=urllib.error.URLError("TLS handshake timeout")):
+                ok_r, msg_r = c_jm.verify_remote_sub_redirects_safe("https://8.8.8.8/sub/unreachable")
+                self.assertFalse(ok_r)
+                self.assertNotEqual(msg_r, "dns_verified")
+
+            # Missing ASN/Org (e.g., trace-only fallback) MUST block as blocked_unverified_asn, NEVER clean_us
+            class _FakeTraceResp:
+                def read(self):
+                    return b"ip=99.49.252.38\nloc=US\n"
+            class _FakeOpener:
+                def open(self, req, timeout=5.0):
+                    if "ipwho" in req.full_url or "ipinfo" in req.full_url:
+                        raise urllib.error.URLError("rate limited")
+                    return _FakeTraceResp()
+            class _FakeCurlOk:
+                returncode = 0
+                stdout = "HTTP/1.1 200 Connection established\r\n\r\nHTTP/2 200 \r\n"
+            with unittest.mock.patch.object(c_jm, "_peek_mihomo_selected_node", return_value="US-Node-A"), \
+                 unittest.mock.patch("urllib.request.build_opener", return_value=_FakeOpener()), \
+                 unittest.mock.patch("subprocess.run", return_value=_FakeCurlOk()):
+                eq_no_asn = c_jm.audit_exit_quality(force=True)
+                self.assertEqual(eq_no_asn["quality"], "blocked_unverified_asn")
+                self.assertFalse(eq_no_asn["admitted"])
+
+            # Node rotation in Mihomo MUST invalidate cached clean_us immediately
+            c_jm._exit_quality_cache = {"quality": "clean_us", "admitted": True, "checked_at": 9999999999.0, "active_node": "US-Node-A"}
+            with unittest.mock.patch.object(c_jm, "_peek_mihomo_selected_node", return_value="REJECT"):
+                self.assertFalse(c_jm.is_relay_admitted())
 
     def test_bounded_ledger_eviction(self):
         with tempfile.TemporaryDirectory() as td:
