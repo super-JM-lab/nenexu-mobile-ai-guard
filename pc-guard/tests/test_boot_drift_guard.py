@@ -353,12 +353,28 @@ class TestBootDriftGuard(unittest.TestCase):
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS19318 Interserver, Inc"))
 
     def test_unified_ai_safety_verifier_has_zero_private_ips(self):
-        v_path = os.path.join(REPO_ROOT, "pc-guard", "verify_unified_ai_safety.py")
-        with open(v_path, encoding="utf-8") as vf:
-            src = vf.read()
         import re
-        leaks = re.findall(r"\b100\.(?!64\.)\d{1,3}\.\d{1,3}\.\d{1,3}\b", src)
-        self.assertEqual(leaks, [])
+        for rel in (
+            os.path.join("pc-guard", "verify_unified_ai_safety.py"),
+            os.path.join("pc-guard", "serve_standby_18989_relay.py"),
+            os.path.join("config", "NENEXU-3Lane-Template.yaml"),
+        ):
+            p = os.path.join(REPO_ROOT, rel)
+            with open(p, encoding="utf-8") as vf:
+                src = vf.read()
+            leaks = re.findall(r"\b100\.(?!64\.)\d{1,3}\.\d{1,3}\.\d{1,3}\b", src)
+            self.assertEqual(leaks, [], f"Private Tailnet IP leaked in {rel}: {leaks}")
+
+    def test_standby_18989_relay_fails_closed_when_upstream_offline(self):
+        import importlib.util
+        sb_path = os.path.join(REPO_ROOT, "pc-guard", "serve_standby_18989_relay.py")
+        spec = importlib.util.spec_from_file_location("serve_standby_18989_relay", sb_path)
+        sb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sb)
+        with mock.patch("socket.socket.connect", side_effect=OSError("connection refused")):
+            res = sb.audit_local_upstream(force=True)
+            self.assertFalse(res["admitted"])
+            self.assertEqual(res["quality"], "blocked_upstream_offline")
 
     def test_round3_verifier_eliminates_header_timeout_and_dns_false_greens(self):
         import importlib.util

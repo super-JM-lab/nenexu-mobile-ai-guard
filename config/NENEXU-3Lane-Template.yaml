@@ -327,6 +327,8 @@ dns:
     - https://doh.pub/dns-query
 
 hosts:
+  "primary-workstation": 100.64.0.1
+  "standby-win-box": 100.64.0.2
   "nas": 100.64.0.10
   "hk-truenas": 100.64.0.20
 
@@ -335,7 +337,11 @@ proxies:
   - {name: '🇺🇸 美国纯净住宅 · 主线', type: vless, server: your-us-residential-entry.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000, network: tcp, udp: false, tls: true, flow: xtls-rprx-vision, servername: swdist.apple.com, client-fingerprint: chrome, reality-opts: {public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, short-id: "00000000"}}
   - {name: '🇺🇸 美国纯净住宅 · 备用', type: vless, server: your-us-residential-backup.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000, network: tcp, udp: false, tls: true, flow: xtls-rprx-vision, servername: swdist.apple.com, client-fingerprint: chrome, reality-opts: {public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, short-id: "00000000"}}
 
-  # [2] 美区大流量日常节点 / 全球出海节点
+  # [2] 三级弹性组网容灾链路（主力工作站 -> 低功耗 Windows 弹性热备 -> 双地常驻 NAS 底座）
+  - {name: '⚡ 美区主力专线 (Tier-1 主力本)', type: socks5, server: 100.64.0.1, port: 18989, udp: false}
+  - {name: '💻 低功耗Windows弹性热备 (Tier-2 随开随关)', type: socks5, server: 100.64.0.2, port: 18989, udp: false}
+  - {name: '🏦 常驻NAS网关A (Tier-3 主)', type: socks5, server: 100.64.0.20, port: 18989, udp: false}
+  - {name: '🏦 常驻NAS网关B (Tier-3 备)', type: socks5, server: 100.64.0.10, port: 18989, udp: false}
   - {name: '⚡ 美区日常主力机 (US-Workhorse)', type: hysteria2, server: your-us-daily-vps.example.com, port: 443, password: 'REPLACE_WITH_YOUR_HY2_PASSWORD', sni: your-us-daily-vps.example.com, alpn: ['h3'], skip-cert-verify: true, up: '100 Mbps', down: '100 Mbps'}
 
 proxy-groups:
@@ -363,7 +369,19 @@ proxy-groups:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
 
-  # Tab 3B：Meta Muse 同源准入与沙箱仓（hatch-api 与 metaaivm 严格保持同出口 IP 防 403 正在预热；HTTPS H2 探针防 EOF 假死）
+  - name: "🏦 双地TrueNAS智能就近择优"
+    type: fallback
+    hidden: true
+    url: "https://cp.cloudflare.com/generate_204"
+    interval: 180
+    timeout: 8500
+    max-failed-times: 2
+    lazy: true
+    proxies:
+      - "🏦 常驻NAS网关A (Tier-3 主)"
+      - "🏦 常驻NAS网关B (Tier-3 备)"
+
+  # Tab 3B：Meta Muse 三级弹性容灾仓（主力本 -> 低功耗热备本 -> 双地 NAS 底座）
   - name: "🎭 Muse 美区智能容灾"
     type: fallback
     url: "https://cp.cloudflare.com/generate_204"
@@ -372,11 +390,12 @@ proxy-groups:
     max-failed-times: 3
     lazy: true
     proxies:
-      - "🇺🇸 美国纯净住宅 · 主线"
-      - "🇺🇸 美国纯净住宅 · 备用"
+      - "⚡ 美区主力专线 (Tier-1 主力本)"
+      - "💻 低功耗Windows弹性热备 (Tier-2 随开随关)"
+      - "🏦 双地TrueNAS智能就近择优"
       - "⚡ 美区日常主力机 (US-Workhorse)"
 
-  # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，HTTPS H2 探针消除 unified-delay 二次 HEAD EOF 假死）
+  # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（三级弹性 Fallback：HTTPS H2 探针消除 unified-delay 二次 HEAD EOF 假死）
   - name: "🤖 美区全量AI通杀仓"
     type: fallback
     url: "https://cp.cloudflare.com/generate_204"
@@ -385,9 +404,10 @@ proxy-groups:
     max-failed-times: 3
     lazy: false
     proxies:
+      - "⚡ 美区主力专线 (Tier-1 主力本)"
+      - "💻 低功耗Windows弹性热备 (Tier-2 随开随关)"
+      - "🏦 双地TrueNAS智能就近择优"
       - "⚡ 美区日常主力机 (US-Workhorse)"
-      - "🇺🇸 美国纯净住宅 · 主线"
-      - "🇺🇸 美国纯净住宅 · 备用"
 
   - name: "⚡ 港陆全球智能无感切换"
     type: fallback
@@ -490,6 +510,8 @@ rules:
   # 2.5 【第 4 车道：🔗 Tailscale 内网直通仓（精确 /32 组网节点优先匹配）】
   - "DOMAIN,nas,🔗 Tailscale 内网直通仓"
   - "DOMAIN,hk-truenas,🔗 Tailscale 内网直通仓"
+  - "IP-CIDR,100.64.0.1/32,🔗 Tailscale 内网直通仓,no-resolve"
+  - "IP-CIDR,100.64.0.2/32,🔗 Tailscale 内网直通仓,no-resolve"
   - "IP-CIDR,100.64.0.10/32,🔗 Tailscale 内网直通仓,no-resolve"
   - "IP-CIDR,100.64.0.20/32,🔗 Tailscale 内网直通仓,no-resolve" 
 
