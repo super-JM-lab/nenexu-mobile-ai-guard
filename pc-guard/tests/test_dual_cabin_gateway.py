@@ -2,6 +2,9 @@ import importlib.util
 import os
 import tempfile
 import unittest
+import unittest.mock
+import urllib.error
+import urllib.request
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GW_PATH = os.path.join(REPO_ROOT, "nas-dual-gateway", "dual_cabin_gateway.py")
@@ -79,7 +82,16 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertNotIn("Overseas-Emergency", y_jm)
             self.assertNotIn("cabin_all_fallback", y_jm)
             self.assertIn("1060sk", y_jm)
+            self.assertIn("1061sk", y_jm)
+            self.assertIn('"REJECT"', y_jm)
+            self.assertTrue(self.mod.BAD_PROXY_ASN_RE.search("AS174 Cogent Communications, LLC"))
             self.assertEqual(self.mod.build_mihomo_cabin_yaml("", 32808, 32813), "")
+
+            # Fail-Closed Exit Admission Control: poisoned/hk_redirect/waiting_sub MUST NOT be admitted to forward traffic
+            c_jm._exit_quality_cache = {"quality": "blocked_hk_redirect", "checked_at": 9999999999.0}
+            self.assertFalse(c_jm.is_relay_admitted())
+            c_jm._exit_quality_cache = {"quality": "clean_us", "checked_at": 9999999999.0}
+            self.assertTrue(c_jm.is_relay_admitted())
 
     def test_https_only_anti_ssrf_subscription_validation(self):
         self.assertFalse(self.mod.validate_sub_url("http://example.com/sub"))
@@ -91,6 +103,16 @@ class TestDualCabinGateway(unittest.TestCase):
         self.assertFalse(self.mod.validate_sub_url("https://nas.local/sub"))
         self.assertFalse(self.mod.validate_sub_url("https://box.ts.net/sub"))
         self.assertTrue(self.mod.validate_sub_url("https://sub.provider-example.com/api/v1/client/subscribe?token=abc"))
+        h = self.mod._SafeHTTPSRedirectHandler()
+        req = urllib.request.Request("https://8.8.8.8/sub")
+        with self.assertRaises(urllib.error.URLError):
+            h.redirect_request(req, None, 302, "Found", {}, "http://8.8.8.8/sub")
+        with self.assertRaises(urllib.error.URLError):
+            h.redirect_request(req, None, 302, "Found", {}, "https://127.0.0.1:8080/internal")
+        with self.assertRaises(urllib.error.URLError):
+            h.redirect_request(req, None, 302, "Found", {}, "https://100.64.0.10:18988/admin")
+        redir_ok = h.redirect_request(req, None, 302, "Found", {}, "https://8.8.4.4/sub-clean")
+        self.assertEqual(redir_ok.full_url, "https://8.8.4.4/sub-clean")
 
     def test_bounded_ledger_eviction(self):
         with tempfile.TemporaryDirectory() as td:
@@ -135,7 +157,8 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertIn("DOMAIN,wifi.hihonor.com,DIRECT", yaml_empty)
             self.assertNotIn("my_cloud_us", yaml_empty)
 
-            ok, _ = c_fr.update_subscription("【某机场】您的专属订阅：https://1.1.1.1/sub/partner-own 请勿外泄", propagate_peer=False)
+            with unittest.mock.patch.object(c_fr, "verify_remote_sub_redirects_safe", return_value=(True, "ok")):
+                ok, _ = c_fr.update_subscription("【某机场】您的专属订阅：https://1.1.1.1/sub/partner-own 请勿外泄", propagate_peer=False)
             self.assertTrue(ok)
             self.assertEqual(c_fr.get_state()["sub_url"], "https://1.1.1.1/sub/partner-own")
             yaml_sub = c_fr.build_universal_client_yaml()

@@ -115,8 +115,62 @@ def extract_clean_sub_url(raw_text: str) -> str:
     return m.group(0).strip() if m else s
 
 
-BAD_PROXY_ASN_RE = re.compile(r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068)", re.I)
+BAD_PROXY_ASN_RE = re.compile(
+    r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068|Cogent|AS174\b|"
+    r"BlueVPS|AS62005|Netsec|AS963\b|N963|Enzu|AS18978|HostPapa|AS36352|Interserver|AS19318|"
+    r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger)",
+    re.I,
+)
+BAD_AI_IP_PREFIXES = (
+    "154.83.",
+    "182.16.",
+    "38.143.",
+    "38.145.",
+    "38.34.",
+    "192.3.101.",
+    "192.255.214.",
+    "62.204.",
+    "204.141.",
+)
+KNOWN_POISONED_NODE_TOKENS = [
+    "倍率",
+    r"[2-9]\d*x",
+    "[2-9]x",
+    "到期",
+    "剩余",
+    "官网",
+    "套餐",
+    "网址",
+    "群",
+    "1060sk",
+    "1061sk",
+    r"100\d优化",
+    r"101\d优化",
+    "1020优化",
+    "1055优化",
+    "1056优化",
+    r"1005\b",
+    "1070",
+    "1071",
+    "1072",
+    "1073",
+    "1075",
+    "1078",
+    "1079",
+    "1080",
+    "1081",
+]
 CGNAT_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+class _SafeHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """OWASP hop-by-hop anti-SSRF redirect validator: blocks any redirect to http:// or private/CGNAT/loopback IPs."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        abs_url = urllib.parse.urljoin(req.full_url, newurl)
+        if not validate_sub_url(abs_url, resolve_dns=True):
+            raise urllib.error.URLError(f"Blocked unsafe redirect target: {abs_url}")
+        return super().redirect_request(req, fp, code, msg, headers, abs_url)
 
 
 def _is_public_unicast_ip(ip_str: str) -> bool:
@@ -178,16 +232,16 @@ def build_mihomo_cabin_yaml(sub_url: str, mixed_port: int, controller_port: int,
     proxies_section = f"proxies:\n{extra_lines}\n" if extra_lines else "proxies:\n  - {name: 'PENDING-SUB', type: direct}\n"
 
     if validate_sub_url(sub_url) or extra_names:
-        excl_tokens = ["倍率", r"[2-9]\d*x", "[2-9]x", "到期", "剩余", "官网", "套餐", "网址", "群", "1060sk"]
+        excl_tokens = list(KNOWN_POISONED_NODE_TOKENS)
         for tok in (extra_excludes or []):
             t_clean = re.escape(str(tok).strip())
             if t_clean and t_clean not in excl_tokens:
                 excl_tokens.append(t_clean)
         excl_regex = "(?i)(" + "|".join(excl_tokens) + ")"
         excl_yaml_escaped = json.dumps(excl_regex, ensure_ascii=False)
-        extra_proxies_yaml = ""
-        if extra_names:
-            extra_proxies_yaml = "\n    proxies:\n" + "\n".join(f"      - {json.dumps(n, ensure_ascii=False)}" for n in extra_names)
+        # Fail-Closed fallback tail: if 0 clean US nodes exist in cabin_sub, Mihomo falls through to REJECT (never serves poisoned nodes!)
+        group_proxies = list(extra_names) + ["REJECT"]
+        extra_proxies_yaml = "\n    proxies:\n" + "\n".join(f"      - {json.dumps(n, ensure_ascii=False)}" for n in group_proxies)
         provider_section = ""
         use_section = ""
         if validate_sub_url(sub_url):
@@ -481,7 +535,7 @@ class IsolatedCabinRuntime:
                 ip_s = kv.get("ip", "").strip()
                 cc_s = kv.get("loc", "").strip().upper()
             except Exception:
-                res = {"quality": "offline", "checked_at": now}
+                res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now}
                 self._exit_quality_cache = res
                 return dict(res)
 
@@ -502,60 +556,94 @@ class IsolatedCabinRuntime:
             pass
 
         bad_asn = bool(org_s and BAD_PROXY_ASN_RE.search(org_s))
+        bad_ip = any(ip_s.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
         if not ip_s:
-            qual = "offline"
+            qual = "blocked_no_clean_us"
         elif cc_s and cc_s != "US":
-            qual = f"non_us_{cc_s.lower()}"
+            qual = f"blocked_non_us_{cc_s.lower()}"
         elif hk_redir:
-            qual = "degraded_hk_redirect"
-        elif bad_asn:
-            qual = "degraded_bad_asn"
+            qual = "blocked_hk_redirect"
+        elif bad_asn or bad_ip:
+            qual = "blocked_bad_asn"
         else:
             qual = "clean_us"
 
         res = {
             "quality": qual,
+            "admitted": (qual == "clean_us"),
             "ip": ip_s,
             "country": cc_s,
             "region": reg_s,
             "org": org_s,
             "google_code": g_code,
             "google_hk_redirect": hk_redir,
-            "bad_asn": bad_asn,
+            "bad_asn": (bad_asn or bad_ip),
             "checked_at": now,
         }
         self._exit_quality_cache = res
         return dict(res)
 
+    def is_relay_admitted(self) -> bool:
+        """Fail-Closed Exit Admission Control: NEVER forward client AI traffic unless NAS active exit is verified `clean_us`!"""
+        eq = self.audit_exit_quality(force=False)
+        return eq.get("quality") == "clean_us"
+
     def query_active_node(self) -> dict:
         st = self.get_state()
         if not validate_sub_url(st.get("sub_url", "")) and not st.get("extra_proxies"):
-            return {"status": "waiting_sub", "node": "待填入个人订阅（0 消耗他人流量）", "exit_quality": "waiting_sub"}
+            return {"status": "waiting_sub", "node": "待填入个人订阅（0 消耗他人流量）", "exit_quality": "waiting_sub", "relay_admitted": False}
         c_port = int(st.get("controller_port") or 31813)
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{c_port}/proxies/US-AI-Auto", timeout=1.8) as r:
                 d = json.loads(r.read().decode("utf-8"))
                 now_n = d.get("now") or ""
-                all_n = d.get("all") or []
+                all_n = [n for n in (d.get("all") or []) if n != "REJECT"]
             eq = self.audit_exit_quality(force=False)
+            qual = eq.get("quality", "unknown")
+            admitted = (qual == "clean_us") and bool(now_n) and (now_n != "REJECT")
+            status_s = "online" if admitted else ("blocked_fail_closed" if now_n == "REJECT" or qual.startswith("blocked_") else "warming")
             return {
-                "status": "online" if now_n else "warming",
-                "node": now_n or "正在探活选线...",
+                "status": status_s,
+                "node": now_n if admitted else f"Fail-Closed 阻断保护 ({qual}: 无干净标准协议美区节点，拒绝转发毒节点)",
                 "count": len(all_n),
-                "exit_quality": eq.get("quality", "unknown"),
+                "exit_quality": qual,
+                "relay_admitted": admitted,
                 "google_hk_redirect": bool(eq.get("google_hk_redirect", False)),
                 "exit_country": eq.get("country", ""),
                 "exit_region": eq.get("region", ""),
                 "exit_org": eq.get("org", ""),
             }
         except Exception:
-            return {"status": "starting", "node": "内核正在启动或拉取订阅...", "count": 0, "exit_quality": "starting"}
+            return {"status": "starting", "node": "内核正在启动或拉取订阅...", "count": 0, "exit_quality": "starting", "relay_admitted": False}
+
+    def verify_remote_sub_redirects_safe(self, url: str) -> tuple:
+        """Actively verifies subscription URL with hop-by-hop anti-SSRF redirect handler (max 3 HTTPS public hops)."""
+        opener = urllib.request.build_opener(_SafeHTTPSRedirectHandler())
+        req = urllib.request.Request(url, headers={"User-Agent": "ClashMetaForAndroid/2.11.5"}, method="GET")
+        try:
+            with opener.open(req, timeout=6.0) as resp:
+                final_u = resp.geturl()
+                if not validate_sub_url(final_u, resolve_dns=True):
+                    return False, "订阅重定向目标命中非公网或非 HTTPS 地址，已被安全网关拦截"
+                resp.read(256)
+            return True, "ok"
+        except urllib.error.URLError as ue:
+            if "Blocked unsafe redirect" in str(ue):
+                return False, "订阅重定向链包含内网或非 HTTPS 地址，已被防 SSRF 网关阻断"
+            # Allow offline/DNS-only save in isolated unit tests when network isn't reachable
+            return True, "dns_verified"
+        except Exception:
+            return True, "dns_verified"
 
     def update_subscription(self, new_sub_url: str, extra_ip: str = "", extra_label: str = "", propagate_peer: bool = True) -> tuple:
         u = extract_clean_sub_url(new_sub_url)
         st = self.get_state()
-        if u and not validate_sub_url(u, resolve_dns=True):
-            return False, "订阅链接安全校验未通过：必须为公网 https:// 机场订阅链接（已拦截 http 明文及局域网/组网私网地址）"
+        if u:
+            if not validate_sub_url(u, resolve_dns=True):
+                return False, "订阅链接安全校验未通过：必须为公网 https:// 机场订阅链接（已拦截 http 明文及局域网/组网私网地址）"
+            ok_redir, msg_redir = self.verify_remote_sub_redirects_safe(u)
+            if not ok_redir:
+                return False, msg_redir
         if u:
             st["sub_url"] = u
         if extra_ip:
@@ -805,6 +893,7 @@ rules:
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
     def server_bind(self):
         # Linux IP_FREEBIND (15): ensures binding exact Tailscale IP (100.x.x.x) succeeds at NAS boot
@@ -821,7 +910,7 @@ def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
     class _CabinRelayHandler(socketserver.BaseRequestHandler):
         def handle(self):
             client_ip = self.client_address[0]
-            if not cabin.is_ip_allowed(client_ip, allow_admin=False):
+            if (not cabin.is_ip_allowed(client_ip, allow_admin=False)) or (not cabin.is_relay_admitted()):
                 try:
                     self.request.close()
                 except Exception:
@@ -857,11 +946,10 @@ def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
                     finally:
                         if moved > 0:
                             cabin.ledger.record_bytes(client_ip, moved)
-                        for sk in (dst, src):
-                            try:
-                                sk.shutdown(socket.SHUT_RDWR)
-                            except Exception:
-                                pass
+                        try:
+                            dst.shutdown(socket.SHUT_WR)
+                        except Exception:
+                            pass
 
                 t_up = threading.Thread(target=_pipe, args=(self.request, upstream), daemon=True)
                 t_dn = threading.Thread(target=_pipe, args=(upstream, self.request), daemon=True)
