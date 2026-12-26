@@ -59,8 +59,25 @@ def tcp_listening(host: str, port: int, timeout: float = 1.0) -> bool:
 
 def probe_ipinfo_via_http_proxy(proxy_url: str, timeout: float = 6.0) -> dict:
     op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
-    raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=timeout).read().decode("utf-8", "replace")
-    return json.loads(raw)
+    try:
+        raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=timeout).read().decode("utf-8", "replace")
+        d = json.loads(raw)
+        if d.get("ip"):
+            return d
+    except Exception:
+        pass
+    # Fallback to ipwho.is when ipinfo.io hits shared-IP HTTP 429 rate limit
+    raw2 = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=timeout).read().decode("utf-8", "replace")
+    d2 = json.loads(raw2)
+    conn = d2.get("connection") or {}
+    asn_s = f"AS{conn.get('asn')} " if conn.get("asn") else ""
+    return {
+        "ip": d2.get("ip", ""),
+        "country": d2.get("country_code", ""),
+        "region": d2.get("region", ""),
+        "city": d2.get("city", ""),
+        "org": f"{asn_s}{conn.get('org') or conn.get('isp') or ''}".strip(),
+    }
 
 
 def check_google_no_hk_redirect(proxy_url: str, timeout: float = 6.0) -> tuple:
@@ -205,8 +222,9 @@ def run_all_safety_gates() -> dict:
                 continue
             rules_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -sS -m 4 http://127.0.0.1:9090/rules"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
             has_gq = "googlequicksearchbox" in rules_raw
-            ip_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -m 8 -x http://127.0.0.1:7890 https://ipinfo.io/json"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
-            mob_ip = (json.loads(ip_raw).get("ip", "") if ip_raw.strip().startswith("{") else "ERR")
+            ip_raw = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -m 8 -x http://127.0.0.1:7890 https://www.cloudflare.com/cdn-cgi/trace"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
+            kv_m = dict(ln.split("=", 1) for ln in ip_raw.splitlines() if "=" in ln)
+            mob_ip = kv_m.get("ip", "ERR").strip()
             g_hdr = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -sS -D - -o /dev/null -m 8 -x http://127.0.0.1:7890 https://www.google.com/"], text=True, capture_output=True, encoding="utf-8", errors="replace").stdout
             no_hk_redir = ("google.com.hk" not in g_hdr.lower() and "pref=hkredirect" not in g_hdr.lower())
             gem_code = subprocess.run(["adb", "-s", ser, "shell", "curl -4 -L -sS -o /dev/null -w '%{http_code}' -m 10 -x http://127.0.0.1:7890 https://gemini.google.com/app"], text=True, capture_output=True).stdout.strip().strip("'")

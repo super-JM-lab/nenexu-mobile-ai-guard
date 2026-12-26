@@ -1105,11 +1105,20 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
                 if any(ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
                     return ip, "CN_POISONED", colo
                 try:
-                    info_raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
-                    info_j = json.loads(info_raw)
-                    org = str(info_j.get("org") or "")
-                    region = str(info_j.get("region") or "")
-                    c_ipinfo = str(info_j.get("country") or loc).upper()
+                    try:
+                        info_raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
+                        info_j = json.loads(info_raw)
+                        org = str(info_j.get("org") or "")
+                        region = str(info_j.get("region") or "")
+                        c_ipinfo = str(info_j.get("country") or loc).upper()
+                    except Exception:
+                        w_raw = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
+                        w_j = json.loads(w_raw)
+                        w_conn = w_j.get("connection") or {}
+                        w_asn = f"AS{w_conn.get('asn')} " if w_conn.get("asn") else ""
+                        org = f"{w_asn}{w_conn.get('org') or w_conn.get('isp') or ''}".strip()
+                        region = str(w_j.get("region") or "")
+                        c_ipinfo = str(w_j.get("country_code") or loc).upper()
                     if c_ipinfo != "US" or BAD_AI_ASN_RE.search(org):
                         return ip, "CN_POISONED", colo
                     if region or org:
