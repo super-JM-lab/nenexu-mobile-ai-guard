@@ -613,12 +613,13 @@ def run_all_safety_gates() -> dict:
     if expected_pc_ip.startswith(("ERR:", "MISSING_", "CIRCUIT_")):
         expected_pc_ip = ""
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex_nas:
-        nas_futs = [ex_nas.submit(_audit_single_nas, su) for su in nas_urls]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex_tail:
+        nas_futs = [ex_tail.submit(_audit_single_nas, su) for su in nas_urls]
+        mob_futs = [ex_tail.submit(_audit_single_mobile, ser, expected_pc_ip) for ser in serials]
         if not serials:
             record("Gate 7 · 移动/平板 ADB 真机锁主线与 Clients6 防双出口门禁", "UNVERIFIED", "当前无在线 ADB 设备")
         else:
-            mob_res = [_audit_single_mobile(ser, expected_pc_ip) for ser in serials]
+            mob_res = [f.result() for f in mob_futs]
             mob_lvls = [lv for lv, _ in mob_res]
             mob_txts = [tx for _, tx in mob_res]
             g7_st = "FAIL" if "FAIL" in mob_lvls else ("UNVERIFIED" if "UNVERIFIED" in mob_lvls else "PASS")
