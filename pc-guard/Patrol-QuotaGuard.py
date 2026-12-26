@@ -1906,7 +1906,7 @@ def ensure_optional_homelab_hooks(state: dict):
 
 def _is_local_wan_online() -> bool:
     """Distinguishes local Wi-Fi/WAN outages from upstream proxy node death so 100x local
-    disconnects NEVER increment `fail_streak` or rotate the pinned US exit IP (`99.49.252.38`)."""
+    disconnects NEVER increment `fail_streak` or rotate the pinned US exit IP."""
     for host, port, to_s in (("223.5.5.5", 443, 1.0), ("119.29.29.29", 53, 1.0), ("1.1.1.1", 443, 1.2)):
         if _tcp_port_open(host, port, timeout=to_s):
             return True
@@ -2756,7 +2756,7 @@ def record_and_heal_network_transitions(state: dict, active_daily: str = "") -> 
             post_state=cur,
         )
 
-    # 4) Outbound IP / US Node / Muse-US-Auto / Maki Firewall transitions
+    # 4) Outbound IP / US Node / Muse-US-Auto / App Firewall transitions
     if prev.get("daily_ip") and cur.get("daily_ip") and prev.get("daily_ip") != cur.get("daily_ip"):
         append_network_blackbox_event(
             "EXIT_IP_CHANGED",
@@ -3070,19 +3070,71 @@ def ensure_ts_net_direct_healthy(force: bool = False, state: dict = None) -> dic
     return {"ok": reload_code in (200, 204), "healed": reload_code in (200, 204), "reload_code": reload_code}
 
 
+def _ensure_mobile_sync_bridge_alive():
+    """Ensures :18989 mobile Tailnet bridge is up even on laptop battery power."""
+    s = socket.socket()
+    s.settimeout(0.5)
+    try:
+        s.connect((LH, 18989))
+        return True
+    except Exception:
+        pass
+    finally:
+        s.close()
+    sync_py = os.path.join(PANEL_DIR, "mobile-sync", "serve_tailnet_mobile_sync.py")
+    if os.path.isfile(sync_py):
+        py_dir = os.path.dirname(sys.executable)
+        pythonw = os.path.join(py_dir, "pythonw.exe")
+        if not os.path.isfile(pythonw):
+            pythonw = sys.executable
+        try:
+            subprocess.Popen([pythonw, sync_py], cwd=os.path.dirname(sync_py), creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def run_background_daemon():
     global _DAEMON_MUTEX_HANDLE
+    script_path = os.path.abspath(__file__)
+    try:
+        boot_mtime = os.path.getmtime(script_path)
+    except Exception:
+        boot_mtime = 0.0
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
     k32.CreateMutexW.restype = ctypes.c_void_p
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
     _DAEMON_MUTEX_HANDLE = k32.CreateMutexW(None, False, "Local\\NENEXU_BootGuard_Daemon_v2")
     if ctypes.get_last_error() == 183:
         return
+    # Ensure mobile :18989 bridge & local VeloCore are checked early at logon (even on battery)
+    _ensure_mobile_sync_bridge_alive()
     for _ in range(15):
         if query_mihomo_pipe("/proxies"):
             break
         time.sleep(2.0)
+    tick = 0
     while True:
+        # Auto-hot-reload daemon process whenever Patrol-QuotaGuard.py is updated on disk (zero stale in-memory code)
+        try:
+            cur_mtime = os.path.getmtime(script_path)
+            if boot_mtime > 0 and abs(cur_mtime - boot_mtime) > 0.5:
+                py_dir = os.path.dirname(sys.executable)
+                pythonw = os.path.join(py_dir, "pythonw.exe")
+                if not os.path.isfile(pythonw):
+                    pythonw = sys.executable
+                if _DAEMON_MUTEX_HANDLE:
+                    k32.CloseHandle(_DAEMON_MUTEX_HANDLE)
+                    _DAEMON_MUTEX_HANDLE = None
+                subprocess.Popen([pythonw, script_path, "--daemon"], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
+                os._exit(0)
+        except Exception:
+            pass
+        if tick % 3 == 0:
+            _ensure_mobile_sync_bridge_alive()
+        tick += 1
         try:
             update_ledger_snapshot()
         except Exception:

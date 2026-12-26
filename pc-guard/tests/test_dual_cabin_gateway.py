@@ -63,14 +63,34 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertFalse(c_jm.is_ip_allowed("100.64.2.1", allow_admin=False))
             self.assertFalse(c_jm.is_ip_allowed("100.64.2.1", allow_admin=True))
 
+            # Zero-Trust admin separation: JM admin_ip CAN read friend /api/health, MUST NOT read/write friend / or /save
+            self.assertTrue(c_fr.is_ip_allowed("100.64.1.1", allow_admin=False, health_only=True))
+            self.assertFalse(c_fr.is_ip_allowed("100.64.1.1", allow_admin=True, health_only=False))
+            self.assertFalse(c_fr.is_ip_allowed("127.0.0.1", allow_admin=True, health_only=False))
+            self.assertTrue(c_fr.is_ip_allowed("100.64.2.1", allow_admin=True, health_only=False))
+
             # Partner cabin starts with empty sub_url (0 burn on JM subscription)
             self.assertEqual(c_fr.get_state()["sub_url"], "")
             self.assertEqual(c_fr.query_active_node()["status"], "waiting_sub")
 
-            # Valid Mihomo YAML generated only when cabin has its own sub_url
+            # Valid Mihomo YAML generated only when cabin has its own sub_url, and NO Overseas-Emergency non-US drift
             y_jm = self.mod.build_mihomo_cabin_yaml(c_jm.get_state()["sub_url"], 31808, 31813)
             self.assertIn("https://example.com/sub/jm-secret", y_jm)
+            self.assertNotIn("Overseas-Emergency", y_jm)
+            self.assertNotIn("cabin_all_fallback", y_jm)
+            self.assertIn("1060sk", y_jm)
             self.assertEqual(self.mod.build_mihomo_cabin_yaml("", 32808, 32813), "")
+
+    def test_https_only_anti_ssrf_subscription_validation(self):
+        self.assertFalse(self.mod.validate_sub_url("http://example.com/sub"))
+        self.assertFalse(self.mod.validate_sub_url("https://127.0.0.1:8080/sub"))
+        self.assertFalse(self.mod.validate_sub_url("https://192.168.1.1/sub"))
+        self.assertFalse(self.mod.validate_sub_url("https://10.0.0.1/sub"))
+        self.assertFalse(self.mod.validate_sub_url("https://100.64.0.10:18988/sub"))
+        self.assertFalse(self.mod.validate_sub_url("https://localhost/sub"))
+        self.assertFalse(self.mod.validate_sub_url("https://nas.local/sub"))
+        self.assertFalse(self.mod.validate_sub_url("https://box.ts.net/sub"))
+        self.assertTrue(self.mod.validate_sub_url("https://sub.provider-example.com/api/v1/client/subscribe?token=abc"))
 
     def test_bounded_ledger_eviction(self):
         with tempfile.TemporaryDirectory() as td:
@@ -106,24 +126,27 @@ class TestDualCabinGateway(unittest.TestCase):
             }
             c_fr = self.mod.IsolatedCabinRuntime(gcfg, "friend")
             yaml_empty = c_fr.build_universal_client_yaml()
-            self.assertIn("type: url-test", yaml_empty)
-            self.assertIn("tolerance: 45", yaml_empty)
+            self.assertIn("type: fallback", yaml_empty)
+            self.assertIn("max-failed-times: 3", yaml_empty)
+            self.assertIn("listen: 127.0.0.1:1053", yaml_empty)
+            self.assertIn("DOMAIN-SUFFIX,clients6.google.com,🤖 双地常驻AI智能漫游", yaml_empty)
+            self.assertIn("PROCESS-NAME,com.google.android.googlequicksearchbox,🤖 双地常驻AI智能漫游", yaml_empty)
             self.assertIn("mtu: 1360", yaml_empty)
             self.assertIn("DOMAIN,wifi.hihonor.com,DIRECT", yaml_empty)
             self.assertNotIn("my_cloud_us", yaml_empty)
 
-            ok, _ = c_fr.update_subscription("【某机场】您的专属订阅：https://example.com/sub/partner-own 请勿外泄", propagate_peer=False)
+            ok, _ = c_fr.update_subscription("【某机场】您的专属订阅：https://1.1.1.1/sub/partner-own 请勿外泄", propagate_peer=False)
             self.assertTrue(ok)
-            self.assertEqual(c_fr.get_state()["sub_url"], "https://example.com/sub/partner-own")
+            self.assertEqual(c_fr.get_state()["sub_url"], "https://1.1.1.1/sub/partner-own")
             yaml_sub = c_fr.build_universal_client_yaml()
             self.assertIn("my_cloud_us:", yaml_sub)
-            self.assertIn("https://example.com/sub/partner-own", yaml_sub)
+            self.assertIn("https://1.1.1.1/sub/partner-own", yaml_sub)
             self.assertIn("☁️ 个人订阅云端直连兜底 (免组网漫游)", yaml_sub)
             # Anti-WebRTC leak, remote AI DoH nameserver-policy & domestic Chinese AI DIRECT shield
             self.assertIn("DOMAIN-KEYWORD,stun,REJECT", yaml_sub)
             self.assertIn("DOMAIN-SUFFIX,deepseek.com,DIRECT", yaml_sub)
             self.assertIn("https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", yaml_sub)
-            cabin_m_yaml = self.mod.build_mihomo_cabin_yaml("https://example.com/sub/partner-own", 32808, 32813)
+            cabin_m_yaml = self.mod.build_mihomo_cabin_yaml("https://1.1.1.1/sub/partner-own", 32808, 32813)
             self.assertIn('name: "US-AI-Auto"\n    type: fallback', cabin_m_yaml)
 
 

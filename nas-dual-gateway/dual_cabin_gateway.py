@@ -7,8 +7,10 @@ NENEXU Dual-NAS 24x7 Isolated Dual-Cabin AI Gateway (Pure Python 3 Stdlib + Nati
 Zero hardcoded private IPs or subscription secrets in source code.
 """
 import datetime
+import hmac
 import html
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -113,22 +115,103 @@ def extract_clean_sub_url(raw_text: str) -> str:
     return m.group(0).strip() if m else s
 
 
-def validate_sub_url(url: str) -> bool:
+BAD_PROXY_ASN_RE = re.compile(r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068)", re.I)
+CGNAT_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _is_public_unicast_ip(ip_str: str) -> bool:
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    if (
+        not ip_obj.is_global
+        or ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    ):
+        return False
+    if ip_obj.version == 4 and ip_obj in CGNAT_TAILSCALE_NET:
+        return False
+    return True
+
+
+def validate_sub_url(url: str, resolve_dns: bool = False) -> bool:
+    """Strict HTTPS-only, anti-SSRF subscription URL validator (blocks http://, localhost, RFC1918, loopback, link-local, and Tailscale CGNAT)."""
     u = (url or "").strip()
-    if not u:
+    if not u or any(c in u for c in ("\r", "\n", '"', "'", " ", "\t")):
         return False
     p = urllib.parse.urlparse(u)
-    return p.scheme in ("http", "https") and bool(p.netloc) and not any(c in u for c in ("\r", "\n", '"', "'", " "))
+    if p.scheme.lower() != "https" or not p.netloc or not p.hostname:
+        return False
+    host = p.hostname.strip().lower().rstrip(".")
+    if not host or host in ("localhost",) or host.endswith((".local", ".lan", ".internal", ".ts.net", ".home", ".arpa")):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return _is_public_unicast_ip(host)
+    except ValueError:
+        pass
+    if "." not in host:
+        return False
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, p.port or 443, type=socket.SOCK_STREAM)
+            if not infos:
+                return False
+            for fam, _, _, _, sockaddr in infos:
+                if fam in (socket.AF_INET, socket.AF_INET6):
+                    if not _is_public_unicast_ip(sockaddr[0]):
+                        return False
+        except Exception:
+            return False
+    return True
 
 
-def build_mihomo_cabin_yaml(sub_url: str, mixed_port: int, controller_port: int, extra_proxies=None) -> str:
+def build_mihomo_cabin_yaml(sub_url: str, mixed_port: int, controller_port: int, extra_proxies=None, extra_excludes=None) -> str:
     extra_proxies = [p for p in (extra_proxies or []) if isinstance(p, dict) and p.get("name") and p.get("type")]
     extra_lines = "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies)
-    extra_names = ", ".join(json.dumps(p["name"], ensure_ascii=False) for p in extra_proxies)
+    extra_names = [p["name"] for p in extra_proxies]
     proxies_section = f"proxies:\n{extra_lines}\n" if extra_lines else "proxies:\n  - {name: 'PENDING-SUB', type: direct}\n"
 
-    if validate_sub_url(sub_url):
-        us_group_extra = f"\n      - {extra_names}" if extra_names else ""
+    if validate_sub_url(sub_url) or extra_names:
+        excl_tokens = ["倍率", r"[2-9]\d*x", "[2-9]x", "到期", "剩余", "官网", "套餐", "网址", "群", "1060sk"]
+        for tok in (extra_excludes or []):
+            t_clean = re.escape(str(tok).strip())
+            if t_clean and t_clean not in excl_tokens:
+                excl_tokens.append(t_clean)
+        excl_regex = "(?i)(" + "|".join(excl_tokens) + ")"
+        excl_yaml_escaped = json.dumps(excl_regex, ensure_ascii=False)
+        extra_proxies_yaml = ""
+        if extra_names:
+            extra_proxies_yaml = "\n    proxies:\n" + "\n".join(f"      - {json.dumps(n, ensure_ascii=False)}" for n in extra_names)
+        provider_section = ""
+        use_section = ""
+        if validate_sub_url(sub_url):
+            provider_section = f"""proxy-providers:
+  cabin_sub:
+    type: http
+    url: {json.dumps(sub_url.strip(), ensure_ascii=False)}
+    path: ./providers/cabin_sub.yaml
+    interval: 3600
+    header:
+      User-Agent:
+        - "ClashMetaForAndroid/2.11.5"
+    filter: "(?i)(美国|\\\\bUS\\\\b|United States|America|洛杉矶|硅谷|圣何塞|西雅图|纽约|芝加哥|达拉斯|俄勒冈)"
+    exclude-filter: {excl_yaml_escaped}
+    health-check:
+      enable: true
+      url: "https://www.gstatic.com/generate_204"
+      interval: 45
+      timeout: 4000
+      lazy: false
+"""
+            use_section = "\n    use:\n      - cabin_sub"
+
+        # US-ONLY Fail-Closed: Overseas-Emergency (JP/SG/KR/EU) removed so AI sessions NEVER drift outside the US
         return f"""mixed-port: {int(mixed_port)}
 bind-address: 127.0.0.1
 allow-lan: false
@@ -146,66 +229,20 @@ dns:
     - 119.29.29.29
     - 1.1.1.1
   nameserver:
-    - https://223.5.5.5/dns-query
     - https://1.1.1.1/dns-query
-{proxies_section}proxy-providers:
-  cabin_sub:
-    type: http
-    url: "{sub_url.strip()}"
-    path: ./providers/cabin_sub.yaml
-    interval: 3600
-    header:
-      User-Agent:
-        - "ClashMetaForAndroid/2.11.5"
-    filter: "(?i)(美国|\\\\bUS\\\\b|United States|America|洛杉矶|硅谷|圣何塞|西雅图|纽约|芝加哥|达拉斯|俄勒冈)"
-    exclude-filter: "(?i)(倍率|[2-9]\\\\d*x|[2-9]x|到期|剩余|官网|套餐|网址|群)"
-    health-check:
-      enable: true
-      url: "https://www.gstatic.com/generate_204"
-      interval: 25
-      timeout: 3000
-      lazy: false
-  cabin_all_fallback:
-    type: http
-    url: "{sub_url.strip()}"
-    path: ./providers/cabin_all.yaml
-    interval: 3600
-    header:
-      User-Agent:
-        - "ClashMetaForAndroid/2.11.5"
-    exclude-filter: "(?i)(香港|台湾|中国|澳门|倍率|[2-9]\\\\d*x|[2-9]x|到期|剩余|官网|套餐|网址)"
-    health-check:
-      enable: true
-      url: "https://www.gstatic.com/generate_204"
-      interval: 45
-      timeout: 3000
-      lazy: true
-proxy-groups:
-  # Use high-inertia fallback instead of url-test so active AI sessions NEVER oscillate across US states on minor RTT jitter
+    - https://8.8.8.8/dns-query
+{proxies_section}{provider_section}proxy-groups:
   - name: "US-AI-Auto"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
     interval: 45
-    timeout: 2800
-    lazy: false
-    use:
-      - cabin_sub{us_group_extra}
-  - name: "Overseas-Emergency"
-    type: fallback
-    url: "https://www.gstatic.com/generate_204"
-    interval: 35
-    lazy: false
-    use:
-      - cabin_sub
-      - cabin_all_fallback
+    timeout: 4500
+    max-failed-times: 3
+    lazy: false{extra_proxies_yaml}{use_section}
   - name: "CABIN-EXIT"
-    type: fallback
-    url: "https://www.gstatic.com/generate_204"
-    interval: 25
-    lazy: false
+    type: select
     proxies:
       - "US-AI-Auto"
-      - "Overseas-Emergency"
 rules:
   - "MATCH,CABIN-EXIT"
 """
@@ -303,6 +340,7 @@ class IsolatedCabinRuntime:
         self.ledger = BoundedCabinLedger(os.path.join(self.cabin_dir, "traffic_ledger.json"))
         self.proc_lock = threading.Lock()
         self.mihomo_proc = None
+        self._exit_quality_cache = {"quality": "unknown", "checked_at": 0.0}
 
         # Seed initial cabin_state.json from global_cfg if not yet created
         init_c = (global_cfg.get("cabins") or {}).get(cabin_key) or {}
@@ -317,13 +355,21 @@ class IsolatedCabinRuntime:
             st["sub_url"] = init_c.get("initial_sub_url", "")
             changed = True
         base_wl = dict(init_c.get("allowed_devices") or {})
-        cur_wl = dict(st.get("allowed_devices") or {})
-        for ip, lbl in base_wl.items():
-            if ip not in cur_wl:
-                cur_wl[ip] = lbl
+        if init_c.get("strict_sync_whitelist"):
+            # Purge any non-owner / shared admin IPs from isolated partner cabin whitelist
+            cur_wl = dict(base_wl)
+            if st.get("allowed_devices") != cur_wl:
+                st["allowed_devices"] = cur_wl
                 changed = True
-        cur_wl.setdefault("127.0.0.1", "本机回环自检")
-        st["allowed_devices"] = cur_wl
+        else:
+            cur_wl = dict(st.get("allowed_devices") or {})
+            for ip, lbl in base_wl.items():
+                if ip not in cur_wl:
+                    cur_wl[ip] = lbl
+                    changed = True
+            if self.cabin_key == "jm":
+                cur_wl.setdefault("127.0.0.1", "本机回环自检")
+            st["allowed_devices"] = cur_wl
         if "static_files_dir" not in st and init_c.get("static_files_dir"):
             st["static_files_dir"] = init_c["static_files_dir"]
             changed = True
@@ -333,14 +379,23 @@ class IsolatedCabinRuntime:
     def get_state(self) -> dict:
         return load_json(self.state_file, {})
 
-    def is_ip_allowed(self, ip: str, allow_admin: bool = False) -> bool:
+    def is_ip_allowed(self, ip: str, allow_admin: bool = False, health_only: bool = False) -> bool:
+        """Zero-Trust cabin isolation:
+        - Only devices in this cabin's `allowed_devices` may access `/`, `/save`, `/cabin-client.yaml`, or the `:relay_port` proxy.
+        - `admin_ips` and `127.0.0.1` may query read-only anonymized `/api/health` (`health_only=True`),
+          and `127.0.0.1` / `admin_ips` only get full console access on the `jm` owner cabin, NEVER on `friend` cabin.
+        """
         st = self.get_state()
         allowed = st.get("allowed_devices") or {}
-        if ip in allowed or ip == "127.0.0.1":
+        if ip in allowed:
             return True
-        if allow_admin:
+        if health_only:
             admins = set(self.global_cfg.get("admin_ips") or [])
-            if ip in admins:
+            if ip == "127.0.0.1" or ip in admins:
+                return True
+        if allow_admin and self.cabin_key == "jm":
+            admins = set(self.global_cfg.get("admin_ips") or [])
+            if ip == "127.0.0.1" or ip in admins:
                 return True
         return False
 
@@ -395,30 +450,112 @@ class IsolatedCabinRuntime:
             self._stop_mihomo_locked()
         self.ledger.flush()
 
+    def audit_exit_quality(self, force: bool = False) -> dict:
+        now = time.time()
+        if not force and (now - float(self._exit_quality_cache.get("checked_at") or 0.0)) < 120.0:
+            return dict(self._exit_quality_cache)
+        st = self.get_state()
+        if not validate_sub_url(st.get("sub_url", "")) and not st.get("extra_proxies"):
+            res = {"quality": "waiting_sub", "checked_at": now}
+            self._exit_quality_cache = res
+            return dict(res)
+        m_port = int(st.get("mihomo_port") or 31808)
+        px = f"http://127.0.0.1:{m_port}"
+        ip_s, cc_s, reg_s, org_s = "", "", "", ""
+        try:
+            op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
+            raw_ip = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=5.0).read().decode("utf-8", "replace")
+            j_ip = json.loads(raw_ip)
+            if j_ip.get("ip"):
+                conn_o = j_ip.get("connection") or {}
+                asn_p = f"AS{conn_o.get('asn')} " if conn_o.get("asn") else ""
+                ip_s = str(j_ip.get("ip") or "").strip()
+                cc_s = str(j_ip.get("country_code") or "").strip().upper()
+                reg_s = str(j_ip.get("region") or "").strip()
+                org_s = f"{asn_p}{conn_o.get('org') or conn_o.get('isp') or ''}".strip()
+        except Exception:
+            try:
+                op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
+                tr = op.open(urllib.request.Request("https://chatgpt.com/cdn-cgi/trace", headers={"User-Agent": "curl/8.0"}), timeout=5.0).read().decode("utf-8", "replace")
+                kv = dict(ln.split("=", 1) for ln in tr.splitlines() if "=" in ln)
+                ip_s = kv.get("ip", "").strip()
+                cc_s = kv.get("loc", "").strip().upper()
+            except Exception:
+                res = {"quality": "offline", "checked_at": now}
+                self._exit_quality_cache = res
+                return dict(res)
+
+        hk_redir = False
+        g_code = "000"
+        try:
+            r_g = subprocess.run(
+                ["curl", "-4", "-sS", "-D", "-", "-o", "/dev/null", "-m", "6", "-x", px, "https://www.google.com/"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8,
+            )
+            st_lines = [l.strip() for l in r_g.stdout.splitlines() if l.upper().startswith("HTTP/")]
+            loc_lines = [l.strip() for l in r_g.stdout.splitlines() if l.lower().startswith("location:")]
+            g_code = st_lines[-1].split()[1] if (st_lines and len(st_lines[-1].split()) > 1) else "000"
+            loc_v = loc_lines[-1].lower() if loc_lines else ""
+            if any(b in loc_v for b in ("google.com.hk", "pref=hkredirect", "google.cn")):
+                hk_redir = True
+        except Exception:
+            pass
+
+        bad_asn = bool(org_s and BAD_PROXY_ASN_RE.search(org_s))
+        if not ip_s:
+            qual = "offline"
+        elif cc_s and cc_s != "US":
+            qual = f"non_us_{cc_s.lower()}"
+        elif hk_redir:
+            qual = "degraded_hk_redirect"
+        elif bad_asn:
+            qual = "degraded_bad_asn"
+        else:
+            qual = "clean_us"
+
+        res = {
+            "quality": qual,
+            "ip": ip_s,
+            "country": cc_s,
+            "region": reg_s,
+            "org": org_s,
+            "google_code": g_code,
+            "google_hk_redirect": hk_redir,
+            "bad_asn": bad_asn,
+            "checked_at": now,
+        }
+        self._exit_quality_cache = res
+        return dict(res)
+
     def query_active_node(self) -> dict:
         st = self.get_state()
-        if not validate_sub_url(st.get("sub_url", "")):
-            return {"status": "waiting_sub", "node": "待填入个人订阅（0 消耗他人流量）"}
+        if not validate_sub_url(st.get("sub_url", "")) and not st.get("extra_proxies"):
+            return {"status": "waiting_sub", "node": "待填入个人订阅（0 消耗他人流量）", "exit_quality": "waiting_sub"}
         c_port = int(st.get("controller_port") or 31813)
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{c_port}/proxies/US-AI-Auto", timeout=1.8) as r:
                 d = json.loads(r.read().decode("utf-8"))
                 now_n = d.get("now") or ""
                 all_n = d.get("all") or []
-            if not now_n or now_n == "REJECT":
-                with urllib.request.urlopen(f"http://127.0.0.1:{c_port}/proxies/Overseas-Emergency", timeout=1.8) as r2:
-                    d2 = json.loads(r2.read().decode("utf-8"))
-                    now_n = d2.get("now") or now_n
-                    all_n = all_n or (d2.get("all") or [])
-            return {"status": "online" if now_n else "warming", "node": now_n or "正在探活选线...", "count": len(all_n)}
+            eq = self.audit_exit_quality(force=False)
+            return {
+                "status": "online" if now_n else "warming",
+                "node": now_n or "正在探活选线...",
+                "count": len(all_n),
+                "exit_quality": eq.get("quality", "unknown"),
+                "google_hk_redirect": bool(eq.get("google_hk_redirect", False)),
+                "exit_country": eq.get("country", ""),
+                "exit_region": eq.get("region", ""),
+                "exit_org": eq.get("org", ""),
+            }
         except Exception:
-            return {"status": "starting", "node": "内核正在启动或拉取订阅...", "count": 0}
+            return {"status": "starting", "node": "内核正在启动或拉取订阅...", "count": 0, "exit_quality": "starting"}
 
     def update_subscription(self, new_sub_url: str, extra_ip: str = "", extra_label: str = "", propagate_peer: bool = True) -> tuple:
         u = extract_clean_sub_url(new_sub_url)
         st = self.get_state()
-        if u and not validate_sub_url(u):
-            return False, "未识别到有效的订阅链接（请粘贴以 https:// 或 http:// 开头的机场订阅网址）"
+        if u and not validate_sub_url(u, resolve_dns=True):
+            return False, "订阅链接安全校验未通过：必须为公网 https:// 机场订阅链接（已拦截 http 明文及局域网/组网私网地址）"
         if u:
             st["sub_url"] = u
         if extra_ip:
@@ -475,25 +612,27 @@ class IsolatedCabinRuntime:
     url: {safe_sub_json}
     interval: 3600
     path: ./providers/my_cloud_us.yaml
-    filter: "(?i)(美国|US|United States|America|AT&T|Verizon|LA|Seattle|San Jose)"
+    filter: "(?i)(美国|\\\\bUS\\\\b|United States|America|AT&T|Verizon|LA|Seattle|San Jose|洛杉矶|硅谷|圣何塞)"
+    exclude-filter: "(?i)(1060sk|1061sk|倍率|[2-9]\\\\d*x|[2-9]x|到期|剩余|官网|套餐|网址)"
     health-check:
       enable: true
       url: "https://www.gstatic.com/generate_204"
       interval: 120
 """
             cloud_group_block = """  - name: "☁️ 个人订阅云端直连兜底 (免组网漫游)"
-    type: url-test
+    type: fallback
     use:
       - my_cloud_us
     url: "https://www.gstatic.com/generate_204"
-    interval: 60
-    tolerance: 60
+    interval: 90
+    timeout: 5000
+    max-failed-times: 2
     lazy: true
 """
             fallback_chain += '\n      - "☁️ 个人订阅云端直连兜底 (免组网漫游)"'
 
         return f"""# NENEXU 双地 TrueNAS 24x7 常驻独立舱 · 全国/全球出差零感漫游配置 ({owner})
-# 双地 NAS 自动测速就近择优 ({pri} / {sec}) + 个人订阅云端直连兜底（安卓 5G/外地酒店单 VPN 零断连）
+# 双地 NAS 高惯性主备容灾 ({pri} / {sec}) + 个人订阅云端直连兜底（防抖锁死单一出口防 1060）
 mixed-port: 7890
 allow-lan: false
 mode: rule
@@ -501,6 +640,7 @@ log-level: warning
 ipv6: false
 unified-delay: true
 tcp-concurrent: true
+find-process-mode: always
 tun:
   enable: true
   stack: mixed
@@ -512,7 +652,9 @@ tun:
     - tcp://any:53
 dns:
   enable: true
+  listen: 127.0.0.1:1053
   ipv6: false
+  respect-rules: true
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
@@ -532,13 +674,18 @@ dns:
     - "connect.rom.miui.com"
     - "+.neverssl.com"
   default-nameserver: [223.5.5.5, 119.29.29.29, 1.1.1.1]
+  proxy-server-nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
   nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
   nameserver-policy:
     "+.nenexu.com": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.oaistatic.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.oaiusercontent.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.gemini.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.gemini.google": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.aistudio.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.clients6.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.googleapis.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
@@ -552,11 +699,11 @@ dns:
   - {{name: "🏦 常驻NAS网关B ({sh})", type: socks5, server: {sh}, port: {int(sp)}, udp: false}}
 proxy-groups:
   - name: "⚡ 双地NAS智能就近择优"
-    type: url-test
+    type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 25
-    tolerance: 45
-    timeout: 2200
+    interval: 90
+    timeout: 5000
+    max-failed-times: 2
     lazy: false
     proxies:
       - "🏦 常驻NAS网关A ({ph})"
@@ -564,8 +711,9 @@ proxy-groups:
 {cloud_group_block}  - name: "🤖 双地常驻AI智能漫游"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 20
-    timeout: 2200
+    interval: 45
+    timeout: 5000
+    max-failed-times: 3
     lazy: false
     proxies:
 {fallback_chain}
@@ -613,14 +761,24 @@ rules:
   - "DOMAIN-SUFFIX,zhipuai.cn,DIRECT"
   - "DOMAIN-SUFFIX,bigmodel.cn,DIRECT"
   - "DOMAIN-SUFFIX,metaso.cn,DIRECT"
+  - "PROCESS-NAME,com.openai.chatgpt,🤖 双地常驻AI智能漫游"
+  - "PROCESS-NAME,com.google.android.apps.bard,🤖 双地常驻AI智能漫游"
+  - "PROCESS-NAME,com.google.android.googlequicksearchbox,🤖 双地常驻AI智能漫游"
+  - "PROCESS-NAME,com.facebook.aura,🤖 双地常驻AI智能漫游"
+  - "PROCESS-NAME,com.anthropic.claude,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,openai.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,chatgpt.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,oaistatic.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,oaiusercontent.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,gemini.google.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,gemini.google,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,aistudio.google.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,clients6.google.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,signaler-pa.googleapis.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,robin-pa.googleapis.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,robinfrontend-pa.googleapis.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,googleapis.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,google.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,gstatic.com,🤖 双地常驻AI智能漫游"
@@ -750,7 +908,8 @@ def make_cabin_web_handler(cabin: IsolatedCabinRuntime):
                     data = json.loads(raw.decode("utf-8"))
                     st = cabin.get_state()
                     expected = (st.get("peer_token") or "").strip()
-                    if not expected or data.get("token") != expected:
+                    got_tok = str(data.get("token") or "")
+                    if not expected or not hmac.compare_digest(got_tok, expected):
                         self._send_bytes(403, "application/json", b'{"ok":false,"error":"forbidden"}')
                         return
                     ok, msg = cabin.update_subscription(
@@ -764,8 +923,8 @@ def make_cabin_web_handler(cabin: IsolatedCabinRuntime):
                     self._send_bytes(400, "application/json", json.dumps({"ok": False, "error": str(e)}).encode("utf-8"))
                 return
 
-            if not cabin.is_ip_allowed(client_ip, allow_admin=True):
-                self._send_bytes(403, "text/plain; charset=utf-8", "403 Forbidden: 仅限本独立舱白名单设备访问".encode("utf-8"))
+            if not cabin.is_ip_allowed(client_ip, allow_admin=True, health_only=False):
+                self._send_bytes(403, "text/plain; charset=utf-8", "403 Forbidden: 零信任隔离保护，仅限本独立舱专属白名单设备修改配置".encode("utf-8"))
                 return
 
             if path == "/save":
@@ -787,7 +946,7 @@ def make_cabin_web_handler(cabin: IsolatedCabinRuntime):
             path_Part, _, query_str = self.path.partition("?")
 
             if path_Part == "/api/health":
-                if not cabin.is_ip_allowed(client_ip, allow_admin=True):
+                if not cabin.is_ip_allowed(client_ip, allow_admin=False, health_only=True):
                     self._send_bytes(403, "application/json", b'{"ok":false}')
                     return
                 nd = cabin.query_active_node()
@@ -799,9 +958,9 @@ def make_cabin_web_handler(cabin: IsolatedCabinRuntime):
                 }, ensure_ascii=False).encode("utf-8"))
                 return
 
-            if not cabin.is_ip_allowed(client_ip, allow_admin=True):
+            if not cabin.is_ip_allowed(client_ip, allow_admin=True, health_only=False):
                 self._send_bytes(403, "text/plain; charset=utf-8", (
-                    f"403 独立舱隔离保护：你的当前组网 IP ({client_ip}) 不在此专属舱白名单内，零跨舱流量消耗。"
+                    f"403 独立舱零信任隔离保护：你的当前组网 IP ({client_ip}) 不在此专属舱白名单内，禁止跨舱读取订阅或消耗流量。"
                 ).encode("utf-8"))
                 return
 
@@ -1027,9 +1186,12 @@ def run_gateway_daemon(cfg_path: str = CONFIG_PATH):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
     try:
+        for cb in cabins:
+            threading.Thread(target=cb.audit_exit_quality, kwargs={"force": True}, daemon=True).start()
         while not stop_evt.wait(20.0):
             for cb in cabins:
                 cb.ensure_mihomo_running(force_restart=False)
+                cb.audit_exit_quality(force=False)
                 cb.ledger.flush()
     finally:
         for srv in servers:

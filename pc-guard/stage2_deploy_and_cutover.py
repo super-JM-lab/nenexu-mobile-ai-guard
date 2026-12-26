@@ -50,6 +50,22 @@ PROBE_ECHO_DOMAINS = (
     "cleanip.io",
 )
 
+PC_CORE_AI_DNS_DOMAINS = (
+    "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com",
+    "auth0.com", "arkoselabs.com", "statsig.com", "statsigapi.net", "featuregates.org",
+    "gemini.google.com", "gemini.google", "bard.google.com", "aistudio.google.com",
+    "makersuite.google.com", "generativeai.google", "ai.google.dev",
+    "notebooklm.google.com", "notebooklm.google", "antigravity.google",
+    "jules.google.com", "labs.google", "deepmind.com", "deepmind.google",
+    "generativelanguage.googleapis.com", "proactivebackend-pa.googleapis.com",
+    "signaler-pa.googleapis.com", "robin-pa.googleapis.com", "robinfrontend-pa.googleapis.com",
+    "clients6.google.com", "alkalimakersuite-pa.googleapis.com", "gemini-pa.googleapis.com",
+    "googleapis.com", "google.com", "gstatic.com", "googleusercontent.com",
+    "accounts.google.com", "oauth2.googleapis.com", "ogs.google.com",
+    "x.ai", "grok.com", "perplexity.ai", "pplx.ai",
+    "cursor.com", "cursor.sh", "cursorapi.com", "windsurf.com", "codeium.com", "ai",
+)
+
 MAINLAND_GEO_DOMAINS = (
     # Mainland-only original web & shortlinks (image/video CDN xhscdn.com stays local CN-Domestic DIRECT)
     "xiaohongshu.com",
@@ -437,17 +453,19 @@ def upgrade_headless_netguard() -> bool:
         cleaned_lines.append(line)
     txt = "\n".join(cleaned_lines) + "\n"
 
-    # 1.5) Enforce find-process-mode: always & allow-lan: false so headless NetGuard never leaks to LAN or hides PIDs
+    # 1.5) Enforce find-process-mode: always, allow-lan: false & loopback-only DNS listen 127.0.0.1:1053
     if re.search(r"(?m)^allow-lan:\s*\S+", txt):
         txt = re.sub(r"(?m)^allow-lan:\s*\S+", "allow-lan: false", txt)
+    if re.search(r"(?m)^\s*listen:\s*0\.0\.0\.0:1053\b", txt):
+        txt = re.sub(r"(?m)^(\s*listen:\s*)0\.0\.0\.0:1053\b", rf"\g<1>{LH}:1053", txt)
     if re.search(r"(?m)^find-process-mode:\s*\S+", txt):
         txt = re.sub(r"(?m)^find-process-mode:\s*\S+", "find-process-mode: always", txt)
     elif "mode: rule\n" in txt:
         txt = txt.replace("mode: rule\n", "mode: rule\nfind-process-mode: always\n", 1)
 
-    # 2) Ensure proxy-side DoH in nameserver-policy for PROBE_ECHO_DOMAINS
+    # 2) Ensure proxy-side DoH in nameserver-policy for PROBE_ECHO_DOMAINS + PC_CORE_AI_DNS_DOMAINS
     probe_ns_lines = []
-    for d in PROBE_ECHO_DOMAINS:
+    for d in (*PROBE_ECHO_DOMAINS, *PC_CORE_AI_DNS_DOMAINS):
         key = f'"+.{d}"'
         if f"+.{d}" not in txt.split("nameserver-policy:", 1)[-1].split("proxies:", 1)[0]:
             probe_ns_lines.append(f'    {key}: ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]')
@@ -660,7 +678,7 @@ def main():
         "+.msftncsi.com": ["119.29.29.29", "223.5.5.5"],
         "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],
     }
-    for d in PROBE_ECHO_DOMAINS:
+    for d in (*PROBE_ECHO_DOMAINS, *PC_CORE_AI_DNS_DOMAINS):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
@@ -892,9 +910,18 @@ def main():
         "DOMAIN-SUFFIX,gemini.google.com,US-Workhorse",
         "DOMAIN-SUFFIX,gemini.google,US-Workhorse",
         "DOMAIN-SUFFIX,aistudio.google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,makersuite.google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,generativeai.google,US-Workhorse",
+        "DOMAIN-SUFFIX,ai.google.dev,US-Workhorse",
         "DOMAIN-SUFFIX,notebooklm.google.com,US-Workhorse",
+        "DOMAIN-SUFFIX,notebooklm.google,US-Workhorse",
         "DOMAIN-SUFFIX,antigravity.google,US-Workhorse",
+        "DOMAIN-SUFFIX,clients6.google.com,US-Workhorse",
         "DOMAIN-SUFFIX,generativelanguage.googleapis.com,US-Workhorse",
+        "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,US-Workhorse",
+        "DOMAIN-SUFFIX,signaler-pa.googleapis.com,US-Workhorse",
+        "DOMAIN-SUFFIX,robin-pa.googleapis.com,US-Workhorse",
+        "DOMAIN-SUFFIX,robinfrontend-pa.googleapis.com,US-Workhorse",
         "DOMAIN-SUFFIX,google.com,US-Workhorse",
         "DOMAIN-SUFFIX,googleapis.com,US-Workhorse",
         "DOMAIN-SUFFIX,gstatic.com,US-Workhorse",
@@ -949,12 +976,14 @@ function main(config, profileName) {{
 
   if (config.dns) {{
     config.dns["use-hosts"] = true;
+    config.dns["listen"] = "{LH}:1053";
     config.dns["ipv6"] = false;
     const fif = new Set((config.dns["fake-ip-filter"] || []).filter(d => !/xiaohongshu|xhslink|gov\\.cn|chinatax|gdzwfw|gsxt|ccopyright|xlkshop|xyys|chaitin|bjyouzhixin{('|douyin|zjcdn|bytefcdnrd|smtcdns|ctcdn\\.com\\.cn|jomodns|toutiaovod|huoshanvod|ixiguavod|bdxiguavod|volcvideo') if has_cn_pure else ''}/i.test(String(d))));
     {json.dumps(base_fif, ensure_ascii=False)}.forEach(d => fif.add(d));
     config.dns["fake-ip-filter"] = Array.from(fif);
-    config.dns["respect-rules"] = false;
+    config.dns["respect-rules"] = true;
     config.dns["default-nameserver"] = ["119.29.29.29", "223.5.5.5"];
+    config.dns["proxy-server-nameserver"] = ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"];
     config.dns["nameserver"] = ["119.29.29.29", "223.5.5.5", "https://doh.pub/dns-query"];
     config.dns["nameserver-policy"] = Object.assign({{}}, config.dns["nameserver-policy"] || {{}}, {json.dumps(ns_policy, ensure_ascii=False)});
   }}
@@ -1116,16 +1145,16 @@ listeners:
 {hosts_block}dns:
   enable: true
   use-hosts: true
-  listen: 0.0.0.0:1053
+  listen: {LH}:1053
   ipv6: false
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
 {fif_yaml}
-  respect-rules: false
+  respect-rules: true
   default-nameserver: ['119.29.29.29', '223.5.5.5']
   nameserver: ['119.29.29.29', '223.5.5.5', 'https://doh.pub/dns-query']
-  proxy-server-nameserver: ['119.29.29.29', '223.5.5.5']
+  proxy-server-nameserver: ['https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
   nameserver-policy:
 {ns_pol_yaml}
 proxies:

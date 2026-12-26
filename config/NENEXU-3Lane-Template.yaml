@@ -74,7 +74,7 @@ sniffer:
 dns:
   enable: true
   use-hosts: true
-  listen: 0.0.0.0:1053
+  listen: 127.0.0.1:1053
   ipv6: false
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
@@ -141,9 +141,12 @@ dns:
     "+.oaiusercontent.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.sora.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.gemini.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.gemini.google": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.bard.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.aistudio.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.makersuite.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.generativeai.google": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.ai.google.dev": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.deepmind.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.deepmind.google": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.notebooklm.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -156,7 +159,13 @@ dns:
     "+.stitch.withgoogle.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.generativelanguage.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.proactivebackend-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.clients6.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.geminiweb-pa.clients6.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.alkalimakersuite-pa.clients6.google.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.alkalimakersuite-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.gemini-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.waa-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
+    "+.scone-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.robin-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.robinfrontend-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.assistant-s3-pa.googleapis.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -354,26 +363,26 @@ proxy-groups:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
 
-  # Tab 3B：Meta Muse 同源准入与沙箱仓（hatch-api 与 metaaivm 严格保持同出口 IP 防 403 正在预热；静态媒体 fbcdn 走日常高速池）
+  # Tab 3B：Meta Muse 同源准入与沙箱仓（hatch-api 与 metaaivm 严格保持同出口 IP 防 403 正在预热；高惯性防抖防误切）
   - name: "🎭 Muse 美区智能容灾"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 25
-    timeout: 2200
-    max-failed-times: 1
+    interval: 45
+    timeout: 5000
+    max-failed-times: 3
     lazy: false
     proxies:
       - "🇺🇸 美国纯净住宅 · 主线"
       - "🇺🇸 美国纯净住宅 · 备用"
       - "⚡ 美区日常主力机 (US-Workhorse)"
 
-  # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，后台主动探活，离线无感回退静态住宅）
+  # Tab 4：美区全量 AI 与未来 *.ai 通杀仓（优先走大流量美区主力池，高惯性防抖连续 3 次 5s 超时才回退）
   - name: "🤖 美区全量AI通杀仓"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 25
-    timeout: 2200
-    max-failed-times: 1
+    interval: 45
+    timeout: 5000
+    max-failed-times: 3
     lazy: false
     proxies:
       - "⚡ 美区日常主力机 (US-Workhorse)"
@@ -986,9 +995,12 @@ rules:
   - "DOMAIN-SUFFIX,oaiusercontent.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,sora.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,gemini.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,gemini.google,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,bard.google.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,aistudio.google.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,makersuite.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,generativeai.google,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,ai.google.dev,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,deepmind.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,deepmind.google,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,notebooklm.google.com,🤖 美区全量AI通杀仓"
@@ -1001,7 +1013,13 @@ rules:
   - "DOMAIN-SUFFIX,stitch.withgoogle.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,clients6.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,geminiweb-pa.clients6.google.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,alkalimakersuite-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,gemini-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,waa-pa.googleapis.com,🤖 美区全量AI通杀仓"
+  - "DOMAIN-SUFFIX,scone-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,robin-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,robinfrontend-pa.googleapis.com,🤖 美区全量AI通杀仓"
   - "DOMAIN-SUFFIX,assistant-s3-pa.googleapis.com,🤖 美区全量AI通杀仓"
