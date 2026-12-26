@@ -119,6 +119,12 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertIn("my_cloud_us:", yaml_sub)
             self.assertIn("https://example.com/sub/partner-own", yaml_sub)
             self.assertIn("☁️ 个人订阅云端直连兜底 (免组网漫游)", yaml_sub)
+            # Anti-WebRTC leak, remote AI DoH nameserver-policy & domestic Chinese AI DIRECT shield
+            self.assertIn("DOMAIN-KEYWORD,stun,REJECT", yaml_sub)
+            self.assertIn("DOMAIN-SUFFIX,deepseek.com,DIRECT", yaml_sub)
+            self.assertIn("https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", yaml_sub)
+            cabin_m_yaml = self.mod.build_mihomo_cabin_yaml("https://example.com/sub/partner-own", 32808, 32813)
+            self.assertIn('name: "US-AI-Auto"\n    type: fallback', cabin_m_yaml)
 
 
 if __name__ == "__main__":

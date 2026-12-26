@@ -181,11 +181,12 @@ dns:
       timeout: 3000
       lazy: true
 proxy-groups:
+  # Use high-inertia fallback instead of url-test so active AI sessions NEVER oscillate across US states on minor RTT jitter
   - name: "US-AI-Auto"
-    type: url-test
+    type: fallback
     url: "https://www.gstatic.com/generate_204"
-    interval: 25
-    tolerance: 60
+    interval: 45
+    timeout: 2800
     lazy: false
     use:
       - cabin_sub{us_group_extra}
@@ -531,7 +532,21 @@ dns:
     - "connect.rom.miui.com"
     - "+.neverssl.com"
   default-nameserver: [223.5.5.5, 119.29.29.29, 1.1.1.1]
-  nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query", "https://1.1.1.1/dns-query"]
+  nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
+  nameserver-policy:
+    "+.nenexu.com": ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
+    "+.openai.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.gemini.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.aistudio.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.googleapis.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.muse.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.meta.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.metaaivm.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.anthropic.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.claude.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
 {provider_block}proxies:
   - {{name: "🏦 常驻NAS网关A ({ph})", type: socks5, server: {ph}, port: {int(pp)}, udp: false}}
   - {{name: "🏦 常驻NAS网关B ({sh})", type: socks5, server: {sh}, port: {int(sp)}, udp: false}}
@@ -570,12 +585,34 @@ rules:
   - "DOMAIN-SUFFIX,msftconnecttest.com,DIRECT"
   - "DOMAIN-SUFFIX,msftncsi.com,DIRECT"
   - "DOMAIN-SUFFIX,neverssl.com,DIRECT"
+  # 拦截 WebRTC STUN 真实 IP 泄漏、QUIC UDP:443 跨网黑洞与移动端 HTTPDNS 抢答
+  - "AND,((NETWORK,udp),(DST-PORT,443)),REJECT"
+  - "DOMAIN,httpdns.baishancloud.com,REJECT"
+  - "DOMAIN,httpdns-sc.aliyuncs.com,REJECT"
+  - "IP-CIDR,119.29.29.98/32,REJECT,no-resolve"
+  - "IP-CIDR,119.29.29.99/32,REJECT,no-resolve"
+  - "DOMAIN-KEYWORD,stun,REJECT"
+  - "AND,((NETWORK,udp),(DST-PORT,3478)),REJECT"
+  - "AND,((NETWORK,udp),(DST-PORT,19302)),REJECT"
+  - "AND,((NETWORK,udp),(DST-PORT,5349)),REJECT"
   - "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"
   - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"
   - "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve"
   - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
   - "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"
   - "DOMAIN-SUFFIX,nenexu.com,DIRECT"
+  # 国内大模型与办公直连保护（置于 .ai 泛后缀之前，零误绕零烧订阅流量）
+  - "DOMAIN-SUFFIX,deepseek.com,DIRECT"
+  - "DOMAIN-SUFFIX,kimi.com,DIRECT"
+  - "DOMAIN-SUFFIX,moonshot.cn,DIRECT"
+  - "DOMAIN-SUFFIX,doubao.com,DIRECT"
+  - "DOMAIN-SUFFIX,tongyi.com,DIRECT"
+  - "DOMAIN-SUFFIX,qianwen.com,DIRECT"
+  - "DOMAIN-SUFFIX,hailuoai.com,DIRECT"
+  - "DOMAIN-SUFFIX,baichuan-ai.com,DIRECT"
+  - "DOMAIN-SUFFIX,zhipuai.cn,DIRECT"
+  - "DOMAIN-SUFFIX,bigmodel.cn,DIRECT"
+  - "DOMAIN-SUFFIX,metaso.cn,DIRECT"
   - "DOMAIN-SUFFIX,openai.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,chatgpt.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,oaistatic.com,🤖 双地常驻AI智能漫游"
@@ -610,6 +647,16 @@ rules:
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+    def server_bind(self):
+        # Linux IP_FREEBIND (15): ensures binding exact Tailscale IP (100.x.x.x) succeeds at NAS boot
+        # even if tailscaled finishes bringing up tailscale0 a few seconds after systemd starts this daemon.
+        if os.name != "nt":
+            try:
+                self.socket.setsockopt(socket.IPPROTO_IP, 15, 1)
+            except Exception:
+                pass
+        super().server_bind()
 
 
 def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
