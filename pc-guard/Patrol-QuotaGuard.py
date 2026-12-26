@@ -6,6 +6,7 @@ NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failov
 import ctypes
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import winreg
@@ -588,25 +590,66 @@ def discover_velocore_paths():
     return "", ""
 
 
+def sync_sub_url_to_own_nas_cabins(sub_url: str, cfg: dict) -> bool:
+    """When local_homelab.json configures own_nas_cabin_save_urls (strictly the owner's own :18988 cabin),
+    automatically pushes any newly changed v2rayN subscription URL to Dual-TrueNAS with zero manual copy-paste."""
+    u = (sub_url or "").strip()
+    if not u.startswith(("https://", "http://")):
+        return False
+    hl = load_homelab_cfg()
+    urls = [x.strip() for x in (hl.get("own_nas_cabin_save_urls") or []) if isinstance(x, str) and x.strip().startswith("http")]
+    if not urls:
+        return False
+    sub_hash = hashlib.sha256(u.encode("utf-8")).hexdigest()[:16]
+    if cfg.get("last_synced_nas_sub_hash") == sub_hash:
+        return True
+    body = urllib.parse.urlencode({"sub_url": u}).encode("utf-8")
+    any_ok = False
+    for target_u in urls:
+        try:
+            req = urllib.request.Request(target_u, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+            resp = DIRECT_OPENER.open(req, timeout=4.0)
+            if resp.status in (200, 302, 303):
+                any_ok = True
+        except urllib.error.HTTPError as he:
+            if he.code in (302, 303):
+                any_ok = True
+        except Exception:
+            continue
+    if any_ok:
+        cfg["last_synced_nas_sub_hash"] = sub_hash
+        save_local_cfg(cfg)
+    return any_ok
+
+
 def discover_daily_sub_url_in_v2rayn(v2_dir: str) -> str:
     cfg = load_local_cfg()
-    if cfg.get("daily_v2rayn_sub_url"):
-        return cfg["daily_v2rayn_sub_url"]
-    db_p = os.path.join(v2_dir, "guiConfigs", "guiNDB.db")
-    if os.path.isfile(db_p):
+    db_p = os.path.join(v2_dir, "guiConfigs", "guiNDB.db") if v2_dir else ""
+    if db_p and os.path.isfile(db_p):
         try:
-            con = sqlite3.connect(db_p)
-            cur = con.cursor()
-            cur.execute("SELECT Url FROM SubItem WHERE Enabled=1 AND Url LIKE 'https://%' ORDER BY AutoUpdateInterval DESC LIMIT 1")
-            row = cur.fetchone()
-            con.close()
-            if row and row[0]:
-                cfg["daily_v2rayn_sub_url"] = row[0].strip()
-                save_local_cfg(cfg)
-                return cfg["daily_v2rayn_sub_url"]
+            db_mt = int(os.path.getmtime(db_p))
         except Exception:
-            pass
-    return ""
+            db_mt = 0
+        if (not cfg.get("daily_v2rayn_sub_url")) or (cfg.get("v2rayn_guindb_mtime") != db_mt):
+            try:
+                con = sqlite3.connect(db_p)
+                cur = con.cursor()
+                cur.execute("SELECT Url FROM SubItem WHERE Enabled=1 AND Url LIKE 'https://%' ORDER BY UpdateTime DESC, AutoUpdateInterval DESC LIMIT 1")
+                row = cur.fetchone()
+                con.close()
+                if row and row[0]:
+                    live_u = row[0].strip()
+                    changed = (cfg.get("daily_v2rayn_sub_url") != live_u) or (cfg.get("v2rayn_guindb_mtime") != db_mt)
+                    cfg["daily_v2rayn_sub_url"] = live_u
+                    cfg["v2rayn_guindb_mtime"] = db_mt
+                    if changed:
+                        save_local_cfg(cfg)
+            except Exception:
+                pass
+    cur_u = cfg.get("daily_v2rayn_sub_url", "")
+    if cur_u:
+        sync_sub_url_to_own_nas_cabins(cur_u, cfg)
+    return cur_u
 
 
 def ensure_velocore_headless():
@@ -643,6 +686,8 @@ def ensure_velocore_headless():
         api_alive = False
 
     if api_alive and (not want_sig or cur_sig == want_sig):
+        if v2_dir:
+            discover_daily_sub_url_in_v2rayn(v2_dir)
         return True
 
     if not v_exe or not v_conf:

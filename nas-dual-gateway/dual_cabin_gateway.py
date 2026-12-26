@@ -104,12 +104,21 @@ def mask_sub_url(url: str) -> str:
         return u[:18] + "..."
 
 
+def extract_clean_sub_url(raw_text: str) -> str:
+    """Extracts clean https:// or http:// subscription URL even if user pastes surrounding WeChat/tutorial text."""
+    s = (raw_text or "").strip()
+    if not s:
+        return ""
+    m = re.search(r"https?://[^\s\"'<>，。；！）)】\]]+", s)
+    return m.group(0).strip() if m else s
+
+
 def validate_sub_url(url: str) -> bool:
     u = (url or "").strip()
     if not u:
         return False
     p = urllib.parse.urlparse(u)
-    return p.scheme in ("http", "https") and bool(p.netloc) and not any(c in u for c in ("\r", "\n", '"', "'"))
+    return p.scheme in ("http", "https") and bool(p.netloc) and not any(c in u for c in ("\r", "\n", '"', "'", " "))
 
 
 def build_mihomo_cabin_yaml(sub_url: str, mixed_port: int, controller_port: int, extra_proxies=None) -> str:
@@ -405,10 +414,10 @@ class IsolatedCabinRuntime:
             return {"status": "starting", "node": "内核正在启动或拉取订阅...", "count": 0}
 
     def update_subscription(self, new_sub_url: str, extra_ip: str = "", extra_label: str = "", propagate_peer: bool = True) -> tuple:
-        u = (new_sub_url or "").strip()
+        u = extract_clean_sub_url(new_sub_url)
         st = self.get_state()
         if u and not validate_sub_url(u):
-            return False, "订阅链接格式不正确（需以 https:// 或 http:// 开头）"
+            return False, "未识别到有效的订阅链接（请粘贴以 https:// 或 http:// 开头的机场订阅网址）"
         if u:
             st["sub_url"] = u
         if extra_ip:
@@ -887,8 +896,16 @@ def make_cabin_web_handler(cabin: IsolatedCabinRuntime):
 
   <div class="card">
     <h2>⚙️ 绑定 / 更换我自己的机场订阅 & 添加我的新设备白名单</h2>
+    <div class="kv" style="margin-bottom:12px;">
+      <div class="kv-lbl" style="color:#38BDF8;font-weight:700;margin-bottom:6px;">📌 什么是「订阅链接」？10 秒钟在这 3 个地方任选其一复制即可：</div>
+      <div style="font-size:12.5px;color:#CBD5E1;line-height:1.65;">
+        1️⃣ <b>机场官网后台</b>：登录你买流量的网站首页 ➔ 点<b>「一键订阅」</b>➔ 点<b>「复制订阅地址 / 复制 Clash 订阅」</b>（复制出来是一串 <code>https://...</code> 网址）。<br>
+        2️⃣ <b>电脑已装 v2rayN</b>：打开 v2rayN ➔ 点顶部<b>「订阅分组 → 订阅分组设置」</b>➔ 双击正在用的那一行 ➔ 复制里面的<b>「可选地址 (Url)」</b>。<br>
+        3️⃣ <b>电脑已装 Clash Verge</b>：点左侧<b>「订阅」</b>➔ 右键正在用的卡片点<b>「编辑信息」</b>➔ 复制里面的<b>「远程链接」</b>。
+      </div>
+    </div>
     <form method="POST" action="/save">
-      <input class="inp" type="url" name="sub_url" placeholder="在此粘贴你自己的 Clash / V2Ray 机场订阅链接 (https://...)" />
+      <input class="inp" type="text" name="sub_url" placeholder="直接粘贴你的订阅链接（哪怕连带整段中文提示一起粘贴也能自动提取 https://...）" />
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
         <input class="inp" style="flex:1 1 180px;" type="text" name="extra_ip" placeholder="可选：新增我的设备 Tailscale IP (100.x.x.x)" />
         <input class="inp" style="flex:1 1 180px;" type="text" name="extra_label" placeholder="可选：设备备注名 (如 我的新手机)" />

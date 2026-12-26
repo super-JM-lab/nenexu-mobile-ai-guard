@@ -112,8 +112,9 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertIn("DOMAIN,wifi.hihonor.com,DIRECT", yaml_empty)
             self.assertNotIn("my_cloud_us", yaml_empty)
 
-            ok, _ = c_fr.update_subscription("https://example.com/sub/partner-own", propagate_peer=False)
+            ok, _ = c_fr.update_subscription("【某机场】您的专属订阅：https://example.com/sub/partner-own 请勿外泄", propagate_peer=False)
             self.assertTrue(ok)
+            self.assertEqual(c_fr.get_state()["sub_url"], "https://example.com/sub/partner-own")
             yaml_sub = c_fr.build_universal_client_yaml()
             self.assertIn("my_cloud_us:", yaml_sub)
             self.assertIn("https://example.com/sub/partner-own", yaml_sub)

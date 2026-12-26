@@ -302,6 +302,51 @@ class TestBootDriftGuard(unittest.TestCase):
             self.assertLessEqual(logs["total_count"], 500)
             self.assertEqual(logs["events"][0]["event"], "EV_509")
 
+    def test_v2rayn_account_change_auto_syncs_to_own_nas_cabins(self):
+        import sqlite3
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            v2_dir = os.path.join(td, "v2rayN")
+            os.makedirs(os.path.join(v2_dir, "guiConfigs"), exist_ok=True)
+            db_p = os.path.join(v2_dir, "guiConfigs", "guiNDB.db")
+            con = sqlite3.connect(db_p)
+            con.execute("CREATE TABLE SubItem (Id TEXT, Url TEXT, Enabled INTEGER, AutoUpdateInterval INTEGER, UpdateTime INTEGER)")
+            con.execute("INSERT INTO SubItem VALUES ('1', 'https://example.com/sub/old-acct', 1, 60, 100)")
+            con.commit()
+            con.close()
+
+            cfg_p = os.path.join(td, "local_daily_selector.json")
+            hl_p = os.path.join(td, "local_homelab.json")
+            with open(hl_p, "w", encoding="utf-8") as f:
+                f.write('{"own_nas_cabin_save_urls": ["http://100.64.0.10:18988/save"]}')
+
+            pushed = []
+            class _Resp:
+                status = 200
+            def _fake_open(req, timeout=4.0):
+                pushed.append(req.data.decode("utf-8"))
+                return _Resp()
+
+            with mock.patch.object(self.mod, "LOCAL_CFG_FILE", cfg_p), \
+                 mock.patch.object(self.mod, "HOMELAB_CFG_FILE", hl_p), \
+                 mock.patch.object(self.mod.DIRECT_OPENER, "open", side_effect=_fake_open):
+                u1 = self.mod.discover_daily_sub_url_in_v2rayn(v2_dir)
+                self.assertEqual(u1, "https://example.com/sub/old-acct")
+                self.assertEqual(len(pushed), 1)
+
+                # Simulate user replacing or adding a newer account inside v2rayN
+                con = sqlite3.connect(db_p)
+                con.execute("INSERT INTO SubItem VALUES ('2', 'https://example.com/sub/new-acct', 1, 60, 200)")
+                con.commit()
+                con.close()
+                os.utime(db_p, (os.path.getmtime(db_p) + 5, os.path.getmtime(db_p) + 5))
+
+                u2 = self.mod.discover_daily_sub_url_in_v2rayn(v2_dir)
+                self.assertEqual(u2, "https://example.com/sub/new-acct")
+                self.assertEqual(len(pushed), 2)
+                self.assertIn("new-acct", pushed[-1])
+
 
 if __name__ == "__main__":
     unittest.main()
