@@ -451,8 +451,39 @@ class IsolatedCabinRuntime:
         ph, pp = pri.split(":", 1)
         sh, sp = sec.split(":", 1)
         owner = st.get("owner_label", "专属舱")
-        return f"""# NENEXU 双地 TrueNAS 24x7 常驻独立舱客户端配置 ({owner})
-# 本配置仅连接你自己的专属隔离舱 ({pri} 主 / {sec} 备)，完全独立计费、关笔记本永不断网
+        sub_url = (st.get("sub_url") or "").strip()
+        has_sub = validate_sub_url(sub_url)
+        safe_sub_json = json.dumps(sub_url, ensure_ascii=False) if has_sub else '""'
+
+        provider_block = ""
+        cloud_group_block = ""
+        fallback_chain = '      - "⚡ 双地NAS智能就近择优"'
+        if has_sub:
+            provider_block = f"""proxy-providers:
+  my_cloud_us:
+    type: http
+    url: {safe_sub_json}
+    interval: 3600
+    path: ./providers/my_cloud_us.yaml
+    filter: "(?i)(美国|US|United States|America|AT&T|Verizon|LA|Seattle|San Jose)"
+    health-check:
+      enable: true
+      url: "https://www.gstatic.com/generate_204"
+      interval: 120
+"""
+            cloud_group_block = """  - name: "☁️ 个人订阅云端直连兜底 (免组网漫游)"
+    type: url-test
+    use:
+      - my_cloud_us
+    url: "https://www.gstatic.com/generate_204"
+    interval: 60
+    tolerance: 60
+    lazy: true
+"""
+            fallback_chain += '\n      - "☁️ 个人订阅云端直连兜底 (免组网漫游)"'
+
+        return f"""# NENEXU 双地 TrueNAS 24x7 常驻独立舱 · 全国/全球出差零感漫游配置 ({owner})
+# 双地 NAS 自动测速就近择优 ({pri} / {sec}) + 个人订阅云端直连兜底（安卓 5G/外地酒店单 VPN 零断连）
 mixed-port: 7890
 allow-lan: false
 mode: rule
@@ -460,6 +491,15 @@ log-level: warning
 ipv6: false
 unified-delay: true
 tcp-concurrent: true
+tun:
+  enable: true
+  stack: mixed
+  auto-route: true
+  auto-detect-interface: true
+  mtu: 1360
+  dns-hijack:
+    - any:53
+    - tcp://any:53
 dns:
   enable: true
   ipv6: false
@@ -476,50 +516,80 @@ dns:
     - "+.msftncsi.com"
     - "connectivitycheck.gstatic.com"
     - "connectivitycheck.android.com"
+    - "connectivitycheck.platform.hicloud.com"
+    - "wifi.hihonor.com"
+    - "captive.apple.com"
     - "connect.rom.miui.com"
-  default-nameserver: [223.5.5.5, 119.29.29.29]
-  nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
-proxies:
-  - {{name: "🏦 首选常驻NAS网关 ({ph})", type: socks5, server: {ph}, port: {int(pp)}, udp: false}}
-  - {{name: "🏦 异地热备NAS网关 ({sh})", type: socks5, server: {sh}, port: {int(sp)}, udp: false}}
+    - "+.neverssl.com"
+  default-nameserver: [223.5.5.5, 119.29.29.29, 1.1.1.1]
+  nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query", "https://1.1.1.1/dns-query"]
+{provider_block}proxies:
+  - {{name: "🏦 常驻NAS网关A ({ph})", type: socks5, server: {ph}, port: {int(pp)}, udp: false}}
+  - {{name: "🏦 常驻NAS网关B ({sh})", type: socks5, server: {sh}, port: {int(sp)}, udp: false}}
 proxy-groups:
-  - name: "🤖 双地常驻AI自动容灾"
+  - name: "⚡ 双地NAS智能就近择优"
+    type: url-test
+    url: "https://www.gstatic.com/generate_204"
+    interval: 25
+    tolerance: 45
+    timeout: 2200
+    lazy: false
+    proxies:
+      - "🏦 常驻NAS网关A ({ph})"
+      - "🏦 常驻NAS网关B ({sh})"
+{cloud_group_block}  - name: "🤖 双地常驻AI智能漫游"
     type: fallback
     url: "https://www.gstatic.com/generate_204"
     interval: 20
     timeout: 2200
     lazy: false
     proxies:
-      - "🏦 首选常驻NAS网关 ({ph})"
-      - "🏦 异地热备NAS网关 ({sh})"
+{fallback_chain}
   - name: "🌏 日常海外选路"
     type: select
     proxies:
-      - "🤖 双地常驻AI自动容灾"
+      - "🤖 双地常驻AI智能漫游"
       - "DIRECT"
 rules:
+  # 酒店 / 机场 / 高铁公共 Wi-Fi Portal 认证弹窗置顶直连放行
+  - "DOMAIN,connectivitycheck.gstatic.com,DIRECT"
+  - "DOMAIN,connectivitycheck.android.com,DIRECT"
+  - "DOMAIN,connectivitycheck.platform.hicloud.com,DIRECT"
+  - "DOMAIN,wifi.hihonor.com,DIRECT"
+  - "DOMAIN,captive.apple.com,DIRECT"
+  - "DOMAIN,connect.rom.miui.com,DIRECT"
   - "DOMAIN-SUFFIX,msftconnecttest.com,DIRECT"
   - "DOMAIN-SUFFIX,msftncsi.com,DIRECT"
+  - "DOMAIN-SUFFIX,neverssl.com,DIRECT"
   - "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"
   - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"
+  - "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve"
   - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
   - "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"
   - "DOMAIN-SUFFIX,nenexu.com,DIRECT"
-  - "DOMAIN-SUFFIX,openai.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,chatgpt.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,oaistatic.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,gemini.google.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,aistudio.google.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,googleapis.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,google.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,gstatic.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,muse.ai,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,meta.ai,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,metaaivm.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,auth.meta.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,anthropic.com,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,claude.ai,🤖 双地常驻AI自动容灾"
-  - "DOMAIN-SUFFIX,ai,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,openai.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,chatgpt.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,oaistatic.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,oaiusercontent.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,gemini.google.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,aistudio.google.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,generativelanguage.googleapis.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,googleapis.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,google.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,gstatic.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,muse.ai,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,meta.ai,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,metaaivm.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,hatch-api.meta.ai,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,auth.meta.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,rupload.facebook.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,anthropic.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,claude.ai,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,grok.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,perplexity.ai,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,cursor.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,ai,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,github.com,🌏 日常海外选路"
   - "DOMAIN-SUFFIX,youtube.com,🌏 日常海外选路"
   - "DOMAIN-SUFFIX,googlevideo.com,🌏 日常海外选路"

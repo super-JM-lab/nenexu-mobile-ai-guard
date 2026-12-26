@@ -82,6 +82,43 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertLessEqual(len(snap["rows"]), self.mod.MAX_DEVICES_PER_DAY + 1)
             self.assertEqual(snap["today_sum"], 80 * 1024)
 
+    def test_universal_client_yaml_roaming_and_cloud_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.mod.BASE_DIR = td
+            gcfg = {
+                "node_name": "GZ-TrueNAS",
+                "bind_ips": ["127.0.0.1"],
+                "admin_ips": ["100.64.1.1"],
+                "cabins": {
+                    "friend": {
+                        "title": "Friend Cabin",
+                        "owner_label": "Partner",
+                        "web_port": 28988,
+                        "relay_port": 28989,
+                        "mihomo_port": 32808,
+                        "controller_port": 32813,
+                        "primary_gateway": "100.64.0.10:28989",
+                        "secondary_gateway": "100.64.0.20:28989",
+                        "initial_sub_url": "",
+                        "allowed_devices": {"100.64.2.1": "Partner-PC"},
+                    }
+                },
+            }
+            c_fr = self.mod.IsolatedCabinRuntime(gcfg, "friend")
+            yaml_empty = c_fr.build_universal_client_yaml()
+            self.assertIn("type: url-test", yaml_empty)
+            self.assertIn("tolerance: 45", yaml_empty)
+            self.assertIn("mtu: 1360", yaml_empty)
+            self.assertIn("DOMAIN,wifi.hihonor.com,DIRECT", yaml_empty)
+            self.assertNotIn("my_cloud_us", yaml_empty)
+
+            ok, _ = c_fr.update_subscription("https://example.com/sub/partner-own", propagate_peer=False)
+            self.assertTrue(ok)
+            yaml_sub = c_fr.build_universal_client_yaml()
+            self.assertIn("my_cloud_us:", yaml_sub)
+            self.assertIn("https://example.com/sub/partner-own", yaml_sub)
+            self.assertIn("☁️ 个人订阅云端直连兜底 (免组网漫游)", yaml_sub)
+
 
 if __name__ == "__main__":
     unittest.main()
