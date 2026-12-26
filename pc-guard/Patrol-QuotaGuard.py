@@ -758,6 +758,10 @@ def ensure_velocore_headless():
                         set_velocore_proxy(target_restore)
                     except Exception:
                         pass
+                try:
+                    sever_stale_browser_ai_conns()
+                except Exception:
+                    pass
                 return True
             except Exception:
                 continue
@@ -1112,6 +1116,19 @@ def probe_daily_real_exit(strict_google_ai: bool = True):
                         colo = f"{colo}|{region}|{org}" if colo else f"{region}|{org}"
                 except Exception:
                     pass
+                # Use a non-redirecting probe on https://www.google.com/ first so HK-redirected ("送港") US IPs
+                # (HTTP 302 -> www.google.com.hk / pref=hkredirect, which trigger Gemini error 1060) are caught immediately!
+                class _NoRedir(urllib.request.HTTPRedirectHandler):
+                    def redirect_request(self, req, fp, code, msg, headers, newurl):
+                        return None
+                op_nr = urllib.request.build_opener(px, _NoRedir())
+                try:
+                    nr_resp = op_nr.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": CHROME_PROBE_UA}), timeout=4.5)
+                    nr_loc = ""
+                except urllib.error.HTTPError as he:
+                    nr_loc = str(he.headers.get("Location") or "").lower()
+                    if any(bad_tok in nr_loc for bad_tok in ("google.com.hk", "pref=hkredirect", "google.cn")):
+                        return ip, "GOOGLE_HK_REDIRECT_POISONED", colo
                 g_resp = op.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": CHROME_PROBE_UA}), timeout=4.8)
                 g_host = (urllib.parse.urlparse(g_resp.geturl()).hostname or "").lower()
                 if g_resp.status not in (200, 204):
@@ -1419,11 +1436,19 @@ def sever_stale_browser_ai_conns():
         dst_ip = (md.get("destinationIP") or "").lower()
         proc_raw = md.get("process") or md.get("processPath") or ""
         proc = os.path.basename(proc_raw).lower()
-        if any(bad_k in chains_s for bad_k in ("1061sk", "1060sk", "1072原生")) or (
-            proc in ("msedge.exe", "chrome.exe", "brave.exe", "antigravity.exe", "language_server.exe", "language_server_windows_x64.exe")
+        if any(bad_k in chains_s for bad_k in ("1061sk", "1060sk", "1072原生", "TrueNAS-24x7")) or (
+            proc in (
+                "msedge.exe", "chrome.exe", "brave.exe", "firefox.exe",
+                "antigravity.exe", "language_server.exe", "language_server_windows_x64.exe",
+                "gemini.exe", "chatgpt.exe", "codex.exe",
+            )
             and (
-                any(k in host for k in ("gemini.google.com", "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "clients6.google.com"))
-                or dst_ip.startswith("62.204.")
+                any(k in host for k in (
+                    "gemini.google.com", "gemini.google", "google.com", "googleapis.com",
+                    "gstatic.com", "googleusercontent.com", "clients6.google.com",
+                    "chatgpt.com", "openai.com", "muse.ai", "meta.ai", "metaaivm.com",
+                ))
+                or any(dst_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
             )
         ):
             mihomo_pipe_request("DELETE", f"/connections/{cid}")

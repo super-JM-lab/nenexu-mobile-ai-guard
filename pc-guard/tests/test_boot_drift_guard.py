@@ -352,6 +352,13 @@ class TestBootDriftGuard(unittest.TestCase):
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS26383 Baxet Group Inc."))
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS19318 Interserver, Inc"))
 
+    def test_unified_ai_safety_verifier_has_zero_private_ips(self):
+        v_path = os.path.join(REPO_ROOT, "pc-guard", "verify_unified_ai_safety.py")
+        src = open(v_path, encoding="utf-8").read()
+        import re
+        leaks = re.findall(r"\b100\.(?!64\.)\d{1,3}\.\d{1,3}\.\d{1,3}\b", src)
+        self.assertEqual(leaks, [])
+
 
 if __name__ == "__main__":
     unittest.main()
