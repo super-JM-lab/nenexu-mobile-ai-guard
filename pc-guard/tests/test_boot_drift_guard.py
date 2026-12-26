@@ -194,6 +194,114 @@ class TestBootDriftGuard(unittest.TestCase):
             self.assertIn(("DELETE", "/connections/c-dead-muse"), calls)
             self.assertNotIn(("DELETE", "/connections/c-healthy-daily"), calls)
 
+    def test_strict_route_drift_triggers_stage2_heal(self):
+        homelab = {"enable_cn_homelab": True, "cn_pure_proxy": {"name": "GZ-Pure"}}
+
+        def fake_query(path):
+            if path == "/proxies":
+                return self._base_proxies(include_douyin=True, include_gz_auto=True)
+            if path == "/configs":
+                # On VeloCore (:30808) dual-kernel hosts, uncalibrated strict-route=True starves velocore.exe
+                return {"tun": {"enable": True, "strict-route": True, "exclude-interface": []}}
+            if path == "/rules":
+                return self._base_rules(dy_proxy="Douyin-Video", ts_proxy="TS-Direct")
+            return {}
+
+        with mock.patch.object(self.mod, "query_mihomo_pipe", side_effect=fake_query), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value=homelab), \
+             mock.patch("os.path.isfile", return_value=True), \
+             mock.patch("subprocess.run") as run_mock:
+            ok = self.mod.ensure_mihomo_3lane_guard()
+            self.assertTrue(ok)
+            self.assertEqual(run_mock.call_count, 1)
+
+    def test_local_wan_disconnect_preserves_us_node_affinity_without_rotation(self):
+        saved_cfgs = []
+        base_cfg = {
+            "selected_daily_mode": "auto",
+            "selected_daily_name": "美国1083原生优化-清",
+            "selected_daily_loc": "US",
+            "selected_daily_exit_ip": "99.49.252.38",
+            "last_health_check_ts": 0.0,
+            "fail_streak": 0,
+        }
+
+        with mock.patch.object(self.mod, "sync_tailscale_exitnode_mode"), \
+             mock.patch.object(self.mod, "ensure_mihomo_3lane_guard", return_value=True), \
+             mock.patch.object(self.mod, "load_local_cfg", return_value=dict(base_cfg)), \
+             mock.patch.object(self.mod, "save_local_cfg", side_effect=lambda c: saved_cfgs.append(dict(c))), \
+             mock.patch.object(self.mod, "ensure_velocore_headless", return_value=True), \
+             mock.patch.object(self.mod.DIRECT_OPENER, "open") as open_mock, \
+             mock.patch.object(self.mod, "query_mihomo_pipe", return_value={"now": "US-Workhorse-Auto"}), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=99999), \
+             mock.patch.object(self.mod, "_is_local_wan_online", return_value=False), \
+             mock.patch.object(self.mod, "promote_best_verified_us_node") as promote_mock, \
+             mock.patch("time.sleep"):
+            resp_m = mock.MagicMock()
+            resp_m.read.return_value = b'{"proxies":{"proxy":{"now":"\xe7\xbe\x8e\xe5\x9b\xbd1083\xe5\x8e\x9f\xe7\x94\x9f\xe4\xbc\x98\xe5\x8c\x96-\xe6\xb8\x85"},"\xe7\xbe\x8e\xe5\x9b\xbd1083\xe5\x8e\x9f\xe7\x94\x9f\xe4\xbc\x98\xe5\x8c\x96-\xe6\xb8\x85":{"type":"Masque"}}}'
+            open_mock.return_value = resp_m
+            chosen = self.mod.guard_us_pool_high_inertia()
+            self.assertEqual(chosen, "美国1083原生优化-清")
+            self.assertEqual(promote_mock.call_count, 0)
+            self.assertTrue(saved_cfgs and saved_cfgs[-1]["fail_streak"] == 0)
+
+    def test_expired_residential_dead_handshake_bytes_not_counted_as_001mb_quota(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            ledger_p = os.path.join(td, "pc_lane_ledger.json")
+            bb_p = os.path.join(td, "network_blackbox.jsonl")
+            today = self.mod.hk_now_str("%Y-%m-%d")
+            init_state = {
+                "lanes_bytes": {"ATT-Residential": 13152, "US-Workhorse": 104857600, "DIRECT": 0, "OTHER": 0},
+                "procs_bytes": {"Muse.Root.exe → hatch-api.meta.ai|ATT-Residential": 13152},
+                "daily_history": {
+                    today: {
+                        "att_bytes": 13152,
+                        "workhorse_bytes": 104857600,
+                        "direct_bytes": 0,
+                        "procs": {"Muse.Root.exe → hatch-api.meta.ai|ATT-Residential": 13152},
+                    }
+                },
+                "seen_conns": {},
+                "quota_cache": {"ok": True, "is_expired": True, "alert_tier": "expired", "sub_http_code": 404, "expire_ts": 1700000000},
+            }
+            with open(ledger_p, "w", encoding="utf-8") as wf:
+                import json
+                json.dump(init_state, wf)
+
+            fake_conns = {
+                "connections": [
+                    {
+                        "id": "dead-tls-clienthello",
+                        "upload": 517,
+                        "download": 0,
+                        "chains": ["美国 AT&T 12.104.4.152 · 主线", "ATT-Residential"],
+                        "metadata": {"process": "Claude.exe", "host": "claude.ai"},
+                    }
+                ]
+            }
+            with mock.patch.object(self.mod, "PANEL_DIR", td), \
+                 mock.patch.object(self.mod, "LEDGER_FILE", ledger_p), \
+                 mock.patch.object(self.mod, "BLACKBOX_LOG_FILE", bb_p), \
+                 mock.patch.object(self.mod, "query_mihomo_pipe", return_value=fake_conns), \
+                 mock.patch.object(self.mod, "ensure_clash_verge_running", return_value=True):
+                snap = self.mod.update_ledger_snapshot(fast_ui_only=True)
+                self.assertEqual(snap["today_att_mb"], 0.0)
+                self.assertEqual(snap["total_att_mb"], 0.0)
+                logs = self.mod.read_network_blackbox_events(limit=10, log_path=bb_p)
+                self.assertGreaterEqual(logs["total_count"], 1)
+                self.assertEqual(logs["events"][0]["event"], "PHANTOM_EXPIRED_HANDSHAKE_CLEANED")
+
+    def test_blackbox_log_bounded_cap_and_wan_disconnect_recovery_recording(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            bb_p = os.path.join(td, "network_blackbox.jsonl")
+            for i in range(510):
+                self.mod.append_network_blackbox_event(f"EV_{i}", "INFO", f"msg {i}", log_path=bb_p)
+            logs = self.mod.read_network_blackbox_events(limit=20, log_path=bb_p)
+            self.assertLessEqual(logs["total_count"], 500)
+            self.assertEqual(logs["events"][0]["event"], "EV_509")
+
 
 if __name__ == "__main__":
     unittest.main()

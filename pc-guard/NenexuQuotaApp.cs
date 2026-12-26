@@ -68,10 +68,10 @@ namespace NenexuWpfDashboard
         private static ComboBox cmbDailyNodes;
         private static ProgressBar barPool;
         private static StackPanel listDaily, listProcs;
-        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnRepair;
+        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnNetLog, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.29");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.4.30");
         private static string lastAckExpiryUid = "";
         private static bool expiryPopupShowing = false;
         private static bool isBusy = false;
@@ -91,8 +91,8 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量看板 v2.4.29 · 精准去重归因版 (Ctrl+Alt+Q)'
-        Width='1060' Height='795' MinWidth='920' MinHeight='640'
+        Title='NENEXU 200G 流量管家 v2.4.30 · 全链防漏与断连自愈版 (Ctrl+Alt+Q)'
+        Width='1100' Height='805' MinWidth='960' MinHeight='650'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
         FontFamily='Microsoft YaHei UI' TextOptions.TextFormattingMode='Display' UseLayoutRounding='True'>
@@ -288,12 +288,15 @@ namespace NenexuWpfDashboard
                             Background='#0D9488' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
                 </StackPanel>
                 <StackPanel Grid.Column='1' Orientation='Horizontal' HorizontalAlignment='Right'>
-                    <Button Name='BtnClaudeWeb' Content='打开 Claude 防漏专窗' Padding='13,8' Margin='0,0,10,0'
-                            Background='#059669' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                    <Button Name='BtnClaudeCli' Content='打开 Claude Code 终端' Padding='13,8' Margin='0,0,10,0'
-                            Background='#2563EB' Foreground='White' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
-                    <Button Name='BtnRepair' Content='一键自检修复' Padding='13,8'
-                            Background='#334155' Foreground='#E2E8F0' FontSize='12.5' BorderThickness='0' Cursor='Hand'/>
+                    <Button Name='BtnNetLog' Content='📜 断连与修复日志' Padding='11,8' Margin='0,0,8,0'
+                            Background='#475569' Foreground='#F8FAFC' FontSize='12' FontWeight='Bold' BorderThickness='0' Cursor='Hand'
+                            ToolTip='查看断网前快照、断网锁 IP 记录、恢复后自检及全链路自愈黑匣子日志'/>
+                    <Button Name='BtnClaudeWeb' Content='打开 Claude 专窗' Padding='12,8' Margin='0,0,8,0'
+                            Background='#059669' Foreground='White' FontSize='12' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                    <Button Name='BtnClaudeCli' Content='Claude 终端' Padding='12,8' Margin='0,0,8,0'
+                            Background='#2563EB' Foreground='White' FontSize='12' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
+                    <Button Name='BtnRepair' Content='🛠️ 一键自检修复' Padding='13,8'
+                            Background='#334155' Foreground='#F8FAFC' FontSize='12.5' FontWeight='Bold' BorderThickness='0' Cursor='Hand'/>
                 </StackPanel>
             </Grid>
         </StackPanel>
@@ -734,9 +737,23 @@ namespace NenexuWpfDashboard
                 ? (Dictionary<string, object>)d["douyin_video"] : null;
             ApplyDouyinUi(dy);
 
+            var gs = (d.ContainsKey("guard_status") && d["guard_status"] is Dictionary<string, object>)
+                ? (Dictionary<string, object>)d["guard_status"] : null;
+            int bbCount = gs != null ? (int)GetDbl(gs, "blackbox_count", 0) : 0;
+            int deadBlockedB = gs != null ? (int)GetDbl(gs, "blocked_dead_resi_bytes", 0) : 0;
+
+            if (btnNetLog != null)
+            {
+                btnNetLog.Content = bbCount > 0 ? string.Format("📜 断连日志({0})", bbCount) : "📜 断连与修复日志";
+            }
+            if (deadBlockedB > 0 && txtTodayAttSub != null)
+            {
+                txtTodayAttSub.Text = string.Format("本机累计扣额：{0}（已自动剔除到期死线握手探测 {1:0.00} KB · 0真实消耗）", FmtMB(totalAtt), deadBlockedB / 1024.0);
+            }
+
             txtFooterStatus.Text = sysOk
-                ? string.Format("7898住宅: {0}  ·  7897美区: {1}", p7898, p7897)
-                : string.Format("7898住宅: {0}  ·  系统代理待修复: {1}", p7898, sysProxy);
+                ? string.Format("7898住宅: {0}  ·  7897美区: {1}  ·  断网锁IP与自愈黑匣子: 守护中", p7898, p7897)
+                : string.Format("7898住宅: {0}  ·  系统代理待修复: {1}  ·  点右侧一键自检修复", p7898, sysProxy);
             txtFooterStatus.Foreground = sysOk ? BrushHex("#94A3B8") : BrushHex("#FBBF24");
 
             listDaily.Children.Clear();
@@ -841,6 +858,120 @@ namespace NenexuWpfDashboard
             return false;
         }
 
+        private static string FormatBlackboxLogText(Dictionary<string, object> res)
+        {
+            if (res == null || !res.ContainsKey("events")) return "暂无网络断连或自愈记录。";
+            var arr = res["events"] as ArrayList;
+            if (arr == null || arr.Count == 0) return "暂无网络断连或自愈记录（后台守护进程每 12 秒巡航监控中）。";
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine(string.Format("=== NENEXU 全链路断网前/断网后自愈黑匣子日志 (共 {0} 条，倒序展示最新记录) ===", GetStr(res, "total_count", arr.Count.ToString())));
+            sb.AppendLine("日志文件: " + GetStr(res, "log_path", ""));
+            sb.AppendLine(new string('=', 86));
+            foreach (object item in arr)
+            {
+                var ev = item as Dictionary<string, object>;
+                if (ev == null) continue;
+                string ts = GetStr(ev, "ts", "");
+                string lvl = GetStr(ev, "level", "INFO");
+                string evName = GetStr(ev, "event", "");
+                string detail = GetStr(ev, "detail", "");
+                var pre = ev.ContainsKey("pre") ? (ev["pre"] as Dictionary<string, object>) : null;
+                var post = ev.ContainsKey("post") ? (ev["post"] as Dictionary<string, object>) : null;
+                sb.AppendLine(string.Format("[{0}] [{1}] {2}", ts, lvl, evName));
+                sb.AppendLine("  详情: " + detail);
+                if (pre != null && pre.Count > 0)
+                {
+                    sb.AppendLine(string.Format("  断前快照: WAN={0} | 美区出口={1}({2}) | Muse组={3} | 7897={4} | 30808={5}",
+                        GetStr(pre, "wan_online", "-"), GetStr(pre, "daily_ip", "-"), GetStr(pre, "daily_node", "-"),
+                        GetStr(pre, "muse_now", "-"), GetStr(pre, "p7897_alive", "-"), GetStr(pre, "velo_30808_alive", "-")));
+                }
+                if (post != null && post.Count > 0)
+                {
+                    sb.AppendLine(string.Format("  断后/恢复: WAN={0} | 美区出口={1}({2}) | AI通道={3} | 7897={4} | TUN={5}",
+                        GetStr(post, "wan_online", "-"), GetStr(post, "daily_ip", "-"), GetStr(post, "daily_node", "-"),
+                        GetStr(post, "muse_now", "-"), GetStr(post, "p7897_alive", "-"), GetStr(post, "tun_enable", "-")));
+                }
+                sb.AppendLine(new string('-', 86));
+            }
+            return sb.ToString();
+        }
+
+        private static void OpenNetworkBlackboxModal()
+        {
+            Window dlg = new Window
+            {
+                Title = "📜 NENEXU 全链路网络断连前/断连后与自动修复黑匣子日志",
+                Width = 880,
+                Height = 580,
+                Owner = win,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = BrushHex("#0F172A"),
+                Foreground = BrushHex("#F8FAFC"),
+                FontFamily = new FontFamily("Microsoft YaHei UI")
+            };
+            Grid root = new Grid { Margin = new Thickness(18) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            TextBlock hdr = new TextBlock
+            {
+                Text = "断网前状态快照 → 故障/切换触发原因 → 恢复后自愈验真回执（自动保留最近 500 条持久化记录）",
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                Foreground = BrushHex("#38BDF8"),
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            Grid.SetRow(hdr, 0);
+            root.Children.Add(hdr);
+
+            TextBox box = new TextBox
+            {
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = BrushHex("#090D16"),
+                Foreground = BrushHex("#E2E8F0"),
+                BorderBrush = BrushHex("#334155"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(12),
+                FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
+                FontSize = 12,
+                Text = "正在读取本地黑匣子日志..."
+            };
+            Grid.SetRow(box, 1);
+            root.Children.Add(box);
+
+            StackPanel bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            Button bReload = new Button { Content = "🔄 刷新日志", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 10, 0), Background = BrushHex("#0284C7"), Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.Bold, Cursor = System.Windows.Input.Cursors.Hand };
+            Button bCopy = new Button { Content = "📋 复制全部日志", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 10, 0), Background = BrushHex("#059669"), Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.Bold, Cursor = System.Windows.Input.Cursors.Hand };
+            Button bClose = new Button { Content = "关闭", Padding = new Thickness(16, 7, 16, 7), Background = BrushHex("#334155"), Foreground = Brushes.White, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand };
+
+            Action loadLogs = () =>
+            {
+                box.Text = "正在读取最新黑匣子记录...";
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Dictionary<string, object> logs = null;
+                    try { logs = RunPythonJson("--net-logs", 6000); } catch { }
+                    string txt = FormatBlackboxLogText(logs);
+                    dlg.Dispatcher.BeginInvoke(new Action(() => { box.Text = txt; }));
+                });
+            };
+            bReload.Click += (s, e) => loadLogs();
+            bCopy.Click += (s, e) => { try { Clipboard.SetText(box.Text ?? ""); MessageBox.Show(dlg, "已复制全部网络黑匣子日志到剪贴板。", "复制成功", MessageBoxButton.OK, MessageBoxImage.Information); } catch { } };
+            bClose.Click += (s, e) => dlg.Close();
+            bar.Children.Add(bReload);
+            bar.Children.Add(bCopy);
+            bar.Children.Add(bClose);
+            Grid.SetRow(bar, 2);
+            root.Children.Add(bar);
+
+            dlg.Content = root;
+            dlg.ContentRendered += (s, e) => loadLogs();
+            dlg.ShowDialog();
+        }
+
         [STAThread]
         public static int Main(string[] args)
         {
@@ -878,8 +1009,8 @@ namespace NenexuWpfDashboard
             if (File.Exists(ico)) win.Icon = new BitmapImage(new Uri(ico, UriKind.Absolute));
 
             txtTitle = (TextBlock)win.FindName("TxtTitle");
-            if (txtTitle != null) txtTitle.Text = "NENEXU 200G 流量管家 v" + AppVersion + " · 精准去重对账与美区容灾池";
-            win.Title = "NENEXU 200G 流量管家 v" + AppVersion + " · 精准去重归因版 (Ctrl+Alt+Q)";
+            if (txtTitle != null) txtTitle.Text = "NENEXU 200G 流量管家 v" + AppVersion + " · 全链防漏与断连自愈版";
+            win.Title = "NENEXU 200G 流量管家 v" + AppVersion + " · 全链防漏与断连自愈版 (Ctrl+Alt+Q)";
             bannerExpiryAlert = (Border)win.FindName("BannerExpiryAlert");
             txtExpiryBanner = (TextBlock)win.FindName("TxtExpiryBanner");
             try
@@ -911,6 +1042,7 @@ namespace NenexuWpfDashboard
             btnOnceHuman = (Button)win.FindName("BtnOnceHuman");
             btnClaudeWeb = (Button)win.FindName("BtnClaudeWeb");
             btnClaudeCli = (Button)win.FindName("BtnClaudeCli");
+            btnNetLog = (Button)win.FindName("BtnNetLog");
             btnRepair = (Button)win.FindName("BtnRepair");
 
             cmbDailyNodes.SelectionChanged += delegate { if (!suppressComboEvent) userSelectionDirty = true; };
@@ -945,28 +1077,36 @@ namespace NenexuWpfDashboard
                 Clipboard.SetText(cmd);
                 Process.Start("powershell.exe", "-NoExit -Command \"" + cmd + "\"");
             };
+            if (btnNetLog != null)
+            {
+                btnNetLog.Click += (s, e) => OpenNetworkBlackboxModal();
+            }
             btnRepair.Click += (s, e) =>
             {
                 if (repairRunning) return;
                 repairRunning = true;
                 btnRepair.IsEnabled = false;
-                txtSub.Text = "正在后台无损自检修复三车道分流与美区推荐池...";
+                btnRepair.Content = "🛠️ 全链修复中...";
+                txtSub.Text = "正在执行全链路深度自检修复（Clash + 美区池 + 防横跳分流 + Meta TUN + 真实出口验真）并写入黑匣子日志...";
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
+                    Dictionary<string, object> repRes = null;
                     try
                     {
-                        ProcessStartInfo psi = new ProcessStartInfo(PythonExe, "\"" + Path.Combine(PanelDir, "stage2_deploy_and_cutover.py") + "\"");
-                        psi.WorkingDirectory = PanelDir;
-                        psi.UseShellExecute = false;
-                        psi.CreateNoWindow = true;
-                        using (Process p = Process.Start(psi)) p.WaitForExit(15000);
+                        repRes = RunPythonJson("--deep-repair", 40000);
                     }
                     catch { }
                     win.Dispatcher.BeginInvoke(new Action(delegate
                     {
                         repairRunning = false;
                         btnRepair.IsEnabled = true;
+                        btnRepair.Content = "🛠️ 一键自检修复";
                         TriggerRefresh(true);
+                        if (repRes != null && repRes.ContainsKey("summary"))
+                        {
+                            string sumTxt = GetStr(repRes, "summary", "");
+                            MessageBox.Show(win, sumTxt + "\n\n（本次修复前/修复后完整快照已写入『📜 断连日志』）", "NENEXU 全链路自检修复完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                        }
                     }));
                 });
             };

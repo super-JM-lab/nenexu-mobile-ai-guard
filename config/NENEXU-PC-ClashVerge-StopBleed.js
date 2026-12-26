@@ -81,6 +81,7 @@ function main(config) {
     "strict-route": false,
     "auto-detect-interface": true,
     "dns-hijack": ["any:53", "tcp://any:53"],
+    "exclude-interface": ["Tailscale"],
     "route-exclude-address": [
       "100.64.0.0/10",
       "192.168.0.0/16",
@@ -273,7 +274,9 @@ function main(config) {
       name: "Muse-US-Auto",
       type: "fallback",
       url: "https://www.gstatic.com/generate_204",
-      interval: 90,
+      interval: 300,
+      timeout: 8000,
+      "max-failed-times": 3,
       lazy: false,
       proxies: Array.from(new Set([...attNodes, ...whNames])),
     },

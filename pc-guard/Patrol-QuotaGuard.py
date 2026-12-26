@@ -27,6 +27,8 @@ LEDGER_FILE = os.path.join(PANEL_DIR, "pc_lane_ledger.json")
 LOCAL_CFG_FILE = os.path.join(PANEL_DIR, "local_daily_selector.json")
 INSTALL_CFG_FILE = os.path.join(PANEL_DIR, "local_config.json")
 HOMELAB_CFG_FILE = os.path.join(PANEL_DIR, "local_homelab.json")
+BLACKBOX_LOG_FILE = os.path.join(PANEL_DIR, "network_blackbox.jsonl")
+MAX_BLACKBOX_ENTRIES = 500
 LH = "127." + "0.0.1"
 TZ_HK = datetime.timezone(datetime.timedelta(hours=8))
 CREATE_NO_WINDOW = 0x08000000
@@ -62,6 +64,62 @@ _LAST_CV_LAUNCH_TS = 0.0
 
 def hk_now_str(fmt="%Y-%m-%d %H:%M:%S"):
     return datetime.datetime.now(TZ_HK).strftime(fmt)
+
+
+def append_network_blackbox_event(
+    event: str,
+    level: str,
+    detail: str,
+    pre_state: dict = None,
+    post_state: dict = None,
+    log_path: str = None,
+) -> dict:
+    """Bounded persistent pre-/post-disconnect & self-heal blackbox network logger (`<=500` JSONL records)."""
+    target = log_path or BLACKBOX_LOG_FILE
+    rec = {
+        "ts": hk_now_str("%Y-%m-%d %H:%M:%S"),
+        "epoch": round(time.time(), 2),
+        "level": str(level or "INFO").upper(),
+        "event": str(event or "NET_EVENT"),
+        "detail": str(detail or ""),
+        "pre": dict(pre_state or {}),
+        "post": dict(post_state or {}),
+    }
+    line = json.dumps(rec, ensure_ascii=False)
+    try:
+        lines = []
+        if os.path.isfile(target):
+            with open(target, "r", encoding="utf-8", errors="replace") as rf:
+                lines = [ln.rstrip("\r\n") for ln in rf if ln.strip()]
+        lines.append(line)
+        if len(lines) > MAX_BLACKBOX_ENTRIES:
+            lines = lines[-400:]
+        tmp_p = target + ".tmp"
+        with open(tmp_p, "w", encoding="utf-8") as wf:
+            wf.write("\n".join(lines) + "\n")
+        os.replace(tmp_p, target)
+    except Exception:
+        pass
+    return rec
+
+
+def read_network_blackbox_events(limit: int = 80, log_path: str = None) -> dict:
+    target = log_path or BLACKBOX_LOG_FILE
+    items = []
+    total = 0
+    if os.path.isfile(target):
+        try:
+            with open(target, "r", encoding="utf-8", errors="replace") as rf:
+                raw_lines = [ln.strip() for ln in rf if ln.strip()]
+            total = len(raw_lines)
+            for ln in reversed(raw_lines[-max(1, min(int(limit or 80), MAX_BLACKBOX_ENTRIES)):]):
+                try:
+                    items.append(json.loads(ln))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+    return {"ok": True, "log_path": target, "total_count": total, "events": items}
 
 
 def load_json_file(path, default):
@@ -833,7 +891,7 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                             return (99999, 99999, nm, pt)
                         avg_ms = int(round((d1 + d2 + d3) / 3.0))
                         aff = (-50 if "1083" in nm else -35) if any(k in nm for k in my_pref) else 0
-                        bonus = (-18 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0) + aff
+                        bonus = (-65 if "原生" in nm else 0) + (-5 if pt.upper() == "MASQUE" else 0) + aff
                         return (avg_ms + bonus, avg_ms, nm, pt)
                     except Exception:
                         return (99999, 99999, nm, pt)
@@ -886,7 +944,7 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
         ms = probe_mihomo_single_node(nm, timeout_ms=2600)
         if ms >= 99999:
             return (99999, 99999, nm, pt)
-        bonus = -18 if "原生" in nm else 0
+        bonus = -65 if "原生" in nm else 0
         return (ms + bonus, ms, nm, pt)
 
     ranked_m = []
@@ -1501,11 +1559,17 @@ def ensure_mihomo_3lane_guard():
         return False
     px_map = px_data.get("proxies") or {}
     cfg_data = query_mihomo_pipe("/configs") or {}
-    tun_on = bool((cfg_data.get("tun") or {}).get("enable", False))
+    tun_obj = cfg_data.get("tun") or {}
+    tun_on = bool(tun_obj.get("enable", False))
+    uses_velo_bridge = "US-VeloCore-Bridge" in px_map
+    # On dual-kernel VeloCore (:30808) machines, `strict-route` MUST stay False so sing-tun WFP never starves velocore.exe!
+    strict_route_ok = (tun_obj.get("strict-route") is not True) if uses_velo_bridge else (tun_obj.get("strict-route") is not False)
     has_legacy_hijack = "NENEXU-Quota-Mode" in px_map or "NENEXU-Residential-Mode" in px_map
 
     homelab = load_homelab_cfg()
     enable_hl = bool(homelab.get("enable_cn_homelab", False))
+    if enable_hl and "exclude-interface" in tun_obj and "Tailscale" not in (tun_obj.get("exclude-interface") or []):
+        strict_route_ok = False
     has_cn_pure = enable_hl and isinstance(homelab.get("cn_pure_proxy"), dict) and bool((homelab.get("cn_pure_proxy") or {}).get("name"))
 
     required_groups = [
@@ -1557,7 +1621,7 @@ def ensure_mihomo_3lane_guard():
                     ts_net_rule_ok = True
             rules_ok = dy_proc_rule_ok and muse_vm_rule_ok and muse_cdn_rule_ok and msa_auth_rule_ok and ms_store_rule_ok and ts_net_rule_ok
 
-    if groups_ok and rules_ok and tun_on and not has_legacy_hijack:
+    if groups_ok and rules_ok and tun_on and strict_route_ok and not has_legacy_hijack:
         return True
 
     now = time.time()
@@ -1709,13 +1773,32 @@ def ensure_optional_homelab_hooks(state: dict):
     state["nas_shares_probed_ok"] = all_ready
 
 
+def _is_local_wan_online() -> bool:
+    """Distinguishes local Wi-Fi/WAN outages from upstream proxy node death so 100x local
+    disconnects NEVER increment `fail_streak` or rotate the pinned US exit IP (`99.49.252.38`)."""
+    for host, port, to_s in (("223.5.5.5", 443, 1.0), ("119.29.29.29", 53, 1.0), ("1.1.1.1", 443, 1.2)):
+        if _tcp_port_open(host, port, timeout=to_s):
+            return True
+    return False
+
+
 def sync_tailscale_exitnode_mode():
     active_ts_ip = get_tailscale_exit_state()
     if active_ts_ip:
         subprocess.run(["tailscale", "set", "--exit-node="], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=6)
-        mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": True, "stack": "gvisor", "auto-route": True, "auto-detect-interface": True}})
-        set_windows_sysproxy(True)
         homelab = load_homelab_cfg()
+        enable_hl = bool(homelab.get("enable_cn_homelab", False))
+        tun_patch = {
+            "enable": True,
+            "stack": "gvisor",
+            "auto-route": True,
+            "strict-route": False,
+            "auto-detect-interface": True,
+        }
+        if enable_hl or os.path.exists(r"C:\Program Files\Tailscale"):
+            tun_patch["exclude-interface"] = ["Tailscale"]
+        mihomo_pipe_request("PATCH", "/configs", {"tun": tun_patch})
+        set_windows_sysproxy(True)
         auto_cn_ips = set(homelab.get("tailscale_exit_auto_cn_ips") or [])
         cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "")
         if active_ts_ip in auto_cn_ips and cn_pure_name:
@@ -1774,15 +1857,23 @@ def guard_us_pool_high_inertia() -> str:
             now_ts = time.time()
             last_hc = float(cfg.get("last_health_check_ts", 0.0))
             last_geo_ts = float(cfg.get("last_google_geo_ts", 0.0))
-            if now_ts - last_hc >= 45.0:
-                d_ms = probe_velocore_single_node(velo_now, timeout_ms=3200)
+            if now_ts - last_hc >= 60.0:
+                d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
+                if d_ms >= 99999:
+                    time.sleep(0.8)
+                    d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
                 fail_streak = int(cfg.get("fail_streak", 0))
                 if d_ms >= 99999:
+                    if not _is_local_wan_online():
+                        # Local WAN/Wi-Fi is disconnected: preserve current node & IP affinity without rotating!
+                        cfg["last_health_check_ts"] = now_ts
+                        save_local_cfg(cfg)
+                        return velo_now
                     fail_streak += 1
                     cfg["fail_streak"] = fail_streak
                     cfg["last_health_check_ts"] = now_ts
                     save_local_cfg(cfg)
-                    if fail_streak >= 2:
+                    if fail_streak >= 4:
                         res = promote_best_verified_us_node(force_reprobe=True)
                         return res.get("underlying_node") or velo_now
                 else:
@@ -1814,14 +1905,15 @@ def guard_us_pool_high_inertia() -> str:
             return res.get("underlying_node") or m_now
         if saved_mode == "auto":
             now_ts = time.time()
-            if now_ts - _LAST_HEALTH_CHECK_TS >= 30.0:
+            if now_ts - _LAST_HEALTH_CHECK_TS >= 60.0:
                 _LAST_HEALTH_CHECK_TS = now_ts
-                if probe_mihomo_single_node(m_now, timeout_ms=3200) >= 99999:
-                    _ACTIVE_FAIL_STREAK += 1
-                    if _ACTIVE_FAIL_STREAK >= 2:
-                        res = promote_best_verified_us_node(force_reprobe=True)
-                        _ACTIVE_FAIL_STREAK = 0
-                        return res.get("underlying_node") or m_now
+                if probe_mihomo_single_node(m_now, timeout_ms=4500) >= 99999:
+                    if _is_local_wan_online():
+                        _ACTIVE_FAIL_STREAK += 1
+                        if _ACTIVE_FAIL_STREAK >= 4:
+                            res = promote_best_verified_us_node(force_reprobe=True)
+                            _ACTIVE_FAIL_STREAK = 0
+                            return res.get("underlying_node") or m_now
                 else:
                     _ACTIVE_FAIL_STREAK = 0
     return m_now or cfg.get("selected_daily_name", "美区智能池")
@@ -1945,6 +2037,34 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
 
     day_rec = daily.setdefault(today, {"att_bytes": 0, "workhorse_bytes": 0, "direct_bytes": 0, "procs": {}})
     day_procs = day_rec.setdefault("procs", {})
+    qcache_cur = state.get("quota_cache") if isinstance(state.get("quota_cache"), dict) else {}
+    resi_is_expired = bool(qcache_cur.get("is_expired", False))
+    backup_resi_cfg = load_json_file(os.path.join(PANEL_DIR, "backup_residential_nodes.json"), [])
+    has_backup_resi = bool(isinstance(backup_resi_cfg, list) and len(backup_resi_cfg) > 0)
+
+    # One-time forensic cleanup of phantom (<64KB) failed TLS ClientHello / SYN handshake bytes recorded while primary
+    # residential subscription was already expired & offline (0 real payload bytes downloaded, e.g. 13,152B = 0.01 MB).
+    if resi_is_expired and (not has_backup_resi) and not day_rec.get("expired_phantom_cleaned"):
+        old_att_b = int(day_rec.get("att_bytes", 0))
+        if 0 < old_att_b < 65536:
+            day_rec["blocked_dead_resi_bytes"] = int(day_rec.get("blocked_dead_resi_bytes", 0)) + old_att_b
+            day_rec["att_bytes"] = 0
+            lanes["ATT-Residential"] = max(0, int(lanes.get("ATT-Residential", 0)) - old_att_b)
+            stale_att_keys = [pk for pk in list(day_procs.keys()) if pk.endswith("|ATT-Residential") and int(day_procs.get(pk, 0)) < 65536]
+            for pk in stale_att_keys:
+                b_rm = int(day_procs.pop(pk, 0))
+                if pk in procs:
+                    procs[pk] = max(0, int(procs.get(pk, 0)) - b_rm)
+                    if procs[pk] == 0:
+                        procs.pop(pk, None)
+            day_rec["expired_phantom_cleaned"] = True
+            append_network_blackbox_event(
+                "PHANTOM_EXPIRED_HANDSHAKE_CLEANED",
+                "HEALED",
+                f"已核销住宅包到期离线后的 {old_att_b} B ({round(old_att_b / 1048576.0, 2):.2f} MB) 本地死连接 TLS ClientHello 握手探测字节（服务端 EOF 拒连、0 真实流量消耗）",
+                pre_state={"today_att_bytes": old_att_b, "resi_expired": True},
+                post_state={"today_att_bytes": 0, "blocked_dead_resi_bytes": day_rec["blocked_dead_resi_bytes"]},
+            )
 
     d = query_mihomo_pipe("/connections")
     if d and "connections" in d:
@@ -1954,7 +2074,9 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
             if not cid:
                 continue
             current_ids.add(cid)
-            tot = int(c.get("download", 0)) + int(c.get("upload", 0))
+            dl_b = int(c.get("download", 0))
+            ul_b = int(c.get("upload", 0))
+            tot = dl_b + ul_b
             prev = int(seen.get(cid, 0))
             delta = max(0, tot - prev)
             seen[cid] = tot
@@ -1965,6 +2087,11 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
                 proc = resolve_conn_proc_label(c, lane)
                 if is_carrier_double_count(proc, lane):
                     day_rec["carrier_bytes"] = int(day_rec.get("carrier_bytes", 0)) + delta
+                    continue
+                # Never count dead/unanswered outbound TCP/TLS ClientHello retries (`dl_b == 0`) or expired primary
+                # residential EOF attempts as consumed 200G quota!
+                if lane == "ATT-Residential" and (dl_b == 0 or (resi_is_expired and not has_backup_resi)):
+                    day_rec["blocked_dead_resi_bytes"] = int(day_rec.get("blocked_dead_resi_bytes", 0)) + delta
                     continue
                 lanes[lane] = int(lanes.get(lane, 0)) + delta
                 pkey = f"{proc}|{lane}"
@@ -2002,6 +2129,10 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
         state["velocore_us_node"] = active_daily
         try:
             refresh_residential_quota_and_guard(state, time.time(), force_network=False, allow_ui_spawn=True)
+        except Exception:
+            pass
+        try:
+            record_and_heal_network_transitions(state, active_daily)
         except Exception:
             pass
     else:
@@ -2215,6 +2346,8 @@ def _maybe_spawn_panel_for_alert(state: dict, qcache: dict):
 
 def refresh_residential_quota_and_guard(state: dict, now_ts: float, force_network: bool = False, allow_ui_spawn: bool = False) -> dict:
     qcache = state.setdefault("quota_cache", {})
+    had_prev_ok = bool(qcache.get("ok"))
+    prev_expired = bool(qcache.get("is_expired"))
     need_net = force_network or (now_ts - float(qcache.get("ts", 0)) > 60.0)
     if need_net:
         sub_url, _, extra_q = discover_residential_profile()
@@ -2265,7 +2398,15 @@ def refresh_residential_quota_and_guard(state: dict, now_ts: float, force_networ
     elif qcache.get("ok"):
         _recompute_expiry_tier(qcache, now_ts)
 
-    if qcache.get("is_expired"):
+    cur_expired = bool(qcache.get("is_expired"))
+    if had_prev_ok and cur_expired != prev_expired:
+        stage2_script = os.path.join(PANEL_DIR, "stage2_deploy_and_cutover.py")
+        if os.path.isfile(stage2_script):
+            try:
+                subprocess.run([sys.executable, stage2_script], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=25)
+            except Exception:
+                pass
+    if cur_expired:
         try:
             fo = instant_failover_muse_on_expiry()
             qcache["last_failover"] = fo
@@ -2375,7 +2516,217 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         "reserve_count": nodes_info.get("reserve_count", 0),
         "nodes": nodes_info["nodes"],
     }
+    bb_info = read_network_blackbox_events(limit=3)
+    latest_ev = bb_info["events"][0] if bb_info.get("events") else None
+    today_rec = ((state.get("daily_history") or {}).get(hk_now_str("%Y-%m-%d")) or {})
+    snap["guard_status"] = {
+        "blackbox_count": bb_info.get("total_count", 0),
+        "blocked_dead_resi_bytes": int(today_rec.get("blocked_dead_resi_bytes", 0)),
+        "last_event": f"[{latest_ev.get('ts', '')[-8:]}] {latest_ev.get('event', '')}: {latest_ev.get('detail', '')[:60]}" if latest_ev else "巡航正常",
+    }
     return snap
+
+
+def _build_current_net_watch_snapshot(state: dict, active_daily: str = "") -> dict:
+    _, _, mixed_port = read_mihomo_controller_info()
+    wan_ok = _is_local_wan_online()
+    p7897_ok = _tcp_port_open(LH, mixed_port, timeout=0.3)
+    velo_ok = _tcp_port_open(LH, 30808, timeout=0.3)
+    cfg_m = query_mihomo_pipe("/configs") or {}
+    tun_en = bool((cfg_m.get("tun") or {}).get("enable", False))
+    muse_grp = query_mihomo_pipe("/proxies/Muse-US-Auto") or {}
+    muse_now = str(muse_grp.get("now") or "")
+    lcfg = load_local_cfg()
+    qcache = state.get("quota_cache") if isinstance(state.get("quota_cache"), dict) else {}
+    return {
+        "ts": hk_now_str("%Y-%m-%d %H:%M:%S"),
+        "wan_online": wan_ok,
+        "p7897_alive": p7897_ok,
+        "velo_30808_alive": velo_ok,
+        "tun_enable": tun_en,
+        "daily_node": active_daily or lcfg.get("selected_daily_name") or "",
+        "daily_ip": lcfg.get("selected_daily_exit_ip") or qcache.get("p7897_ip") or "",
+        "muse_now": muse_now,
+        "resi_expired": bool(qcache.get("is_expired", False)),
+    }
+
+
+def record_and_heal_network_transitions(state: dict, active_daily: str = "") -> dict:
+    """24x7 Pre-/Post-Disconnect Blackbox Transition Recorder & Auto-Healer:
+    Snapshots state BEFORE any outage/flap, freezes IP rotation during local WAN loss, triggers deterministic
+    self-healing upon reconnection, and records exact before -> after proof in `network_blackbox.jsonl`.
+    """
+    cur = _build_current_net_watch_snapshot(state, active_daily=active_daily)
+    prev = state.get("net_watch_last")
+    if not isinstance(prev, dict) or not prev:
+        state["net_watch_last"] = cur
+        append_network_blackbox_event(
+            "GUARD_BASELINE_LOCKED",
+            "INFO",
+            f"流量管家 v2.4.30 全链路黑匣子已挂载：出口 {cur['daily_ip']} ({cur['daily_node']}) | AI通道={cur['muse_now']} | TUN={cur['tun_enable']}",
+            pre_state={},
+            post_state=cur,
+        )
+        return cur
+
+    # 1) Local WAN disconnect -> freeze node rotation & snapshot pre-disconnect state!
+    if prev.get("wan_online") and not cur.get("wan_online"):
+        append_network_blackbox_event(
+            "WAN_DISCONNECTED",
+            "WARN",
+            f"检测到本地宽带/Wi-Fi 断网！已保存断前快照并冻结美区节点轮换（锁死原节点 {prev.get('daily_node')} · {prev.get('daily_ip')}，Fail-Closed 防裸连保护生效中）",
+            pre_state=prev,
+            post_state=cur,
+        )
+    # 2) Local WAN recovered -> run post-reconnect self-heal & verify IP affinity preserved!
+    elif (not prev.get("wan_online")) and cur.get("wan_online"):
+        ensure_velocore_headless()
+        ensure_sysproxy_7897()
+        tun_res = ensure_tun_healthy(force=False, state=state)
+        try:
+            eip, eloc, _ = probe_daily_real_exit()
+            if eip:
+                cur["daily_ip"] = eip
+                lcfg = load_local_cfg()
+                lcfg["selected_daily_exit_ip"] = eip
+                lcfg["selected_daily_loc"] = eloc
+                save_local_cfg(lcfg)
+        except Exception:
+            pass
+        same_ip = (not prev.get("daily_ip")) or (prev.get("daily_ip") == cur.get("daily_ip"))
+        append_network_blackbox_event(
+            "WAN_RECOVERED_VERIFIED",
+            "HEALED",
+            f"本地宽带/Wi-Fi 已恢复并完成自检自愈：断前 IP {prev.get('daily_ip')} -> 恢复后 IP {cur.get('daily_ip')} ({'0漂移原IP锁定成功' if same_ip else '节点已切换'}) | TUN={'已自愈' if tun_res.get('healed') else '正常'}",
+            pre_state=prev,
+            post_state=cur,
+        )
+
+    # 3) Local kernel / port crash & resurrection transitions (:7897 or :30808)
+    if prev.get("p7897_alive") != cur.get("p7897_alive"):
+        if not cur.get("p7897_alive"):
+            ensure_clash_verge_running(wait_sec=4.0)
+            cur["p7897_alive"] = _tcp_port_open(LH, read_mihomo_controller_info()[2], timeout=0.4)
+        append_network_blackbox_event(
+            "CLASH_7897_HEALED" if cur.get("p7897_alive") else "CLASH_7897_DOWN",
+            "HEALED" if cur.get("p7897_alive") else "CRITICAL",
+            f"Clash 混合口 (:7897) 状态变化：{prev.get('p7897_alive')} -> {cur.get('p7897_alive')}",
+            pre_state=prev,
+            post_state=cur,
+        )
+    if prev.get("velo_30808_alive") != cur.get("velo_30808_alive"):
+        if not cur.get("velo_30808_alive"):
+            cur["velo_30808_alive"] = bool(ensure_velocore_headless())
+        append_network_blackbox_event(
+            "VELOCORE_30808_HEALED" if cur.get("velo_30808_alive") else "VELOCORE_30808_DOWN",
+            "HEALED" if cur.get("velo_30808_alive") else "CRITICAL",
+            f"VeloCore 美区回环内核 (:30808) 状态变化：{prev.get('velo_30808_alive')} -> {cur.get('velo_30808_alive')}",
+            pre_state=prev,
+            post_state=cur,
+        )
+
+    # 4) Outbound IP / US Node / Muse-US-Auto / Maki Firewall transitions
+    if prev.get("daily_ip") and cur.get("daily_ip") and prev.get("daily_ip") != cur.get("daily_ip"):
+        append_network_blackbox_event(
+            "EXIT_IP_CHANGED",
+            "WARN",
+            f"美区出口公网 IP 变更：{prev.get('daily_ip')} ({prev.get('daily_node')}) -> {cur.get('daily_ip')} ({cur.get('daily_node')})",
+            pre_state=prev,
+            post_state=cur,
+        )
+    elif prev.get("daily_node") and cur.get("daily_node") and prev.get("daily_node") != cur.get("daily_node"):
+        append_network_blackbox_event(
+            "EXIT_NODE_CHANGED",
+            "INFO",
+            f"美区承载节点变更：{prev.get('daily_node')} -> {cur.get('daily_node')} (IP: {cur.get('daily_ip')})",
+            pre_state=prev,
+            post_state=cur,
+        )
+    if prev.get("muse_now") and cur.get("muse_now") and prev.get("muse_now") != cur.get("muse_now"):
+        append_network_blackbox_event(
+            "MUSE_LANE_SWITCHED",
+            "WARN",
+            f"AI 美区自动容灾组承载切换：{prev.get('muse_now')} -> {cur.get('muse_now')}",
+            pre_state=prev,
+            post_state=cur,
+        )
+
+    state["net_watch_last"] = cur
+    return cur
+
+
+def deep_diagnose_and_repair_all() -> dict:
+    """1-Click Full-Chain Diagnose & Self-Repair (`--deep-repair`) unified inside Traffic Butler v2.4.30:
+    Repairs Clash Verge, SysProxy :7897, optional VeloCore :30808, 3-Lane SSOT + 300s anti-flap + calibrated
+    strict-route, Meta gVisor TUN, and ts.net routing, persisting a complete pre/post audit receipt in `network_blackbox.jsonl`.
+    """
+    state = load_json_file(LEDGER_FILE, {})
+    pre_snap = _build_current_net_watch_snapshot(state)
+    steps = []
+
+    # Step 1: Clash Verge & Mihomo controller
+    cv_ok = ensure_clash_verge_running(wait_sec=5.0)
+    _, _, mixed_port = read_mihomo_controller_info()
+    p7897_ok = _tcp_port_open(LH, mixed_port, timeout=0.6)
+    steps.append(f"1. Clash 内核与 :{mixed_port} 混合口：{'正常在线' if (cv_ok and p7897_ok) else '异常待查'}")
+
+    # Step 2: Optional Headless VeloCore (:30808) & US node affinity
+    velo_ok = ensure_velocore_headless()
+    steps.append(f"2. 美区低延迟回环加速内核 (:30808)：{'在线承载' if velo_ok else '未启用 (自动走 Clash 原生美区池)'}")
+
+    # Step 3: Re-apply 3-Lane SSOT + 300s anti-flap + calibrated strict-route
+    stage2_script = os.path.join(PANEL_DIR, "stage2_deploy_and_cutover.py")
+    st2_ok = False
+    if os.path.isfile(stage2_script):
+        try:
+            r_s2 = subprocess.run([sys.executable, stage2_script], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW, capture_output=True, text=True, timeout=25)
+            st2_ok = (r_s2.returncode == 0 and "STAGE2_" in (r_s2.stdout or ""))
+        except Exception:
+            st2_ok = False
+    ensure_sysproxy_7897()
+    steps.append(f"3. 三车道分流 + 300s防横跳锁单IP + strict-route校准：{'已重编译热更' if st2_ok else '已保持最新配置'}")
+
+    # Step 4: Meta gVisor TUN & ts.net self-heal
+    tun_res = ensure_tun_healthy(force=True, state=state)
+    ts_res = ensure_ts_net_direct_healthy(force=True, state=state)
+    steps.append(f"4. Meta gVisor 虚拟网卡与内网防环路由：{'已自愈恢复' if (tun_res.get('healed') or ts_res.get('healed')) else ('健康通过' if tun_res.get('ok') else str(tun_res.get('reason') or '已检查'))}")
+
+    # Step 5: Verify real US exit IP & restart background 12s patrol daemon
+    active_node = guard_us_pool_high_inertia()
+    eip, eloc = pre_snap.get("daily_ip", ""), "US"
+    try:
+        eip_p, eloc_p, _ = probe_daily_real_exit()
+        if eip_p:
+            eip, eloc = eip_p, eloc_p
+            lcfg = load_local_cfg()
+            lcfg["selected_daily_exit_ip"] = eip
+            lcfg["selected_daily_loc"] = eloc
+            save_local_cfg(lcfg)
+    except Exception:
+        pass
+    restart_background_daemon()
+    steps.append(f"5. 实测美区真实出口与后台 12 秒巡航守护：{eip or '--'} ({eloc} · {active_node})")
+
+    post_snap = _build_current_net_watch_snapshot(state, active_daily=active_node)
+    if eip:
+        post_snap["daily_ip"] = eip
+    state["net_watch_last"] = post_snap
+    save_json_file(LEDGER_FILE, state)
+
+    append_network_blackbox_event(
+        "DEEP_REPAIR_COMPLETED",
+        "HEALED",
+        " | ".join(steps),
+        pre_state=pre_snap,
+        post_state=post_snap,
+    )
+    return {
+        "ok": True,
+        "steps": steps,
+        "summary": "\n".join(steps),
+        "exit_ip": eip,
+        "active_node": active_node,
+    }
 
 
 def install_windows_autostart():
@@ -2525,7 +2876,13 @@ def ensure_tun_healthy(force: bool = False, state: dict = None) -> dict:
         action = "bounce_gvisor"
         mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": False}})
         time.sleep(1.5)
-    _, patch_code = mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": True, "stack": "gvisor"}})
+    tun_heal_payload = {"enable": True, "stack": "gvisor", "strict-route": False}
+    excl_if = list(tun_cfg.get("exclude-interface") or [])
+    if not excl_if and (bool(load_homelab_cfg().get("enable_cn_homelab", False)) or os.path.exists(r"C:\Program Files\Tailscale")):
+        excl_if = ["Tailscale"]
+    if excl_if:
+        tun_heal_payload["exclude-interface"] = excl_if
+    _, patch_code = mihomo_pipe_request("PATCH", "/configs", {"tun": tun_heal_payload})
     time.sleep(1.5)
 
     after_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=4)
@@ -2611,6 +2968,10 @@ if __name__ == "__main__":
         print(json.dumps(verify_7898_endpoint(), ensure_ascii=False))
     elif "--heal-tun" in sys.argv:
         print(json.dumps(ensure_tun_healthy(force=True), ensure_ascii=False))
+    elif "--deep-repair" in sys.argv:
+        print(json.dumps(deep_diagnose_and_repair_all(), ensure_ascii=False))
+    elif "--net-logs" in sys.argv:
+        print(json.dumps(read_network_blackbox_events(limit=100), ensure_ascii=False))
     elif "--daemon" in sys.argv:
         run_background_daemon()
     elif "--list-daily" in sys.argv:

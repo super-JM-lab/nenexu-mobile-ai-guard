@@ -553,6 +553,18 @@ def main():
         tun_excludes = list(DEFAULT_TUN_EXCLUDES)
     if "100.64.0.0/10" not in tun_excludes:
         tun_excludes.insert(0, "100.64.0.0/10")
+    has_ts_iface = bool(enable_hl or os.path.exists(r"C:\Program Files\Tailscale"))
+    tun_exclude_ifaces = ["Tailscale"] if has_ts_iface else []
+    ledger_state = load_json_opt(os.path.join(PANEL_DIR, "pc_lane_ledger.json"), None)
+    if not isinstance(ledger_state, dict) or not ledger_state:
+        ledger_state = load_json_opt(os.path.join(PANEL_DIR, "quota_ledger_state.json"), {})
+    primary_resi_expired = bool(((ledger_state if isinstance(ledger_state, dict) else {}).get("quota_cache") or {}).get("is_expired", False))
+    # Calibrated strict-route: on dual-kernel hosts where headless VeloCore (:30808 MASQUE) runs alongside Mihomo TUN,
+    # Mihomo sing-tun `strict-route: true` installs a process-blind WFP block on the physical NIC that starves
+    # `velocore.exe`'s IP_UNICAST_IF sockets. Keep `strict-route: false` whenever VeloCore bridge is active and enforce
+    # process-scoped physical-NIC leak blocking via Windows Defender Firewall (`NENEXU-Muse-KillSwitch`) instead.
+    uses_velocore_bridge = any(isinstance(n, dict) and int(n.get("port") or 0) == 30808 for n in workhorse_nodes)
+    calibrated_strict_route = (not uses_velocore_bridge)
 
     extra_proxies = []
     extra_groups = []
@@ -928,10 +940,10 @@ function main(config, profileName) {{
     enable: true,
     stack: "gvisor",
     "auto-route": true,
-    "strict-route": false,
+    "strict-route": {'true' if calibrated_strict_route else 'false'},
     "auto-detect-interface": true,
     "dns-hijack": ["any:53", "tcp://any:53"],
-    "route-exclude-address": {json.dumps(tun_excludes, ensure_ascii=False)}
+    "route-exclude-address": {json.dumps(tun_excludes, ensure_ascii=False)}{f',\n    "exclude-interface": {json.dumps(tun_exclude_ifaces, ensure_ascii=False)}' if tun_exclude_ifaces else ''}
   }});
   config["hosts"] = Object.assign({{}}, config["hosts"] || {{}}, {json.dumps(extra_hosts, ensure_ascii=False)});
 
@@ -948,11 +960,13 @@ function main(config, profileName) {{
   }}
 
   const whNames = {json.dumps([p["name"] for p in workhorse_nodes] + extra_wh_names, ensure_ascii=False)};
-  const museUsFallback = Array.from(new Set([...attFallbackList, ...whNames]));
+  const primaryResiExpired = {'true' if primary_resi_expired else 'false'};
+  const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || whNames.length > 0)) ? backupResiNames : attFallbackList;
+  const museUsFallback = Array.from(new Set([...museActiveResi, ...whNames]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
-    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 30, lazy: false, proxies: attFallbackList }},
-    {{ name: "Muse-US-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 25, lazy: false, proxies: museUsFallback }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: attFallbackList }},
+    {{ name: "Muse-US-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 300, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: museUsFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 45, lazy: false, proxies: whNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
@@ -1028,7 +1042,10 @@ function main(config, profileName) {{
 
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
     wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
-    muse_us_names = list(dict.fromkeys([*att_names, *wh_names]))
+    if primary_resi_expired and (backup_resi_names or wh_names):
+        muse_us_names = list(dict.fromkeys([*backup_resi_names, *wh_names]))
+    else:
+        muse_us_names = list(dict.fromkeys([*att_names, *wh_names]))
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
     ex_grp_yaml = ""
     for eg in extra_groups:
@@ -1042,6 +1059,9 @@ function main(config, profileName) {{
         )
 
     tun_excl_yaml = "\n".join(f"    - {c}" for c in tun_excludes)
+    tun_excl_iface_block = ""
+    if tun_exclude_ifaces:
+        tun_excl_iface_block = "\n  exclude-interface:\n" + "\n".join(f"    - {ifc}" for ifc in tun_exclude_ifaces)
     fif_yaml = "\n".join(f'    - "{d}"' for d in base_fif)
     ns_pol_yaml = "\n".join(f"    '{k}': {json.dumps(v, ensure_ascii=False)}" for k, v in ns_policy.items())
     hosts_block = ""
@@ -1064,13 +1084,13 @@ tun:
   enable: true
   stack: gvisor
   auto-route: true
-  strict-route: false
+  strict-route: {'true' if calibrated_strict_route else 'false'}
   auto-detect-interface: true
   dns-hijack:
     - any:53
     - tcp://any:53
   route-exclude-address:
-{tun_excl_yaml}
+{tun_excl_yaml}{tun_excl_iface_block}
 tcp-concurrent: true
 find-process-mode: always
 profile:
@@ -1117,13 +1137,17 @@ proxy-groups:
   - name: ATT-Residential
     type: fallback
     url: https://www.gstatic.com/generate_204
-    interval: 30
+    interval: 60
+    timeout: 8000
+    max-failed-times: 3
     lazy: false
     proxies: {json.dumps(att_names, ensure_ascii=False)}
   - name: Muse-US-Auto
     type: fallback
     url: https://www.gstatic.com/generate_204
-    interval: 25
+    interval: 300
+    timeout: 8000
+    max-failed-times: 3
     lazy: false
     proxies: {json.dumps(muse_us_names, ensure_ascii=False)}
   - name: US-Workhorse
