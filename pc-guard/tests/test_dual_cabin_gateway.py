@@ -1,0 +1,87 @@
+import importlib.util
+import os
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+GW_PATH = os.path.join(REPO_ROOT, "nas-dual-gateway", "dual_cabin_gateway.py")
+
+
+def load_gw_module():
+    spec = importlib.util.spec_from_file_location("dual_cabin_gateway", GW_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestDualCabinGateway(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_gw_module()
+
+    def test_zero_private_tailnet_ips_in_source(self):
+        import re
+        with open(GW_PATH, encoding="utf-8") as f:
+            src = f.read()
+        non_doc_ts = re.findall(r"\b100\.(?!64\.)\d{1,3}\.\d{1,3}\.\d{1,3}\b", src)
+        self.assertEqual(non_doc_ts, [])
+
+    def test_strict_cabin_whitelist_and_subscription_isolation(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.mod.BASE_DIR = td
+            gcfg = {
+                "node_name": "HK-TrueNAS",
+                "bind_ips": ["127.0.0.1"],
+                "admin_ips": ["100.64.1.1"],
+                "cabins": {
+                    "jm": {
+                        "title": "JM Cabin",
+                        "owner_label": "JM",
+                        "web_port": 18988,
+                        "relay_port": 18989,
+                        "mihomo_port": 31808,
+                        "controller_port": 31813,
+                        "initial_sub_url": "https://example.com/sub/jm-secret",
+                        "allowed_devices": {"100.64.1.1": "JM-Laptop", "100.64.1.2": "JM-Phone"},
+                    },
+                    "friend": {
+                        "title": "Friend Cabin",
+                        "owner_label": "Partner",
+                        "web_port": 28988,
+                        "relay_port": 28989,
+                        "mihomo_port": 32808,
+                        "controller_port": 32813,
+                        "initial_sub_url": "",
+                        "allowed_devices": {"100.64.2.1": "Partner-PC"},
+                    },
+                },
+            }
+            c_jm = self.mod.IsolatedCabinRuntime(gcfg, "jm")
+            c_fr = self.mod.IsolatedCabinRuntime(gcfg, "friend")
+
+            # Strict cross-cabin proxy relay denial: Partner cannot consume JM's subscription
+            self.assertTrue(c_jm.is_ip_allowed("100.64.1.2", allow_admin=False))
+            self.assertFalse(c_jm.is_ip_allowed("100.64.2.1", allow_admin=False))
+            self.assertFalse(c_jm.is_ip_allowed("100.64.2.1", allow_admin=True))
+
+            # Partner cabin starts with empty sub_url (0 burn on JM subscription)
+            self.assertEqual(c_fr.get_state()["sub_url"], "")
+            self.assertEqual(c_fr.query_active_node()["status"], "waiting_sub")
+
+            # Valid Mihomo YAML generated only when cabin has its own sub_url
+            y_jm = self.mod.build_mihomo_cabin_yaml(c_jm.get_state()["sub_url"], 31808, 31813)
+            self.assertIn("https://example.com/sub/jm-secret", y_jm)
+            self.assertEqual(self.mod.build_mihomo_cabin_yaml("", 32808, 32813), "")
+
+    def test_bounded_ledger_eviction(self):
+        with tempfile.TemporaryDirectory() as td:
+            lp = os.path.join(td, "ledger.json")
+            led = self.mod.BoundedCabinLedger(lp)
+            for i in range(80):
+                led.record_bytes(f"100.64.9.{i}", 1024)
+            snap = led.snapshot({})
+            self.assertLessEqual(len(snap["rows"]), self.mod.MAX_DEVICES_PER_DAY + 1)
+            self.assertEqual(snap["today_sum"], 80 * 1024)
+
+
+if __name__ == "__main__":
+    unittest.main()

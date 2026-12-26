@@ -1,0 +1,909 @@
+#!/usr/bin/env python3
+"""
+NENEXU Dual-NAS 24x7 Isolated Dual-Cabin AI Gateway (Pure Python 3 Stdlib + Native Mihomo)
+- Cabin A (Owner / JM): :18988 Web Console & 1-Tap Config Sync + :18989 Whitelisted US AI Proxy Relay -> local Mihomo :31808
+- Cabin B (Partner / Friend): :28988 Self-Service Web Console + :28989 Whitelisted US AI Proxy Relay -> local Mihomo :32808
+100% subscription isolation, source-IP whitelist isolation, and per-device byte ledger.
+Zero hardcoded private IPs or subscription secrets in source code.
+"""
+import datetime
+import html
+import http.server
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.environ.get("NENEXU_GATEWAY_CONFIG") or os.path.join(BASE_DIR, "gateway_local_config.json")
+MIHOMO_BIN = os.environ.get("NENEXU_MIHOMO_BIN") or os.path.join(BASE_DIR, "bin", "mihomo")
+
+
+def resolve_executable_mihomo_bin() -> str:
+    """TrueNAS SCALE 25.10 blocks direct execve() on /mnt ZFS data pools (ENOSYS),
+    while /dev/shm tmpfs is mounted exec-enabled. Stage binary to /dev/shm idempotently when on Linux."""
+    src_bin = MIHOMO_BIN
+    if os.name == "nt" or not os.path.isfile(src_bin):
+        return src_bin
+    shm_dir = "/dev/shm"
+    if os.path.isdir(shm_dir) and src_bin.startswith("/mnt/"):
+        dst_bin = os.path.join(shm_dir, f"nenexu-mihomo-{os.getuid()}")
+        try:
+            need_copy = (not os.path.isfile(dst_bin)) or (os.path.getsize(dst_bin) != os.path.getsize(src_bin))
+            if need_copy:
+                tmp_b = f"{dst_bin}.tmp.{os.getpid()}"
+                shutil.copy2(src_bin, tmp_b)
+                os.chmod(tmp_b, 0o755)
+                os.replace(tmp_b, dst_bin)
+            else:
+                os.chmod(dst_bin, 0o755)
+            return dst_bin
+        except Exception:
+            return src_bin
+    return src_bin
+TZ_HK = datetime.timezone(datetime.timedelta(hours=8))
+
+MAX_LEDGER_DAYS = 14
+MAX_DEVICES_PER_DAY = 64
+RELAY_IDLE_TIMEOUT_SEC = 300.0
+FLUSH_INTERVAL_SEC = 15.0
+
+
+def now_hk_str(fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
+    return datetime.datetime.now(TZ_HK).strftime(fmt)
+
+
+def load_json(path: str, default):
+    if not os.path.isfile(path):
+        return default
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json_atomic(path: str, data) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = f"{path}.tmp.{os.getpid()}.{threading.get_ident()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def fmt_bytes(num_bytes: int) -> str:
+    b = float(max(0, int(num_bytes)))
+    if b >= 1024 ** 3:
+        return f"{b / (1024 ** 3):.2f} GiB"
+    if b >= 1024 ** 2:
+        return f"{b / (1024 ** 2):.2f} MB"
+    if b >= 1024:
+        return f"{b / 1024:.1f} KB"
+    return f"{int(b)} B"
+
+
+def mask_sub_url(url: str) -> str:
+    u = (url or "").strip()
+    if not u:
+        return "未配置（0 消耗他人订阅）"
+    try:
+        p = urllib.parse.urlparse(u)
+        tail = (p.path or "")[-6:] if len(p.path or "") > 10 else "***"
+        return f"{p.scheme}://{p.netloc}/...{tail}"
+    except Exception:
+        return u[:18] + "..."
+
+
+def validate_sub_url(url: str) -> bool:
+    u = (url or "").strip()
+    if not u:
+        return False
+    p = urllib.parse.urlparse(u)
+    return p.scheme in ("http", "https") and bool(p.netloc) and not any(c in u for c in ("\r", "\n", '"', "'"))
+
+
+def build_mihomo_cabin_yaml(sub_url: str, mixed_port: int, controller_port: int, extra_proxies=None) -> str:
+    extra_proxies = [p for p in (extra_proxies or []) if isinstance(p, dict) and p.get("name") and p.get("type")]
+    extra_lines = "\n".join("  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies)
+    extra_names = ", ".join(json.dumps(p["name"], ensure_ascii=False) for p in extra_proxies)
+    proxies_section = f"proxies:\n{extra_lines}\n" if extra_lines else "proxies:\n  - {name: 'PENDING-SUB', type: direct}\n"
+
+    if validate_sub_url(sub_url):
+        us_group_extra = f"\n      - {extra_names}" if extra_names else ""
+        return f"""mixed-port: {int(mixed_port)}
+bind-address: 127.0.0.1
+allow-lan: false
+mode: rule
+log-level: warning
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+external-controller: 127.0.0.1:{int(controller_port)}
+dns:
+  enable: true
+  ipv6: false
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+    - 1.1.1.1
+  nameserver:
+    - https://223.5.5.5/dns-query
+    - https://1.1.1.1/dns-query
+{proxies_section}proxy-providers:
+  cabin_sub:
+    type: http
+    url: "{sub_url.strip()}"
+    path: ./providers/cabin_sub.yaml
+    interval: 3600
+    header:
+      User-Agent:
+        - "ClashMetaForAndroid/2.11.5"
+    filter: "(?i)(美国|\\\\bUS\\\\b|United States|America|洛杉矶|硅谷|圣何塞|西雅图|纽约|芝加哥|达拉斯|俄勒冈)"
+    exclude-filter: "(?i)(倍率|[2-9]\\\\d*x|[2-9]x|到期|剩余|官网|套餐|网址|群)"
+    health-check:
+      enable: true
+      url: "https://www.gstatic.com/generate_204"
+      interval: 25
+      timeout: 3000
+      lazy: false
+  cabin_all_fallback:
+    type: http
+    url: "{sub_url.strip()}"
+    path: ./providers/cabin_all.yaml
+    interval: 3600
+    header:
+      User-Agent:
+        - "ClashMetaForAndroid/2.11.5"
+    exclude-filter: "(?i)(香港|台湾|中国|澳门|倍率|[2-9]\\\\d*x|[2-9]x|到期|剩余|官网|套餐|网址)"
+    health-check:
+      enable: true
+      url: "https://www.gstatic.com/generate_204"
+      interval: 45
+      timeout: 3000
+      lazy: true
+proxy-groups:
+  - name: "US-AI-Auto"
+    type: url-test
+    url: "https://www.gstatic.com/generate_204"
+    interval: 25
+    tolerance: 60
+    lazy: false
+    use:
+      - cabin_sub{us_group_extra}
+  - name: "Overseas-Emergency"
+    type: fallback
+    url: "https://www.gstatic.com/generate_204"
+    interval: 35
+    lazy: false
+    use:
+      - cabin_sub
+      - cabin_all_fallback
+  - name: "CABIN-EXIT"
+    type: fallback
+    url: "https://www.gstatic.com/generate_204"
+    interval: 25
+    lazy: false
+    proxies:
+      - "US-AI-Auto"
+      - "Overseas-Emergency"
+rules:
+  - "MATCH,CABIN-EXIT"
+"""
+    return ""
+
+
+class BoundedCabinLedger:
+    """Thread-safe, memory-bounded per-device daily & cumulative byte ledger (Rule 22 compliant)."""
+
+    def __init__(self, ledger_path: str):
+        self.ledger_path = ledger_path
+        self.lock = threading.Lock()
+        raw = load_json(ledger_path, {})
+        self.total_by_ip = dict(raw.get("total_by_ip") or {})
+        self.daily = dict(raw.get("daily") or {})
+        self._dirty = False
+        self._last_flush = time.time()
+        self._prune_locked()
+
+    def _prune_locked(self) -> None:
+        if len(self.daily) > MAX_LEDGER_DAYS:
+            for k in sorted(self.daily.keys())[:-MAX_LEDGER_DAYS]:
+                self.daily.pop(k, None)
+        if len(self.total_by_ip) > MAX_DEVICES_PER_DAY * 2:
+            top_ips = sorted(self.total_by_ip.items(), key=lambda kv: -int(kv[1]))[:MAX_DEVICES_PER_DAY]
+            self.total_by_ip = dict(top_ips)
+
+    def record_bytes(self, client_ip: str, nbytes: int) -> None:
+        if nbytes <= 0:
+            return
+        today = now_hk_str("%Y-%m-%d")
+        with self.lock:
+            day_map = self.daily.setdefault(today, {})
+            if client_ip not in day_map and len(day_map) >= MAX_DEVICES_PER_DAY:
+                client_ip = "other_overflow"
+            day_map[client_ip] = int(day_map.get(client_ip, 0)) + int(nbytes)
+            self.total_by_ip[client_ip] = int(self.total_by_ip.get(client_ip, 0)) + int(nbytes)
+            self._dirty = True
+            now = time.time()
+            if now - self._last_flush >= FLUSH_INTERVAL_SEC:
+                self._flush_locked(now)
+
+    def _flush_locked(self, now: float) -> None:
+        self._prune_locked()
+        try:
+            save_json_atomic(self.ledger_path, {
+                "updated_at": now_hk_str(),
+                "total_by_ip": self.total_by_ip,
+                "daily": self.daily,
+            })
+            self._dirty = False
+            self._last_flush = now
+        except Exception:
+            pass
+
+    def flush(self) -> None:
+        with self.lock:
+            if self._dirty:
+                self._flush_locked(time.time())
+
+    def snapshot(self, device_labels: dict) -> dict:
+        today = now_hk_str("%Y-%m-%d")
+        with self.lock:
+            today_map = dict(self.daily.get(today) or {})
+            tot_map = dict(self.total_by_ip)
+        all_ips = sorted(set(today_map.keys()) | set(tot_map.keys()), key=lambda ip: -(today_map.get(ip, 0) * 1000 + tot_map.get(ip, 0)))
+        rows = []
+        today_sum = 0
+        tot_sum = 0
+        for ip in all_ips:
+            tb = int(today_map.get(ip, 0))
+            cb = int(tot_map.get(ip, 0))
+            today_sum += tb
+            tot_sum += cb
+            rows.append({
+                "ip": ip,
+                "label": device_labels.get(ip, "已授权组网终端"),
+                "today_bytes": tb,
+                "total_bytes": cb,
+            })
+        return {"today": today, "today_sum": today_sum, "total_sum": tot_sum, "rows": rows}
+
+
+class IsolatedCabinRuntime:
+    """Manages one completely isolated Mihomo core + whitelisted relay + self-service web console."""
+
+    def __init__(self, global_cfg: dict, cabin_key: str):
+        self.global_cfg = global_cfg
+        self.cabin_key = cabin_key
+        self.node_role = global_cfg.get("node_name", "TrueNAS")
+        self.bind_ips = list(global_cfg.get("bind_ips") or ["127.0.0.1"])
+        self.cabin_dir = os.path.join(BASE_DIR, f"runtime_{cabin_key}")
+        os.makedirs(os.path.join(self.cabin_dir, "providers"), exist_ok=True)
+        self.state_file = os.path.join(self.cabin_dir, "cabin_state.json")
+        self.ledger = BoundedCabinLedger(os.path.join(self.cabin_dir, "traffic_ledger.json"))
+        self.proc_lock = threading.Lock()
+        self.mihomo_proc = None
+
+        # Seed initial cabin_state.json from global_cfg if not yet created
+        init_c = (global_cfg.get("cabins") or {}).get(cabin_key) or {}
+        st = load_json(self.state_file, {})
+        changed = False
+        for k in ("title", "owner_label", "web_port", "relay_port", "mihomo_port", "controller_port",
+                  "primary_gateway", "secondary_gateway", "peer_sync_url", "peer_token"):
+            if init_c.get(k) is not None and st.get(k) != init_c.get(k):
+                st[k] = init_c[k]
+                changed = True
+        if "sub_url" not in st:
+            st["sub_url"] = init_c.get("initial_sub_url", "")
+            changed = True
+        base_wl = dict(init_c.get("allowed_devices") or {})
+        cur_wl = dict(st.get("allowed_devices") or {})
+        for ip, lbl in base_wl.items():
+            if ip not in cur_wl:
+                cur_wl[ip] = lbl
+                changed = True
+        cur_wl.setdefault("127.0.0.1", "本机回环自检")
+        st["allowed_devices"] = cur_wl
+        if "static_files_dir" not in st and init_c.get("static_files_dir"):
+            st["static_files_dir"] = init_c["static_files_dir"]
+            changed = True
+        if changed:
+            save_json_atomic(self.state_file, st)
+
+    def get_state(self) -> dict:
+        return load_json(self.state_file, {})
+
+    def is_ip_allowed(self, ip: str, allow_admin: bool = False) -> bool:
+        st = self.get_state()
+        allowed = st.get("allowed_devices") or {}
+        if ip in allowed or ip == "127.0.0.1":
+            return True
+        if allow_admin:
+            admins = set(self.global_cfg.get("admin_ips") or [])
+            if ip in admins:
+                return True
+        return False
+
+    def ensure_mihomo_running(self, force_restart: bool = False) -> bool:
+        st = self.get_state()
+        sub_url = (st.get("sub_url") or "").strip()
+        m_port = int(st.get("mihomo_port") or 31808)
+        c_port = int(st.get("controller_port") or 31813)
+        cfg_yaml = build_mihomo_cabin_yaml(sub_url, m_port, c_port, st.get("extra_proxies"))
+
+        exec_bin = resolve_executable_mihomo_bin()
+        with self.proc_lock:
+            if not cfg_yaml or not os.path.isfile(exec_bin):
+                self._stop_mihomo_locked()
+                return False
+            if self.mihomo_proc is not None and self.mihomo_proc.poll() is None and not force_restart:
+                return True
+            self._stop_mihomo_locked()
+            cfg_file = os.path.join(self.cabin_dir, "config.yaml")
+            with open(cfg_file, "w", encoding="utf-8") as f:
+                f.write(cfg_yaml)
+            log_path = os.path.join(self.cabin_dir, "mihomo.log")
+            log_f = open(log_path, "ab")
+            try:
+                self.mihomo_proc = subprocess.Popen(
+                    [exec_bin, "-d", self.cabin_dir, "-f", cfg_file],
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_f,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                )
+            finally:
+                log_f.close()
+            return True
+
+    def _stop_mihomo_locked(self) -> None:
+        if self.mihomo_proc is not None:
+            try:
+                if self.mihomo_proc.poll() is None:
+                    self.mihomo_proc.terminate()
+                    try:
+                        self.mihomo_proc.wait(timeout=3.0)
+                    except subprocess.TimeoutExpired:
+                        self.mihomo_proc.kill()
+                        self.mihomo_proc.wait(timeout=2.0)
+            except Exception:
+                pass
+            self.mihomo_proc = None
+
+    def stop(self) -> None:
+        with self.proc_lock:
+            self._stop_mihomo_locked()
+        self.ledger.flush()
+
+    def query_active_node(self) -> dict:
+        st = self.get_state()
+        if not validate_sub_url(st.get("sub_url", "")):
+            return {"status": "waiting_sub", "node": "待填入个人订阅（0 消耗他人流量）"}
+        c_port = int(st.get("controller_port") or 31813)
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{c_port}/proxies/US-AI-Auto", timeout=1.8) as r:
+                d = json.loads(r.read().decode("utf-8"))
+                now_n = d.get("now") or ""
+                all_n = d.get("all") or []
+            if not now_n or now_n == "REJECT":
+                with urllib.request.urlopen(f"http://127.0.0.1:{c_port}/proxies/Overseas-Emergency", timeout=1.8) as r2:
+                    d2 = json.loads(r2.read().decode("utf-8"))
+                    now_n = d2.get("now") or now_n
+                    all_n = all_n or (d2.get("all") or [])
+            return {"status": "online" if now_n else "warming", "node": now_n or "正在探活选线...", "count": len(all_n)}
+        except Exception:
+            return {"status": "starting", "node": "内核正在启动或拉取订阅...", "count": 0}
+
+    def update_subscription(self, new_sub_url: str, extra_ip: str = "", extra_label: str = "", propagate_peer: bool = True) -> tuple:
+        u = (new_sub_url or "").strip()
+        st = self.get_state()
+        if u and not validate_sub_url(u):
+            return False, "订阅链接格式不正确（需以 https:// 或 http:// 开头）"
+        if u:
+            st["sub_url"] = u
+        if extra_ip:
+            ip_c = extra_ip.strip()
+            if re.match(r"^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$", ip_c):
+                st.setdefault("allowed_devices", {})[ip_c] = (extra_label or "自助添加组网设备").strip()[:40]
+            else:
+                return False, "新增设备 IP 必须是 100.x.x.x 格式的 Tailscale 组网地址"
+        save_json_atomic(self.state_file, st)
+        self.ensure_mihomo_running(force_restart=True)
+
+        peer_msg = ""
+        peer_url = (st.get("peer_sync_url") or "").strip()
+        peer_tok = (st.get("peer_token") or "").strip()
+        if propagate_peer and peer_url and peer_tok:
+            try:
+                payload = json.dumps({
+                    "token": peer_tok,
+                    "sub_url": st.get("sub_url", ""),
+                    "extra_ip": extra_ip.strip() if extra_ip else "",
+                    "extra_label": extra_label.strip() if extra_label else "",
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    peer_url,
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5.0) as resp:
+                    if resp.status == 200:
+                        peer_msg = "（已自动同步至异地热备 NAS！）"
+            except Exception:
+                peer_msg = "（本机已生效；异地 NAS 将在连通后同步）"
+        return True, "保存成功，常驻网关已加载你自己的专属订阅！" + peer_msg
+
+    def build_universal_client_yaml(self) -> str:
+        st = self.get_state()
+        pri = st.get("primary_gateway") or f"100.64.0.10:{st.get('relay_port', 28989)}"
+        sec = st.get("secondary_gateway") or f"100.64.0.20:{st.get('relay_port', 28989)}"
+        ph, pp = pri.split(":", 1)
+        sh, sp = sec.split(":", 1)
+        owner = st.get("owner_label", "专属舱")
+        return f"""# NENEXU 双地 TrueNAS 24x7 常驻独立舱客户端配置 ({owner})
+# 本配置仅连接你自己的专属隔离舱 ({pri} 主 / {sec} 备)，完全独立计费、关笔记本永不断网
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: warning
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - "*.ts.net"
+    - "+.nenexu.com"
+    - "nas"
+    - "hk-truenas"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+    - "connectivitycheck.gstatic.com"
+    - "connectivitycheck.android.com"
+    - "connect.rom.miui.com"
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  nameserver: ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
+proxies:
+  - {{name: "🏦 首选常驻NAS网关 ({ph})", type: socks5, server: {ph}, port: {int(pp)}, udp: false}}
+  - {{name: "🏦 异地热备NAS网关 ({sh})", type: socks5, server: {sh}, port: {int(sp)}, udp: false}}
+proxy-groups:
+  - name: "🤖 双地常驻AI自动容灾"
+    type: fallback
+    url: "https://www.gstatic.com/generate_204"
+    interval: 20
+    timeout: 2200
+    lazy: false
+    proxies:
+      - "🏦 首选常驻NAS网关 ({ph})"
+      - "🏦 异地热备NAS网关 ({sh})"
+  - name: "🌏 日常海外选路"
+    type: select
+    proxies:
+      - "🤖 双地常驻AI自动容灾"
+      - "DIRECT"
+rules:
+  - "DOMAIN-SUFFIX,msftconnecttest.com,DIRECT"
+  - "DOMAIN-SUFFIX,msftncsi.com,DIRECT"
+  - "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"
+  - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"
+  - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
+  - "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"
+  - "DOMAIN-SUFFIX,nenexu.com,DIRECT"
+  - "DOMAIN-SUFFIX,openai.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,chatgpt.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,oaistatic.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,gemini.google.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,aistudio.google.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,googleapis.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,google.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,gstatic.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,muse.ai,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,meta.ai,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,metaaivm.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,auth.meta.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,anthropic.com,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,claude.ai,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,ai,🤖 双地常驻AI自动容灾"
+  - "DOMAIN-SUFFIX,github.com,🌏 日常海外选路"
+  - "DOMAIN-SUFFIX,youtube.com,🌏 日常海外选路"
+  - "DOMAIN-SUFFIX,googlevideo.com,🌏 日常海外选路"
+  - "GEOIP,CN,DIRECT"
+  - "MATCH,🌏 日常海外选路"
+"""
+
+
+class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
+    class _CabinRelayHandler(socketserver.BaseRequestHandler):
+        def handle(self):
+            client_ip = self.client_address[0]
+            if not cabin.is_ip_allowed(client_ip, allow_admin=False):
+                try:
+                    self.request.close()
+                except Exception:
+                    pass
+                return
+
+            st = cabin.get_state()
+            m_port = int(st.get("mihomo_port") or 31808)
+            upstream = None
+            try:
+                upstream = socket.create_connection(("127.0.0.1", m_port), timeout=4.0)
+                for s in (self.request, upstream):
+                    try:
+                        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        s.settimeout(RELAY_IDLE_TIMEOUT_SEC)
+                    except Exception:
+                        pass
+
+                def _pipe(src, dst):
+                    moved = 0
+                    try:
+                        while True:
+                            buf = src.recv(65536)
+                            if not buf:
+                                break
+                            dst.sendall(buf)
+                            moved += len(buf)
+                            if moved >= 262144:
+                                cabin.ledger.record_bytes(client_ip, moved)
+                                moved = 0
+                    except Exception:
+                        pass
+                    finally:
+                        if moved > 0:
+                            cabin.ledger.record_bytes(client_ip, moved)
+                        for sk in (dst, src):
+                            try:
+                                sk.shutdown(socket.SHUT_RDWR)
+                            except Exception:
+                                pass
+
+                t_up = threading.Thread(target=_pipe, args=(self.request, upstream), daemon=True)
+                t_dn = threading.Thread(target=_pipe, args=(upstream, self.request), daemon=True)
+                t_up.start()
+                t_dn.start()
+                t_up.join()
+                t_dn.join()
+            except Exception:
+                pass
+            finally:
+                for sk in (upstream, self.request):
+                    if sk is not None:
+                        try:
+                            sk.close()
+                        except Exception:
+                            pass
+
+    return _CabinRelayHandler
+
+
+def make_cabin_web_handler(cabin: IsolatedCabinRuntime):
+    class _CabinWebHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            return
+
+        def _send_bytes(self, code: int, ctype: str, body: bytes, extra_headers=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for hk, hv in (extra_headers or {}).items():
+                self.send_header(hk, hv)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            client_ip = self.client_address[0]
+            path = self.path.split("?", 1)[0]
+            length = min(65536, int(self.headers.get("Content-Length") or "0"))
+            raw = self.rfile.read(length) if length > 0 else b""
+
+            if path == "/api/peer-sync":
+                try:
+                    data = json.loads(raw.decode("utf-8"))
+                    st = cabin.get_state()
+                    expected = (st.get("peer_token") or "").strip()
+                    if not expected or data.get("token") != expected:
+                        self._send_bytes(403, "application/json", b'{"ok":false,"error":"forbidden"}')
+                        return
+                    ok, msg = cabin.update_subscription(
+                        data.get("sub_url", ""),
+                        data.get("extra_ip", ""),
+                        data.get("extra_label", ""),
+                        propagate_peer=False,
+                    )
+                    self._send_bytes(200 if ok else 400, "application/json", json.dumps({"ok": ok, "msg": msg}).encode("utf-8"))
+                except Exception as e:
+                    self._send_bytes(400, "application/json", json.dumps({"ok": False, "error": str(e)}).encode("utf-8"))
+                return
+
+            if not cabin.is_ip_allowed(client_ip, allow_admin=True):
+                self._send_bytes(403, "text/plain; charset=utf-8", "403 Forbidden: 仅限本独立舱白名单设备访问".encode("utf-8"))
+                return
+
+            if path == "/save":
+                form = urllib.parse.parse_qs(raw.decode("utf-8", errors="replace"))
+                sub_u = (form.get("sub_url", [""])[0] or "").strip()
+                ex_ip = (form.get("extra_ip", [""])[0] or "").strip()
+                ex_lbl = (form.get("extra_label", [""])[0] or "").strip()
+                ok, msg = cabin.update_subscription(sub_u, ex_ip, ex_lbl, propagate_peer=True)
+                q = urllib.parse.quote(msg)
+                self.send_response(303)
+                self.send_header("Location", f"/?msg={q}&ok={'1' if ok else '0'}")
+                self.end_headers()
+                return
+
+            self._send_bytes(404, "text/plain; charset=utf-8", b"Not Found")
+
+        def do_GET(self):
+            client_ip = self.client_address[0]
+            path_Part, _, query_str = self.path.partition("?")
+
+            if path_Part == "/api/health":
+                if not cabin.is_ip_allowed(client_ip, allow_admin=True):
+                    self._send_bytes(403, "application/json", b'{"ok":false}')
+                    return
+                nd = cabin.query_active_node()
+                self._send_bytes(200, "application/json; charset=utf-8", json.dumps({
+                    "ok": True,
+                    "node_role": cabin.node_role,
+                    "cabin": cabin.cabin_key,
+                    "active": nd,
+                }, ensure_ascii=False).encode("utf-8"))
+                return
+
+            if not cabin.is_ip_allowed(client_ip, allow_admin=True):
+                self._send_bytes(403, "text/plain; charset=utf-8", (
+                    f"403 独立舱隔离保护：你的当前组网 IP ({client_ip}) 不在此专属舱白名单内，零跨舱流量消耗。"
+                ).encode("utf-8"))
+                return
+
+            st = cabin.get_state()
+            static_dir = st.get("static_files_dir") or ""
+            static_map = {
+                "/NENEXU-PAD-Mobile.yaml": ("NENEXU-PAD-Mobile.yaml", "text/yaml; charset=utf-8"),
+                "/NENEXU-M8P-Mobile.yaml": ("NENEXU-M8P-Mobile.yaml", "text/yaml; charset=utf-8"),
+                "/NENEXU-GT7P-Mobile.yaml": ("NENEXU-GT7P-Mobile.yaml", "text/yaml; charset=utf-8"),
+                "/NENEXU-VPN-Guard-JM-Full-2.3.1.apk": ("NENEXU-VPN-Guard-latest.apk", "application/vnd.android.package-archive"),
+            }
+            if cabin.cabin_key == "jm" and path_Part in static_map and static_dir:
+                fn, ctype = static_map[path_Part]
+                fp = os.path.join(static_dir, fn)
+                if os.path.isfile(fp):
+                    data = open(fp, "rb").read()
+                    self._send_bytes(200, ctype, data, {"Content-Disposition": f'attachment; filename="{path_Part.lstrip("/")}"'})
+                    return
+
+            if path_Part == "/cabin-client.yaml":
+                y = cabin.build_universal_client_yaml().encode("utf-8")
+                self._send_bytes(200, "text/yaml; charset=utf-8", y, {
+                    "Content-Disposition": f'attachment; filename="NENEXU-{cabin.cabin_key.upper()}-DualNAS.yaml"'
+                })
+                return
+
+            if path_Part in ("/", "/index.html"):
+                qs = urllib.parse.parse_qs(query_str)
+                flash_msg = (qs.get("msg", [""])[0] or "").strip()
+                flash_ok = (qs.get("ok", ["1"])[0] == "1")
+                host_hdr = self.headers.get("Host") or f"127.0.0.1:{st.get('web_port', 18988)}"
+                page = self._render_dashboard_html(host_hdr, client_ip, st, flash_msg, flash_ok)
+                self._send_bytes(200, "text/html; charset=utf-8", page)
+                return
+
+            self._send_bytes(404, "text/plain; charset=utf-8", b"404 Not Found")
+
+        def _render_dashboard_html(self, host_hdr: str, client_ip: str, st: dict, flash_msg: str, flash_ok: bool) -> bytes:
+            nd = cabin.query_active_node()
+            snap = cabin.ledger.snapshot(st.get("allowed_devices") or {})
+            base = f"http://{host_hdr}"
+            title = html.escape(st.get("title") or "NENEXU 双地 TrueNAS 24x7 独立网关舱")
+            owner = html.escape(st.get("owner_label") or cabin.cabin_key)
+            pri = html.escape(st.get("primary_gateway") or "")
+            sec = html.escape(st.get("secondary_gateway") or "")
+            masked_sub = html.escape(mask_sub_url(st.get("sub_url", "")))
+            node_badge = html.escape(f"{nd.get('node', '--')} (候选池 {nd.get('count', 0)} 节点)")
+
+            flash_html = ""
+            if flash_msg:
+                bg = "#064E3B" if flash_ok else "#7F1D1D"
+                bd = "#10B981" if flash_ok else "#EF4444"
+                flash_html = f'<div class="card" style="background:{bg};border-color:{bd};font-weight:700;">{html.escape(flash_msg)}</div>'
+
+            rows_html = ""
+            for r in snap["rows"]:
+                rows_html += (
+                    f"<tr><td>{html.escape(r['label'])}<br><span class='muted'>{html.escape(r['ip'])}</span></td>"
+                    f"<td style='text-align:right;font-weight:700;color:#38BDF8;'>{fmt_bytes(r['today_bytes'])}</td>"
+                    f"<td style='text-align:right;color:#CBD5E1;'>{fmt_bytes(r['total_bytes'])}</td></tr>"
+                )
+            if not rows_html:
+                rows_html = "<tr><td colspan='3' class='muted'>暂无设备连接记录（本舱仅统计本舱白名单设备流量）</td></tr>"
+
+            if cabin.cabin_key == "jm":
+                pad_u = urllib.parse.quote(f"{base}/NENEXU-PAD-Mobile.yaml", safe="")
+                m8p_u = urllib.parse.quote(f"{base}/NENEXU-M8P-Mobile.yaml", safe="")
+                gt7_u = urllib.parse.quote(f"{base}/NENEXU-GT7P-Mobile.yaml", safe="")
+                uni_u = urllib.parse.quote(f"{base}/cabin-client.yaml", safe="")
+                import_card = f"""
+                <div class="card">
+                  <h2>📲 一键接入你的手机 / 平板 / 其他电脑（24x7 免开笔记本）</h2>
+                  <p>已升级为 <b>香港 TrueNAS ({pri}) 首选 ➔ 广州 TrueNAS ({sec}) 自动热备</b>。点击对应设备即可一键导入 Clash Meta（已导入过的手机点右上角「⟳ 更新」即可）：</p>
+                  <a class="btn btn-green" href="clashmeta://install-config?url={m8p_u}&name=NENEXU-24x7-M8P">📱 荣耀 Magic8 Pro 一键导入 (双NAS常驻版)</a>
+                  <a class="btn btn-green" href="clashmeta://install-config?url={gt7_u}&name=NENEXU-24x7-GT7P">📱 真我 GT 7 Pro 一键导入 (双NAS常驻版)</a>
+                  <a class="btn btn-green" href="clashmeta://install-config?url={pad_u}&name=NENEXU-24x7-Pad">📟 荣耀平板 MagicPad3 Pro 一键导入 (双NAS常驻版)</a>
+                  <a class="btn btn-blue" href="clash://install-config?url={uni_u}&name=NENEXU-JM-DualNAS">💻 其他电脑 Clash Verge 一键接入双NAS常驻网关</a>
+                  <a class="btn btn-sub" href="/cabin-client.yaml">⬇ 下载通用 YAML 配置文件</a>
+                </div>"""
+            else:
+                uni_u = urllib.parse.quote(f"{base}/cabin-client.yaml", safe="")
+                import_card = f"""
+                <div class="card">
+                  <h2>📖 三步傻瓜式使用指南（独立专属舱 · 100% 物理隔离不混流量）</h2>
+                  <p><b>第 1 步</b>：在下方「我的个人机场订阅」粘贴<b>你自己购买的订阅链接</b>并点保存（系统会自动同步到广州主 NAS 与香港备 NAS，全程只消耗你自己的订阅，绝不混用他人账号）。<br>
+                     <b>第 2 步</b>：确保手机或电脑已开启 Tailscale 组网，然后点击下方按钮一键导入到手机 Clash Meta 或电脑 Clash Verge。<br>
+                     <b>第 3 步</b>：导入后即使你的电脑关机，手机与其他设备也能 24 小时走 <b>广州 NAS ({pri}) 主线 + 香港 NAS ({sec}) 自动备份</b> 稳定使用 AI！</p>
+                  <a class="btn btn-green" href="clashmeta://install-config?url={uni_u}&name=DualNAS-24x7-Mobile">📱 手机 / 平板 Clash Meta 一键导入双NAS配置</a>
+                  <a class="btn btn-blue" href="clash://install-config?url={uni_u}&name=DualNAS-24x7-PC">💻 电脑 Clash Verge 一键导入双NAS配置</a>
+                  <a class="btn btn-sub" href="/cabin-client.yaml">⬇ 直接下载 YAML 配置文件（手动导入用）</a>
+                </div>"""
+
+            doc = f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<style>
+  *, *::before, *::after {{ box-sizing: border-box; }}
+  body {{ background:#0B1220; color:#F8FAFC; font-family:system-ui,-apple-system,"Microsoft YaHei UI",sans-serif; margin:0; padding:16px; }}
+  .wrap {{ max-width:680px; margin:0 auto; width:100%; }}
+  .card {{ background:#131C31; border:1px solid #1E293B; border-radius:14px; padding:16px; margin-bottom:14px; min-width:0; max-width:100%; overflow-wrap:anywhere; }}
+  h1 {{ font-size:19px; margin:0 0 8px 0; color:#38BDF8; }}
+  h2 {{ font-size:15.5px; margin:0 0 10px 0; color:#E2E8F0; }}
+  p {{ font-size:13px; color:#94A3B8; line-height:1.6; margin:0 0 12px 0; }}
+  .tag {{ display:inline-block; background:#0F172A; color:#34D399; border:1px solid #059669; border-radius:999px; font-size:12px; padding:3px 10px; margin-bottom:10px; }}
+  .kv-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap:10px; margin-top:8px; }}
+  .kv {{ background:#0F172A; border:1px solid #1E293B; border-radius:10px; padding:10px 12px; min-width:0; }}
+  .kv-lbl {{ font-size:11.5px; color:#94A3B8; }}
+  .kv-val {{ font-size:13.5px; font-weight:700; color:#F8FAFC; margin-top:4px; overflow-wrap:anywhere; }}
+  a.btn, button.btn {{ display:block; width:100%; text-decoration:none; text-align:center; font-weight:700; font-size:14.5px; padding:12px 14px; border-radius:10px; margin-bottom:9px; border:none; cursor:pointer; }}
+  .btn-green {{ background:#059669; color:#FFFFFF; }}
+  .btn-blue {{ background:#0284C7; color:#FFFFFF; }}
+  .btn-sub {{ background:#1E293B; color:#CBD5E1; font-size:13px; padding:9px 12px; }}
+  input.inp {{ width:100%; background:#0F172A; border:1px solid #334155; color:#F8FAFC; border-radius:8px; padding:10px 12px; font-size:13.5px; margin-bottom:9px; }}
+  table {{ width:100%; border-collapse:collapse; font-size:13px; }}
+  th, td {{ padding:8px 6px; border-bottom:1px solid #1E293B; text-align:left; overflow-wrap:anywhere; }}
+  th {{ color:#94A3B8; font-weight:600; font-size:12px; }}
+  .muted {{ color:#64748B; font-size:11.5px; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  {flash_html}
+  <div class="card">
+    <span class="tag">🔒 独立双舱物理隔离 · 当前节点：{html.escape(cabin.node_role)} · 你的来访 IP：{html.escape(client_ip)}</span>
+    <h1>{title}</h1>
+    <p>归属人：<b>{owner}</b> ｜ 首选网关：<b>{pri}</b> ｜ 异地热备：<b>{sec}</b></p>
+    <div class="kv-grid">
+      <div class="kv"><div class="kv-lbl">当前绑定个人订阅（完全独立不混用）</div><div class="kv-val">{masked_sub}</div></div>
+      <div class="kv"><div class="kv-lbl">当前常驻美区承载节点</div><div class="kv-val" style="color:#34D399;">{node_badge}</div></div>
+      <div class="kv"><div class="kv-lbl">本舱今日总流量</div><div class="kv-val" style="color:#38BDF8;">{fmt_bytes(snap['today_sum'])}</div></div>
+      <div class="kv"><div class="kv-lbl">本舱历史累计流量</div><div class="kv-val">{fmt_bytes(snap['total_sum'])}</div></div>
+    </div>
+  </div>
+
+  {import_card}
+
+  <div class="card">
+    <h2>⚙️ 绑定 / 更换我自己的机场订阅 & 添加我的新设备白名单</h2>
+    <form method="POST" action="/save">
+      <input class="inp" type="url" name="sub_url" placeholder="在此粘贴你自己的 Clash / V2Ray 机场订阅链接 (https://...)" />
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <input class="inp" style="flex:1 1 180px;" type="text" name="extra_ip" placeholder="可选：新增我的设备 Tailscale IP (100.x.x.x)" />
+        <input class="inp" style="flex:1 1 180px;" type="text" name="extra_label" placeholder="可选：设备备注名 (如 我的新手机)" />
+      </div>
+      <button class="btn btn-blue" type="submit">💾 保存并同步至香港 + 广州双地 NAS</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>📊 本舱各设备流量明细对账表（按源 IP 精确计量）</h2>
+    <table>
+      <thead><tr><th>设备名称 / 组网 IP</th><th style="text-align:right;">今日流量 ({html.escape(snap['today'])})</th><th style="text-align:right;">累计流量</th></tr></thead>
+      <tbody>{rows_html}</tbody>
+    </table>
+  </div>
+</div>
+</body>
+</html>"""
+            return doc.encode("utf-8")
+
+    return _CabinWebHandler
+
+
+def run_gateway_daemon(cfg_path: str = CONFIG_PATH):
+    lock_fp = open(os.path.join(BASE_DIR, "gateway.lock"), "w")
+    if os.name != "nt":
+        import fcntl
+        try:
+            fcntl.flock(lock_fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise SystemExit(0)
+
+    gcfg = load_json(cfg_path, {})
+    if not gcfg or not gcfg.get("cabins"):
+        raise SystemExit(f"Missing cabins in {cfg_path}")
+
+    cabins = [IsolatedCabinRuntime(gcfg, ck) for ck in sorted(gcfg["cabins"].keys())]
+    servers = []
+    bind_ips = list(dict.fromkeys(["127.0.0.1"] + list(gcfg.get("bind_ips") or [])))
+
+    for cb in cabins:
+        cb.ensure_mihomo_running()
+        st = cb.get_state()
+        w_port = int(st["web_port"])
+        r_port = int(st["relay_port"])
+        w_cls = make_cabin_web_handler(cb)
+        r_cls = make_cabin_relay_handler(cb)
+        for bip in bind_ips:
+            for p_num, h_cls, tag in ((w_port, w_cls, "WEB"), (r_port, r_cls, "RELAY")):
+                try:
+                    srv = ThreadedTCPServer((bip, p_num), h_cls)
+                    t = threading.Thread(target=srv.serve_forever, daemon=True)
+                    t.start()
+                    servers.append(srv)
+                    print(f"[{cb.cabin_key}:{tag}] listening on {bip}:{p_num}", flush=True)
+                except Exception as e:
+                    print(f"[WARN] bind {cb.cabin_key}:{tag} {bip}:{p_num} -> {e}", flush=True)
+
+    if not servers:
+        for cb in cabins:
+            cb.stop()
+        raise SystemExit("ERROR: Failed to bind any server ports")
+
+    stop_evt = threading.Event()
+
+    def _on_sig(signum, frame):
+        stop_evt.set()
+
+    signal.signal(signal.SIGTERM, _on_sig)
+    signal.signal(signal.SIGINT, _on_sig)
+
+    try:
+        while not stop_evt.wait(20.0):
+            for cb in cabins:
+                cb.ensure_mihomo_running(force_restart=False)
+                cb.ledger.flush()
+    finally:
+        for srv in servers:
+            try:
+                srv.shutdown()
+            except Exception:
+                pass
+        for cb in cabins:
+            cb.stop()
+
+
+if __name__ == "__main__":
+    run_gateway_daemon()
