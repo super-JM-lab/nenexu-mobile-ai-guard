@@ -789,7 +789,14 @@ def run_all_safety_gates() -> dict:
     nas_urls = [u for u in (hl.get("own_nas_cabin_save_urls") or []) if isinstance(u, str) and u.startswith("http")]
     try:
         adb_out = subprocess.run(["adb", "devices"], capture_output=True, encoding="utf-8", errors="replace", timeout=5).stdout.splitlines()
-        serials = [ln.split()[0] for ln in adb_out[1:] if "\tdevice" in ln]
+        raw_serials = [ln.split()[0] for ln in adb_out[1:] if "\tdevice" in ln]
+        usb_set = {s for s in raw_serials if not s.startswith("adb-") and "._adb-tls-connect." not in s}
+        serials = []
+        for s in raw_serials:
+            m_tls = re.match(r"^adb-([A-Za-z0-9]+)-[^.]+\._adb-tls-connect\._tcp$", s)
+            if m_tls and m_tls.group(1) in usb_set:
+                continue
+            serials.append(s)
     except Exception:
         serials = []
 

@@ -7,6 +7,7 @@ NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.4.8 Universal Cleanr
 - Locks `:7898` (Claude) at top priority above all domestic rules, decouples Mainland-GeoIP signaling (`xiaohongshu.com` / `xhslink.com` -> `CN-Mainland-Geo` fail-closed without `HK_DIRECT` fallback) from high-bandwidth domestic CDNs (`xhscdn.com` / `douyin.com` / `taobao.com` -> `CN-Domestic`), and removes unsafe global 200G residential hijack.
 """
 import ctypes
+import ipaddress
 import json
 import os
 import re
@@ -410,15 +411,27 @@ def _collect_local_ipv4s() -> set:
     return addrs
 
 
-def build_elastic_standby_relays(homelab: dict) -> list:
+def build_elastic_standby_relays(homelab: dict, has_ts_iface: bool = True) -> list:
     """Builds zero-loopback Tier-2 (standby PC) & Tier-3 (24x7 NAS dual-cabin) SOCKS5 fallback relays
     from local_homelab.json so PC Clash fails over elastically whenever local VeloCore (:30808) stalls
     or when future clean standard-TCP US nodes are hot-plugged into Tier-3 cabins."""
     if not isinstance(homelab, dict):
         return []
     local_ips = _collect_local_ipv4s()
+    cgnat_net = ipaddress.ip_network("100.64.0.0/10")
     seen_hp = set()
     relays = []
+
+    def _make_relay_dict(nm: str, host: str, port: int) -> dict:
+        item = {"name": nm, "type": "socks5", "server": host, "port": port, "udp": False}
+        if has_ts_iface:
+            try:
+                if ipaddress.ip_address(host) in cgnat_net:
+                    item["interface-name"] = "Tailscale"
+            except ValueError:
+                if host.lower().endswith(".ts.net"):
+                    item["interface-name"] = "Tailscale"
+        return item
 
     t2_idx = 0
     for ep in (homelab.get("standby_relay_endpoints") or []):
@@ -440,7 +453,7 @@ def build_elastic_standby_relays(homelab: dict) -> list:
         seen_hp.add((host, port))
         t2_idx += 1
         nm = "Tier2-Standby-Relay" if t2_idx == 1 else f"Tier2-Standby-Relay-{t2_idx}"
-        relays.append({"name": nm, "type": "socks5", "server": host, "port": port, "udp": False})
+        relays.append(_make_relay_dict(nm, host, port))
 
     t3_idx = 0
     for u in (homelab.get("own_nas_cabin_save_urls") or []):
@@ -454,7 +467,7 @@ def build_elastic_standby_relays(homelab: dict) -> list:
             continue
         seen_hp.add((host, port))
         t3_idx += 1
-        relays.append({"name": f"Tier3-Cabin-{t3_idx}-Relay", "type": "socks5", "server": host, "port": port, "udp": False})
+        relays.append(_make_relay_dict(f"Tier3-Cabin-{t3_idx}-Relay", host, port))
 
     return relays
 
@@ -659,7 +672,7 @@ def main():
 
     extra_proxies = []
     extra_groups = []
-    standby_relays = build_elastic_standby_relays(homelab) if enable_hl else []
+    standby_relays = build_elastic_standby_relays(homelab, has_ts_iface=has_ts_iface) if enable_hl else []
     standby_relay_names = [r["name"] for r in standby_relays]
     extra_proxies.extend(standby_relays)
     cn_dom_proxies = ["DIRECT"]
