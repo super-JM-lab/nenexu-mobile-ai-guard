@@ -54,6 +54,9 @@ if (-not (Test-Path -LiteralPath $icoFile -PathType Leaf)) {
 
 $exeOut = Join-Path $buildDir 'NENEXU流量管家.exe'
 $tmpExe = Join-Path $env:TEMP ("nenexu-quota-build-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + ".exe")
+$verCs = Join-Path $env:TEMP ("nenexu-quota-asmver-" + [Guid]::NewGuid().ToString("N") + ".cs")
+$asmVerTxt = "using System.Reflection;`r`n[assembly: AssemblyTitle(`"NENEXU QuotaGuard`")]`r`n[assembly: AssemblyProduct(`"NENEXU QuotaGuard`")]`r`n[assembly: AssemblyVersion(`"$PcVersion.0`")]`r`n[assembly: AssemblyFileVersion(`"$PcVersion.0`")]`r`n"
+[System.IO.File]::WriteAllText($verCs, $asmVerTxt, (New-Object System.Text.UTF8Encoding($false)))
 $cscArgs = @(
     '/nologo', '/target:winexe', '/optimize+', '/codepage:65001',
     ("/out:" + $tmpExe),
@@ -63,9 +66,14 @@ $cscArgs = @(
     '/r:System.Web.Extensions.dll', '/r:System.Xaml.dll',
     '/r:WindowsBase.dll', '/r:PresentationCore.dll', '/r:PresentationFramework.dll',
     (Join-Path $pcDir 'NenexuQuotaApp.cs'),
-    (Join-Path $pcDir 'ReleaseBusUpdater.cs')
+    (Join-Path $pcDir 'ReleaseBusUpdater.cs'),
+    $verCs
 )
-& $csc @cscArgs
+try {
+    & $csc @cscArgs
+} finally {
+    Remove-Item -LiteralPath $verCs -Force -ErrorAction SilentlyContinue
+}
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpExe -PathType Leaf)) { throw "PC_CSC_COMPILE_FAIL" }
 Move-Item -LiteralPath $tmpExe -Destination $exeOut -Force
 
@@ -103,7 +111,7 @@ try {
     Copy-Item -LiteralPath $exeOut -Destination (Join-Path $stageDir 'build\NENEXU流量管家.exe') -Force
     Copy-Item -LiteralPath $icoFile -Destination (Join-Path $stageDir 'nenexu_guard.ico') -Force
     Copy-Item -LiteralPath $icoFile -Destination (Join-Path $stageDir 'build\nenexu_guard.ico') -Force
-    foreach ($f in @('Patrol-QuotaGuard.py', 'stage2_deploy_and_cutover.py', 'verify_unified_ai_safety.py', 'verify_funnel_public_ingress.py', 'serve_standby_18989_relay.py', 'VERSION')) {
+    foreach ($f in @('Patrol-QuotaGuard.py', 'stage2_deploy_and_cutover.py', 'verify_unified_ai_safety.py', 'verify_funnel_public_ingress.py', 'serve_standby_18989_relay.py', 'install_pc_guard.py', 'VERSION')) {
         $src = Join-Path $pcDir $f
         if (Test-Path -LiteralPath $src -PathType Leaf) {
             Copy-Item -LiteralPath $src -Destination (Join-Path $stageDir $f) -Force
@@ -190,6 +198,17 @@ try {
             foreach ($item in (Get-ChildItem -LiteralPath $stageDir -File)) {
                 Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $instDir $item.Name) -Force
             }
+            $instBuildDir = Join-Path $instDir 'build'
+            if (Test-Path -LiteralPath $instBuildDir -PathType Container) {
+                Copy-Item -LiteralPath $exeOut -Destination (Join-Path $instBuildDir 'NENEXU流量管家.exe') -Force
+                Copy-Item -LiteralPath $icoFile -Destination (Join-Path $instBuildDir 'nenexu_guard.ico') -Force
+            }
+            $mobSyncDir = Join-Path $instDir 'mobile-sync'
+            if (Test-Path -LiteralPath $mobSyncDir -PathType Container) {
+                Copy-Item -LiteralPath $distApk -Destination (Join-Path $mobSyncDir 'NENEXU-VPN-Guard-latest.apk') -Force
+            }
+            Get-ChildItem -LiteralPath $instDir -Filter '*.tmp' -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            [System.IO.File]::WriteAllText((Join-Path $instDir '.last_applied_stage2_ver'), $PcVersion, (New-Object System.Text.UTF8Encoding($false)))
             Write-Host "[PASS] 已同步本机安装目录: $instDir" -ForegroundColor Green
         }
     }

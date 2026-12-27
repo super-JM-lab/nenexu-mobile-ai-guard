@@ -14,6 +14,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -69,6 +70,10 @@ _LAST_STAGE2_HEAL_TS = 0.0
 _TUN_FAIL_STREAK = 0
 _MIHOMO_DOWN_UNTIL = 0.0
 _LAST_CV_LAUNCH_TS = 0.0
+_LAST_SOFT_REDIAL_TS = 0.0
+_LAST_HARD_RESPAWN_TS = 0.0
+_HARD_RESPAWN_STREAK = 0
+_LAST_UNLATCH_PROBE_TS = 0.0
 
 
 def hk_now_str(fmt="%Y-%m-%d %H:%M:%S"):
@@ -103,10 +108,19 @@ def append_network_blackbox_event(
         lines.append(line)
         if len(lines) > MAX_BLACKBOX_ENTRIES:
             lines = lines[-400:]
-        tmp_p = target + ".tmp"
+        tmp_p = f"{target}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp_p, "w", encoding="utf-8") as wf:
             wf.write("\n".join(lines) + "\n")
-        os.replace(tmp_p, target)
+        for _att in range(4):
+            try:
+                os.replace(tmp_p, target)
+                return rec
+            except PermissionError:
+                time.sleep(0.05 * (_att + 1))
+        try:
+            os.remove(tmp_p)
+        except Exception:
+            pass
     except Exception:
         pass
     return rec
@@ -322,26 +336,40 @@ def mihomo_pipe_request(method="GET", path="/connections", body_obj=None):
             hdrs.append("Content-Type: application/json")
             hdrs.append(f"Content-Length: {len(body_bytes)}")
         req = ("\r\n".join(hdrs) + "\r\n\r\n").encode("utf-8") + body_bytes
-        try:
-            with open("//./pipe/" + pipes[0], "r+b", buffering=0) as f:
-                f.write(req)
-                chunks = []
-                while True:
-                    b = f.read(65536)
-                    if not b:
-                        break
-                    chunks.append(b)
-            raw = b"".join(chunks).decode("utf-8", errors="replace")
-            status_line = raw.splitlines()[0] if raw else ""
-            m_code = re.search(r"\s(\d{3})\s", status_line)
-            code = int(m_code.group(1)) if m_code else 200
-            body = raw.split("\r\n\r\n", 1)[-1]
-            i, j = body.find("{"), body.rfind("}")
-            if i != -1 and j != -1:
-                return json.loads(body[i : j + 1]), code
-            return {}, code
-        except Exception:
-            pass
+        pipe_res = {}
+
+        def _read_pipe_bounded():
+            try:
+                with open("//./pipe/" + pipes[0], "r+b", buffering=0) as f:
+                    f.write(req)
+                    chunks = []
+                    tot_b = 0
+                    while tot_b < 8 * 1024 * 1024:
+                        b = f.read(65536)
+                        if not b:
+                            break
+                        chunks.append(b)
+                        tot_b += len(b)
+                pipe_res["raw"] = b"".join(chunks).decode("utf-8", errors="replace")
+            except Exception as exc:
+                pipe_res["err"] = exc
+
+        th = threading.Thread(target=_read_pipe_bounded, daemon=True)
+        th.start()
+        th.join(timeout=3.5)
+        if not th.is_alive() and "raw" in pipe_res:
+            try:
+                raw = pipe_res["raw"]
+                status_line = raw.splitlines()[0] if raw else ""
+                m_code = re.search(r"\s(\d{3})\s", status_line)
+                code = int(m_code.group(1)) if m_code else 200
+                body = raw.split("\r\n\r\n", 1)[-1]
+                i, j = body.find("{"), body.rfind("}")
+                if i != -1 and j != -1:
+                    return json.loads(body[i : j + 1]), code
+                return {}, code
+            except Exception:
+                pass
 
     if time.time() < _MIHOMO_DOWN_UNTIL:
         return None, 0
@@ -712,7 +740,16 @@ def ensure_velocore_headless(force_restart: bool = False, pin_node: str = ""):
                     pid_tok = ln.strip().split()[-1]
                     if pid_tok.isdigit() and pid_tok not in killed_pids:
                         killed_pids.add(pid_tok)
-                        subprocess.run(["taskkill", "/F", "/PID", pid_tok], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=3)
+                        tl_out = subprocess.run(
+                            ["tasklist", "/FI", f"PID eq {pid_tok}", "/NH"],
+                            capture_output=True,
+                            text=True,
+                            errors="ignore",
+                            creationflags=CREATE_NO_WINDOW,
+                            timeout=2,
+                        ).stdout.lower()
+                        if "velocore" in tl_out:
+                            subprocess.run(["taskkill", "/F", "/PID", pid_tok], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=3)
             time.sleep(0.3)
         except Exception:
             pass
@@ -1068,13 +1105,18 @@ def set_velocore_proxy(node_name: str) -> bool:
     )
 
 
-def is_clean_us_ai_exit(ip: str, loc: str, org: str = "") -> bool:
+def is_clean_us_ai_exit(ip: str, loc: str, org: str = "", reject_datacenter: bool = False) -> bool:
     if not ip or loc != "US":
         return False
     if any(ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
         return False
     if org and BAD_AI_ASN_RE.search(org):
         return False
+    if reject_datacenter:
+        if not str(org or "").strip():
+            return False
+        if DATACENTER_PROXY_ASN_RE.search(org):
+            return False
     return True
 
 
@@ -1099,8 +1141,8 @@ def extract_google_real_gl(html: str) -> str:
     return "US" if "US" in all_codes else ""
 
 
-def probe_daily_real_exit(strict_google_ai: bool = True):
-    _, _, mixed_port = read_mihomo_controller_info()
+def probe_daily_real_exit(strict_google_ai: bool = True, proxy_port_override: int = 0):
+    mixed_port = int(proxy_port_override) if int(proxy_port_override or 0) > 0 else read_mihomo_controller_info()[2]
     px = urllib.request.ProxyHandler({"http": f"http://{LH}:{mixed_port}", "https": f"http://{LH}:{mixed_port}"})
     op = urllib.request.build_opener(px)
     last_err = None
@@ -1580,6 +1622,16 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
 
 
 def switch_daily_node(target_query: str):
+    step_tok, acquired = _try_acquire_patrol_step_mutex()
+    if not acquired:
+        return {"ok": False, "error": "后台巡检正在校验节点（约 2 秒），请稍后重试。"}
+    try:
+        return _switch_daily_node_locked(target_query)
+    finally:
+        _release_patrol_step_mutex(step_tok)
+
+
+def _switch_daily_node_locked(target_query: str):
     info = list_daily_nodes()
     daily_group = info["daily_group"]
     if not daily_group:
@@ -2014,27 +2066,25 @@ def reconcile_selector_with_live_core(
     return True
 
 
-def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_hard_respawn: bool = True) -> dict:
-    """Refreshes a NAT-aged or UDP-QoS-stalled MASQUE/QUIC h3 tunnel on the EXACT SAME node.
-    Stage 1 (<300ms): flushes dead QUIC streams via DELETE /connections and re-selects proxy(node_name) with GLOBAL=proxy
-      (0ms DIRECT leak and 0ms GLOBAL=REJECT flash-cut so in-flight Gemini/Muse/ChatGPT TLS handshakes are never aborted).
-    Stage 2 (<1.8s, optional): respawns headless velocore.exe pinned to node_name on a fresh OS ephemeral UDP port.
-    Only locks GLOBAL=REJECT on positively confirmed exit IP/Geo/ASN drift (never on transient probe timeouts)."""
+def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_hard_respawn: bool = True, require_eyeball: bool = False) -> dict:
+    """Refreshes a stalled MASQUE/QUIC h3 tunnel on the EXACT SAME node WITHOUT chopping active connections.
+    Stage 1 (non-destructive, 120s cooldown): re-asserts proxy(node_name) with GLOBAL=proxy (0ms REJECT, 0ms DIRECT, 0 DELETE /connections).
+    Stage 2 (exponential backoff 120s -> 300s -> 600s): respawns headless velocore.exe ONLY on confirmed total tunnel death.
+    Decouples toxic geo/datacenter drift (locks GLOBAL=REJECT) from benign same-ISP clean US IP rotation (keeps PC daily web alive while preserving Muse anchor)."""
+    global _LAST_SOFT_REDIAL_TS, _LAST_HARD_RESPAWN_TS, _HARD_RESPAWN_STREAK
     if not node_name:
         return {"ok": False, "stage": "no_node", "delay_ms": 99999, "ip_verified": False}
-    try:
-        req_del = urllib.request.Request(f"http://{LH}:30813/connections", method="DELETE")
-        DIRECT_OPENER.open(req_del, timeout=1.5).read()
-    except Exception:
-        pass
+    now_h = time.time()
 
     def _verify_post_heal(ms_val: int, stage_lbl: str) -> dict:
+        global _HARD_RESPAWN_STREAK
         if ms_val >= 99999:
             return {"ok": False, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": False}
+        _HARD_RESPAWN_STREAK = 0
         live_ip, live_loc, live_meta = "", "", ""
         for _attempt in range(2):
             try:
-                live_ip, live_loc, live_meta = probe_daily_real_exit(strict_google_ai=True)
+                live_ip, live_loc, live_meta = probe_daily_real_exit(strict_google_ai=True, proxy_port_override=30808)
                 if live_ip:
                     break
             except Exception:
@@ -2043,35 +2093,42 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
                 time.sleep(0.5)
         meta_parts = str(live_meta or "").split("|")
         live_org = meta_parts[2] if len(meta_parts) > 2 else ""
-        clean_ok = is_clean_us_ai_exit(live_ip, live_loc, live_org)
+        clean_ok = is_clean_us_ai_exit(live_ip, live_loc, live_org, reject_datacenter=require_eyeball)
         ip_same = bool(clean_ok and (not expected_ip or live_ip == expected_ip))
-        confirmed_drift = bool(
-            live_ip
-            and (
-                (live_loc and live_loc != "US")
-                or (not clean_ok)
-                or (expected_ip and live_ip != expected_ip)
-            )
-        )
-        drift_note = (
-            f"实测出口 {live_ip} 未漂移"
-            if ip_same
-            else f"出口未通过锚点校验 live={live_ip or 'unverified_timeout'}/loc={live_loc or '?'}/want={expected_ip or 'CLEAN_US'}"
-        )
+        toxic_drift = bool(live_ip and ((live_loc and live_loc != "US") or (not clean_ok)))
+        same_isp_rotation = bool(live_ip and clean_ok and expected_ip and live_ip != expected_ip)
+        if ip_same:
+            drift_note = f"实测出口 {live_ip} 未漂移"
+        elif same_isp_rotation:
+            drift_note = f"同运营商合法轮换 IP ({expected_ip} -> {live_ip})，保持日常网在线并保留 Muse 原锚熔断保护"
+        else:
+            drift_note = f"出口未通过校验 live={live_ip or 'unverified_timeout'}/loc={live_loc or '?'}/org={live_org or '?'}/want={expected_ip or 'CLEAN_US'}"
         append_network_blackbox_event(
-            "VELOCORE_QUIC_SOFT_HEALED" if stage_lbl == "soft_redial" else "VELOCORE_QUIC_HARD_RESPAWNED",
+            "VELOCORE_SAME_NODE_IP_DRIFT" if same_isp_rotation else ("VELOCORE_QUIC_SOFT_HEALED" if stage_lbl == "soft_redial" else "VELOCORE_QUIC_HARD_RESPAWNED"),
             "HEALED" if ip_same else "WARN",
             f"MASQUE/QUIC 同节点恢复 ({stage_lbl})：{node_name} ({ms_val}ms，{drift_note})",
             pre_state={"node": node_name, "expected_ip": expected_ip, "stage": stage_lbl},
-            post_state={"node": node_name, "delay_ms": ms_val, "live_ip": live_ip, "live_org": live_org, "ip_verified": ip_same, "confirmed_drift": confirmed_drift},
+            post_state={"node": node_name, "delay_ms": ms_val, "live_ip": live_ip, "live_org": live_org, "ip_verified": ip_same, "confirmed_drift": toxic_drift, "same_isp_rotation": same_isp_rotation},
         )
-        if confirmed_drift:
+        if toxic_drift:
             try:
                 set_velocore_global_mode("REJECT")
             except Exception:
                 pass
-        return {"ok": ip_same, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": ip_same, "live_ip": live_ip, "confirmed_drift": confirmed_drift}
+        return {
+            "ok": bool(ip_same or same_isp_rotation),
+            "stage": stage_lbl,
+            "delay_ms": ms_val,
+            "ip_verified": ip_same,
+            "live_ip": live_ip,
+            "confirmed_drift": toxic_drift,
+            "same_isp_rotation": same_isp_rotation,
+        }
 
+    if _LAST_SOFT_REDIAL_TS > 0 and (now_h - _LAST_SOFT_REDIAL_TS < 120.0) and (not allow_hard_respawn):
+        return {"ok": False, "stage": "soft_cooldown", "delay_ms": 99999, "ip_verified": False}
+
+    _LAST_SOFT_REDIAL_TS = now_h
     restored = False
     try:
         restored = bool(set_velocore_proxy(node_name))
@@ -2086,6 +2143,12 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
     if not allow_hard_respawn:
         return {"ok": False, "stage": "soft_failed", "delay_ms": 99999, "ip_verified": False}
 
+    backoff_sec = min(600.0, 120.0 * (2 ** min(3, _HARD_RESPAWN_STREAK)))
+    if _LAST_HARD_RESPAWN_TS > 0 and (now_h - _LAST_HARD_RESPAWN_TS < backoff_sec):
+        return {"ok": False, "stage": "hard_backoff_cooldown", "delay_ms": 99999, "ip_verified": False}
+
+    _LAST_HARD_RESPAWN_TS = now_h
+    _HARD_RESPAWN_STREAK += 1
     ensure_velocore_headless(force_restart=True, pin_node=node_name)
     d2_ms = probe_velocore_single_node(node_name, timeout_ms=4200)
     if d2_ms < 99999:
@@ -2094,8 +2157,8 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
     append_network_blackbox_event(
         "VELOCORE_QUIC_UPSTREAM_OUTAGE",
         "WARN",
-        f"MASQUE/QUIC 同节点重建后上游暂未响应（保持同节点 {node_name} 等待下轮重连，0 脏节点切换）",
-        pre_state={"node": node_name, "stage": "hard_respawn"},
+        f"MASQUE/QUIC 同节点重建后上游暂未响应（退避冷却 {int(backoff_sec)}s，保持同节点 {node_name} 0 脏节点切换）",
+        pre_state={"node": node_name, "stage": "hard_respawn", "backoff_sec": backoff_sec},
         post_state={"node": node_name, "delay_ms": d2_ms},
     )
     return {"ok": False, "stage": "hard_respawn", "delay_ms": d2_ms, "ip_verified": False}
@@ -2111,16 +2174,20 @@ def _try_acquire_patrol_step_mutex():
         k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         k32.WaitForSingleObject.restype = ctypes.c_uint32
         k32.CloseHandle.argtypes = [ctypes.c_void_p]
-        h = k32.CreateMutexW(None, False, "Local\\NENEXU_QuotaGuard_Patrol_Step_v1")
+        h = None
+        for m_name in ("Global\\NENEXU_QuotaGuard_Patrol_Step_v1", "Local\\NENEXU_QuotaGuard_Patrol_Step_v1"):
+            h = k32.CreateMutexW(None, False, m_name)
+            if h:
+                break
         if not h:
-            return None, True
+            return None, False
         rc = k32.WaitForSingleObject(h, 0)
         if rc in (0, 0x80):  # WAIT_OBJECT_0 or WAIT_ABANDONED
             return (k32, h), True
         k32.CloseHandle(h)
         return None, False
     except Exception:
-        return None, True
+        return None, False
 
 
 def _release_patrol_step_mutex(token) -> None:
@@ -2206,27 +2273,36 @@ def _guard_us_pool_high_inertia_locked() -> str:
             except Exception:
                 pass
         elif velo_global_now == "REJECT" and velo_now:
-            # Auto-unlatch recovery valve: never leave GLOBAL stuck on REJECT permanently once pinned node recovers!
-            if probe_velocore_single_node(velo_now, timeout_ms=3500) < 99999:
+            # Strict Fail-Closed auto-unlatch valve (60s cooldown): ANY exception or empty/toxic ASN restores REJECT!
+            global _LAST_UNLATCH_PROBE_TS
+            now_u = time.time()
+            if (now_u - _LAST_UNLATCH_PROBE_TS >= 60.0) and probe_velocore_single_node(velo_now, timeout_ms=3500) < 99999:
+                _LAST_UNLATCH_PROBE_TS = now_u
+                has_mv_u = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+                unlatch_verified = False
                 try:
                     if set_velocore_global_mode("proxy"):
-                        u_ip, u_loc, u_meta = probe_daily_real_exit(strict_google_ai=True)
+                        u_ip, u_loc, u_meta = probe_daily_real_exit(strict_google_ai=True, proxy_port_override=30808)
                         u_org = (str(u_meta or "").split("|") + ["", "", ""])[2]
-                        u_clean = is_clean_us_ai_exit(u_ip, u_loc, u_org)
-                        u_drift = bool(u_ip and ((not u_clean) or (saved_ip and u_ip != saved_ip)))
-                        if u_drift:
-                            set_velocore_global_mode("REJECT")
-                        else:
+                        u_clean = is_clean_us_ai_exit(u_ip, u_loc, u_org, reject_datacenter=has_mv_u)
+                        if u_ip and u_clean:
+                            unlatch_verified = True
                             velo_global_now = "proxy"
                             append_network_blackbox_event(
                                 "VELOCORE_REJECT_AUTO_UNLATCHED",
                                 "HEALED",
-                                f"VeloCore GLOBAL=REJECT 保护锁已自动恢复放行：{velo_now} ({u_ip or saved_ip})",
+                                f"VeloCore GLOBAL=REJECT 保护锁已验真纯净后恢复放行：{velo_now} ({u_ip})",
                                 pre_state={"global": "REJECT", "node": velo_now},
-                                post_state={"global": "proxy", "node": velo_now, "live_ip": u_ip},
+                                post_state={"global": "proxy", "node": velo_now, "live_ip": u_ip, "org": u_org},
                             )
                 except Exception:
-                    pass
+                    unlatch_verified = False
+                finally:
+                    if not unlatch_verified:
+                        try:
+                            set_velocore_global_mode("REJECT")
+                        except Exception:
+                            pass
 
         if ip_poisoned and velo_now:
             bad_geo.add(velo_now)
@@ -2250,10 +2326,17 @@ def _guard_us_pool_high_inertia_locked() -> str:
             last_hc = float(cfg.get("last_health_check_ts", 0.0))
             last_geo_ts = float(cfg.get("last_google_geo_ts", 0.0))
             if now_ts - last_hc >= 24.0:
-                d_ms = probe_velocore_single_node(velo_now, timeout_ms=4200)
+                has_muse_vault = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+                d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
                 if d_ms >= 99999:
-                    time.sleep(0.8)
-                    d_ms = probe_velocore_single_node(velo_now, timeout_ms=4200)
+                    time.sleep(1.2)
+                    d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
+                if d_ms >= 99999:
+                    time.sleep(1.2)
+                    d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
+                # Cross-check actual data-plane :30808 before diagnosing tunnel failure (prevents false-positive heals under burst load)
+                if d_ms >= 99999 and _probe_http_code_curl("http://cp.cloudflare.com/generate_204", proxy_url=f"http://{LH}:30808", timeout_sec=4) in ("200", "204"):
+                    d_ms = 250
                 fail_streak = int(cfg.get("fail_streak", 0))
                 if d_ms >= 99999:
                     if not _is_local_wan_online():
@@ -2261,8 +2344,12 @@ def _guard_us_pool_high_inertia_locked() -> str:
                         cfg["last_health_check_ts"] = now_ts
                         save_local_cfg(cfg)
                         return velo_now
-                    # Same-node QUIC UDP session fast-heal FIRST via Fail-Closed REJECT -> node_name bounce
-                    heal_res = heal_velocore_same_node_quic(velo_now, expected_ip=saved_ip, allow_hard_respawn=(fail_streak >= 1))
+                    heal_res = heal_velocore_same_node_quic(
+                        velo_now,
+                        expected_ip=saved_ip,
+                        allow_hard_respawn=(fail_streak >= 2),
+                        require_eyeball=has_muse_vault,
+                    )
                     if heal_res.get("ok"):
                         cfg["fail_streak"] = 0
                         cfg["last_health_check_ts"] = now_ts
@@ -2275,7 +2362,6 @@ def _guard_us_pool_high_inertia_locked() -> str:
                     cached_info = (cfg.get("node_ipinfo_cache") or {}).get(velo_now) or {}
                     cached_org = str(cached_info.get("org") or cfg.get("selected_daily_org") or "")
                     cached_reg = str(cached_info.get("region") or cfg.get("selected_daily_region") or "")
-                    has_muse_vault = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
                     is_pinned_clean_ca = bool(
                         has_muse_vault
                         and cached_reg.lower() == "california"
@@ -2287,7 +2373,7 @@ def _guard_us_pool_high_inertia_locked() -> str:
                 else:
                     if now_ts - last_geo_ts >= 180.0:
                         try:
-                            eip, eloc, ecolo_meta = probe_daily_real_exit(strict_google_ai=True)
+                            eip, eloc, ecolo_meta = probe_daily_real_exit(strict_google_ai=True, proxy_port_override=30808)
                             cfg["last_google_geo_ts"] = now_ts
                             if eloc != "US":
                                 bad_geo.add(velo_now)
@@ -2298,18 +2384,21 @@ def _guard_us_pool_high_inertia_locked() -> str:
                             parts_ec = str(ecolo_meta or "").split("|")
                             ereg = parts_ec[1] if len(parts_ec) > 1 else ""
                             eorg = parts_ec[2] if len(parts_ec) > 2 else ""
-                            if not is_clean_us_ai_exit(eip, eloc, eorg):
+                            if not is_clean_us_ai_exit(eip, eloc, eorg, reject_datacenter=has_muse_vault):
                                 bad_geo.add(velo_now)
                                 cfg["bad_geo_nodes"] = sorted(bad_geo)
                                 save_local_cfg(cfg)
+                                if has_muse_vault:
+                                    set_velocore_global_mode("REJECT")
                                 res = promote_best_verified_us_node(force_reprobe=False)
                                 return res.get("underlying_node") or velo_now
-                            has_mv = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
-                            if has_mv and saved_ip and eip and eip != saved_ip:
+                            if has_muse_vault and saved_ip and eip and eip != saved_ip:
+                                cfg["muse_anchor_exit_ip"] = saved_ip
+                                cfg["observed_live_exit_ip"] = eip
                                 append_network_blackbox_event(
                                     "VELOCORE_SAME_NODE_IP_DRIFT",
                                     "WARN",
-                                    f"同节点出口 IP 发生漂移 ({velo_now}: {saved_ip} -> {eip})，保留原锚记录供 Muse 熔断审计",
+                                    f"同节点出口 IP 发生漂移 ({velo_now}: {saved_ip} -> {eip})，保留原锚记录供 Muse 熔断审计，日常海外网保持畅通",
                                     pre_state={"node": velo_now, "anchor_ip": saved_ip},
                                     post_state={"node": velo_now, "live_ip": eip, "region": ereg, "org": eorg},
                                 )
@@ -2572,13 +2661,18 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
             record_and_heal_network_transitions(state, active_daily)
         except Exception:
             pass
+        state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
+        save_json_file(LEDGER_FILE, state)
     else:
         ensure_clash_verge_running(wait_sec=0.0)
         active_daily = state.get("velocore_us_node") or load_local_cfg().get("selected_daily_name", "美区智能池")
         if isinstance(state.get("quota_cache"), dict) and state["quota_cache"].get("ok"):
             _recompute_expiry_tier(state["quota_cache"], time.time())
-    state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
-    save_json_file(LEDGER_FILE, state)
+        if day_rec.get("expired_phantom_cleaned") and not loaded.get("daily_history", {}).get(today, {}).get("expired_phantom_cleaned"):
+            state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
+            save_json_file(LEDGER_FILE, state)
+        elif not state.get("updated_at"):
+            state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
 
     agg_today = {}
     for k, v in day_procs.items():
@@ -3266,20 +3360,38 @@ def ensure_tun_healthy(force: bool = False, state: dict = None) -> dict:
         return {"ok": False, "skipped": True, "reason": "mihomo_unavailable"}
 
     tun_cfg = cfg.get("tun") or {}
-    if not tun_cfg.get("enable"):
-        _TUN_FAIL_STREAK = 0
-        return {"ok": True, "skipped": True, "reason": "tun_disabled"}
-
     cur_stack = str(tun_cfg.get("stack") or "").strip()
     mixed_port = int(cfg.get("mixed-port") or 7897)
-    probe_url = "https://www.gstatic.com/generate_204"
+    # Probe domestic GEOSITE,cn DIRECT endpoint through local Meta TUN so cross-ocean QUIC jitter never falsely triggers a 3s TUN teardown!
+    probe_url = "http://connect.rom.miui.com/generate_204"
+
+    tun_heal_payload = {"enable": True, "stack": "gvisor", "strict-route": False}
+    excl_if = list(tun_cfg.get("exclude-interface") or [])
+    if not excl_if and (bool(load_homelab_cfg().get("enable_cn_homelab", False)) or os.path.exists(r"C:\Program Files\Tailscale")):
+        excl_if = ["Tailscale"]
+    if excl_if:
+        tun_heal_payload["exclude-interface"] = excl_if
+
+    if not tun_cfg.get("enable"):
+        _, patch_code = mihomo_pipe_request("PATCH", "/configs", {"tun": tun_heal_payload})
+        time.sleep(1.2)
+        after_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=4)
+        ok_re = after_code in ("200", "204")
+        append_network_blackbox_event(
+            "MIHOMO_TUN_REENABLED",
+            "HEALED" if ok_re else "WARN",
+            f"检测到 Meta TUN 处于关闭状态，已自动恢复 gVisor TUN (HTTP {patch_code}, probe={after_code})",
+            pre_state={"tun_enabled": False, "stack": cur_stack},
+            post_state={"tun_enabled": True, "after_code": after_code},
+        )
+        return {"ok": ok_re, "healed": ok_re, "action": "reenable_gvisor", "prev_stack": cur_stack, "patch_code": patch_code, "after_code": after_code}
 
     direct_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=3)
     if direct_code in ("200", "204"):
         _TUN_FAIL_STREAK = 0
         return {"ok": True, "healed": False, "stack": cur_stack, "direct_code": direct_code}
 
-    # Only treat as TUN blackhole if the HTTP proxy itself is healthy (never thrash when offline)
+    # Only treat as TUN blackhole if the HTTP proxy itself is healthy (never thrash when local WAN is offline)
     proxy_code = _probe_http_code_curl(probe_url, proxy_url=f"http://{LH}:{mixed_port}", timeout_sec=4)
     if proxy_code not in ("200", "204"):
         return {
@@ -3291,17 +3403,16 @@ def ensure_tun_healthy(force: bool = False, state: dict = None) -> dict:
             "proxy_code": proxy_code,
         }
 
-    # If stack reverted to Mixed/System and TUN is blackholed while :7897 is healthy, heal immediately.
-    # If already gVisor, do one quick confirmation probe after 1s and honor 180s cooldown.
+    # If already gVisor, require 2 consecutive confirmation probes + 300s cooldown before bouncing TUN
     if cur_stack.lower() == "gvisor":
         if not force:
-            time.sleep(1.0)
+            time.sleep(1.2)
             confirm_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=3)
             if confirm_code in ("200", "204"):
                 _TUN_FAIL_STREAK = 0
                 return {"ok": True, "healed": False, "stack": cur_stack, "direct_code": confirm_code}
             last_heal = float(state.get("tun_heal_ts", 0)) if isinstance(state, dict) else _LAST_TUN_HEAL_TS
-            if now - last_heal < 180.0:
+            if now - last_heal < 300.0:
                 return {"ok": False, "healed": False, "reason": "cooldown", "stack": cur_stack}
 
     _LAST_TUN_HEAL_TS = now
@@ -3309,23 +3420,27 @@ def ensure_tun_healthy(force: bool = False, state: dict = None) -> dict:
         state["tun_heal_ts"] = now
 
     action = "patch_gvisor"
-    if cur_stack.lower() == "gvisor":
-        action = "bounce_gvisor"
-        mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": False}})
-        time.sleep(1.5)
-    tun_heal_payload = {"enable": True, "stack": "gvisor", "strict-route": False}
-    excl_if = list(tun_cfg.get("exclude-interface") or [])
-    if not excl_if and (bool(load_homelab_cfg().get("enable_cn_homelab", False)) or os.path.exists(r"C:\Program Files\Tailscale")):
-        excl_if = ["Tailscale"]
-    if excl_if:
-        tun_heal_payload["exclude-interface"] = excl_if
-    _, patch_code = mihomo_pipe_request("PATCH", "/configs", {"tun": tun_heal_payload})
-    time.sleep(1.5)
+    patch_code = 0
+    try:
+        if cur_stack.lower() == "gvisor":
+            action = "bounce_gvisor"
+            mihomo_pipe_request("PATCH", "/configs", {"tun": {"enable": False}})
+            time.sleep(1.2)
+    finally:
+        _, patch_code = mihomo_pipe_request("PATCH", "/configs", {"tun": tun_heal_payload})
+    time.sleep(1.2)
 
     after_code = _probe_http_code_curl(probe_url, proxy_url="", timeout_sec=4)
     ok_after = after_code in ("200", "204")
     if ok_after:
         _TUN_FAIL_STREAK = 0
+    append_network_blackbox_event(
+        "MIHOMO_TUN_HEALED",
+        "HEALED" if ok_after else "WARN",
+        f"Meta TUN 黑洞自愈 ({action}: {cur_stack} -> gvisor, patch={patch_code}, probe={after_code})",
+        pre_state={"stack": cur_stack, "direct_code": direct_code, "proxy_code": proxy_code},
+        post_state={"action": action, "patch_code": patch_code, "after_code": after_code},
+    )
     return {
         "ok": ok_after,
         "healed": ok_after,

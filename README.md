@@ -4,14 +4,14 @@
 
 ## 一、v2.7.9 核心能力（LLM Council 10-Agent 终审 · 朋友共创 100% 脱敏通用版）
 
-- **电脑端 `pc-guard v2.4.19` 与移动端 `Mobile V5.8` 三层 AI 隔离闭环**：
+- **电脑端 `pc-guard v2.5.0` 与移动端 `Mobile V5.11` 三层 AI 隔离闭环（同时原生兼容「仅单份普通 Clash Verge 订阅且无 VeloCore」的朋友极简装机）**：
   - **三层 AI 风险分级与容灾解耦（`v2.7.9` 实现 Claude 宁断勿污 + Meta Muse 到期平滑容灾）**：
     - **第 1A 层 · `Claude` 严格静态住宅铁锁（`ATT-Residential` / `🇺🇸 AI 纯净住宅铁锁仓` · 宁断勿污 Fail-Closed）**：仅将严查机房/共享 IP 的 `Claude`（桌面端 `Claude.exe`/`claude.exe`、`:7898` 专窗、Android `com.anthropic.claude` 及 `claude.ai` / `anthropic.com` + `#ATT-Residential` DoH）独占绑定在纯净静态住宅节点，**物理剔除一切普通美区大流量节点回退**——一旦静态住宅到期或掉线，内核与 `:7898` 门禁双重阻断连接，绝不偷切普通共享 IP 污染付费账号；
     - **第 1B 层 · `Meta Muse` 智能美区容灾（`Muse-US-Auto` / `🎭 Muse 美区智能容灾`）**：将 `Meta Muse` 全端（网页 `muse.ai`、核心后端 `hatch-api.meta.ai`、微软商店 Windows 原生版 `Facebook.Muse` / `Muse.Root.exe` 全进程族、Android `com.facebook.aura` 及 Meta 登录授权网关 `auth.meta.com` / `accountscenter.meta.com` / `graph.meta.com` / `ai.meta.com` + `#Muse-US-Auto` DoH）放入独立容灾组——住宅有效期内优先走静态住宅，住宅到期停机后自动无感切入大流量真美区主力池继续畅玩，互不牵连；
     - **第 2 层 · 日常全量 AI 算力池（`US-Workhorse` / `🤖 美区全量AI通杀仓`）**：将 **Google Gemini Windows 桌面版 (`Gemini.exe` 全进程族与 `gemini.google`)**、其余 90+ 全球主流 AI、第三方 OAuth/验证依赖、CLI 编程代理及**全部未来 `*.ai` 域名**统一走大流量真美区主力池；电脑端与手机端同步支持 `HK-Finance-Lock`（港区金融/交易所及 `LIBVIO` 全镜像解除美区版权地理封锁）与 `Douyin-Video` 独立双态切线。
   - **全球差旅与高铁弱网硬化（`Mobile V5.7`）**：
     - **Rule 0 酒店/机场 Wi-Fi 认证页（Captive Portal）顶置直连**：置顶放行华为/荣耀、OPPO/ColorOS、小米、Google 与 Apple 联网探针，连酒店 Wi-Fi 无需开关 VPN 秒弹登录页；
-    - **蜂窝网防分片黑洞 `MTU 1360` + 禁用定期热重载防 `tsnet` 句柄泄漏**：显式锁定 `tun.mtu: 1360`，适配 5G 漫游与内嵌 WireGuard 双层封装，杜绝高铁切基站大包卡死，并消除内嵌 `type: tailscale` 热重载引发的 15 分钟重协商断流；
+    - **蜂窝网防分片黑洞 `MTU 1280` + 禁用定期热重载防 `tsnet` 句柄泄漏**：显式锁定 `tun.mtu: 1280`（IPv6 最小标准 MTU，彻底避免 5G CGNAT + WireGuard 双层封装分片丢包），杜绝高铁切基站大包卡死，并消除内嵌 `type: tailscale` 热重载引发的 15 分钟重协商断流；
     - **跨区金融与交易所家宽铁锁 + 小红书双轨防跳**：加密交易所与港银规则组锁定受信任港区出口（海外欧美漫游亦不暴露异地 IP）；小红书原生 App 顶置直连（评论区秒开），网页版与短链走回国纯净出口防强制跳 `rednote.com`；
     - **相机直连 Wi-Fi 与游戏交易风控隔离**：利用私有网段路由挖空（`192.168.0.0/16` 等）及 `tun.exclude-package` / CMFA 客户端黑名单模式，保障相机图传（Nikon / Sony / DJI）与游戏交易 App（DD373 / 7881 / 交易猫）免受 VPN 标记干扰。
   - **PC 端 Steam《七日世界》独立双态一键跨服（`pc-guard v2.4.16`）**：将 `OnceHuman-Region` 从日常出海总仓彻底解耦至看板底栏独立一键双态按钮（`🎮 七日世界: 🏠 国服直连` ⇄ `🌏 亚太跨服`，支持 `--toggle-oncehuman` CLI 调用），切服零干扰 Claude / ChatGPT / Gemini 专线。
@@ -23,7 +23,7 @@
     - **`CN-Mainland-Geo`（内地政务、电子税务局与软著工商纯净通道）**：将 `.gov.cn`、`chinatax.gov.cn`（全国各省电子税务局及扣缴端 `Servyoubgup.exe`）、`gdzwfw.gov.cn`、`gsxt.gov.cn`、`ccopyright.com.cn`、`pbccrc.org.cn`、`singlewindow.cn`、`12306.cn` 与网页版小红书统一纳入主动 `fallback` 容灾组（热重载同步预热 `/delay` 消除冷启动窗口）。若在 `local_homelab.json` 填入个人内地纯净节点（`cn_pure_proxy`），在香港或海外出差也能以原生内地 IP 顺畅办税查工商；未配置时自动安全降级 `DIRECT`，不干扰朋友机器；
     - **抖音桌面版与国内视频流真 IP 极速直通**：将 `douyinvod.com` / `douyincdn.com` / `zjcdn.com` / `bilivideo.com` / `xhscdn.com` 加入 `fake-ip-filter`，国内 DNS 采用 `223.5.5.5` / `119.29.29.29` 高速 UDP+DoH，并对抖音视频流定向拦截跨境易丢包的 `UDP 443` QUIC，解决香港/海外宽带刷电脑版抖音转圈慢的问题。
   - **双人/朋友共用 100% 物理脱敏隔离 + 双击自动拉新**：仓库内**零私人订阅链接、零机场密码、零写死用户名或私人内网 IP**；双击 `一键安装流量管家.cmd` 自动执行 `git pull` 拉取最新无尘规则并热重载。
-- **移动端 `NENEXU 专线守卫 v2.3.1` 三页签一屏差旅座舱**：
+- **移动端 `NENEXU 专线守卫 v2.3.11` 三页签一屏差旅座舱**：
   - **三页签零滚动设计（`🌐 出口雷达` / `📊 流量与守护` / `🔗 内网速查`）**：实时巡检双重系统代理（`HttpProxy`）、系统私人 DNS（`Private DNS`）、悬浮窗红盾授权与 5 大独立源并发出口校对，并提供酒店认证 3 分钟临时暂停快捷入口与内网服务三栏速查。
 
 ## 二、仓库目录结构
@@ -47,7 +47,7 @@
 
 ## 三、朋友 / 新电脑零命令行 30 秒上手步骤
 
-1. 先在电脑上打开 **Clash Verge Rev**（导入共用的 200GiB 静态住宅订阅）以及你自己的日常机场客户端（`v2rayN` 或在 Clash Verge 内导入另一份日常机场订阅均可）；
+1. 先在电脑上打开 **Clash Verge Rev**（支持：① 导入单份普通机场订阅直接使用，无需额外安装 `v2rayN` / `VeloCore`；或 ② 同时导入静态住宅订阅 + 日常大流量订阅 / 本机 `v2rayN` 双轨隔离）；
 2. 下载或克隆本仓库后，直接双击根目录的 **`一键安装流量管家.cmd`**；
 3. 桌面上会自动生成 **`NENEXU 200G流量管家`** 图标（支持全局快捷键 `Ctrl+Alt+Q`）并弹出看板：
    - 日常直接保持默认的 **`🤖 智能推荐美区防断联池`** 即可（0 扣 200G 住宅额度，掉线自动切下一美区 1x 节点，平时锁死不乱跳）；

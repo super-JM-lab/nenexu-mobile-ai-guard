@@ -21,11 +21,13 @@ import urllib.request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CFG_FILE = os.environ.get("NENEXU_STANDBY_CONFIG") or os.path.join(BASE_DIR, "local_standby_18989.json")
+HOMELAB_CFG_FALLBACK = os.path.join(BASE_DIR, "local_homelab.json")
 RELAY_PORT = 18989
 LOCAL_UPSTREAM_ADDR = ("127.0.0.1", 30808)
-RELAY_IDLE_TIMEOUT_SEC = 900.0
-EXIT_AUDIT_TTL_SEC = 25.0
+RELAY_IDLE_TIMEOUT_SEC = 300.0
+EXIT_AUDIT_TTL_SEC = 20.0
 MAX_ACTIVE_SOCKETS = 512
+CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 BAD_PROXY_ASN_RE = re.compile(
     r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068|Cogent|AS174\b|"
@@ -49,16 +51,25 @@ BAD_AI_IP_PREFIXES = (
 _ACTIVE_LOCK = threading.Lock()
 _ACTIVE_SOCKETS = set()
 _AUDIT_LOCK = threading.Lock()
-_AUDIT_CACHE = {"admitted": False, "quality": "init", "checked_at": 0.0, "ip": "", "region": "", "org": ""}
+_AUDIT_REFRESHING = False
+_AUDIT_CACHE = {"admitted": False, "quality": "init", "checked_at": 0.0, "ip": "", "region": "", "org": "", "gen": 0}
+_CFG_CACHE = {"path": "", "mtime": -1.0, "data": {}}
 
 
 def load_standby_cfg() -> dict:
-    if os.path.isfile(CFG_FILE):
-        try:
-            with open(CFG_FILE, "r", encoding="utf-8-sig") as f:
-                return json.load(f)
-        except Exception:
-            pass
+    for p in (CFG_FILE, HOMELAB_CFG_FALLBACK):
+        if os.path.isfile(p):
+            try:
+                mt = os.path.getmtime(p)
+                if _CFG_CACHE["path"] == p and _CFG_CACHE["mtime"] == mt:
+                    return dict(_CFG_CACHE["data"])
+                with open(p, "r", encoding="utf-8-sig") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    _CFG_CACHE.update({"path": p, "mtime": mt, "data": d})
+                    return dict(d)
+            except Exception:
+                pass
     return {}
 
 
@@ -92,14 +103,40 @@ def sever_all_active_sockets() -> int:
 
 
 def audit_local_upstream(force: bool = False) -> dict:
-    now = time.time()
-    if not force and (now - float(_AUDIT_CACHE.get("checked_at") or 0.0)) < EXIT_AUDIT_TTL_SEC:
+    now = time.monotonic()
+    checked = float(_AUDIT_CACHE.get("checked_at") or 0.0)
+    if not force and checked > 0.0 and (now - checked) < EXIT_AUDIT_TTL_SEC:
         return dict(_AUDIT_CACHE)
     with _AUDIT_LOCK:
-        now = time.time()
-        if not force and (now - float(_AUDIT_CACHE.get("checked_at") or 0.0)) < EXIT_AUDIT_TTL_SEC:
+        now = time.monotonic()
+        checked = float(_AUDIT_CACHE.get("checked_at") or 0.0)
+        if not force and checked > 0.0 and (now - checked) < EXIT_AUDIT_TTL_SEC:
             return dict(_AUDIT_CACHE)
         return _audit_local_upstream_locked(now)
+
+
+def get_cached_admission_nonblocking() -> dict:
+    """Returns current cached admission state immediately without stalling incoming connections on 18s WAN probes;
+    triggers an async background refresh if TTL has expired."""
+    global _AUDIT_REFRESHING
+    snap = dict(_AUDIT_CACHE)
+    now = time.monotonic()
+    checked = float(snap.get("checked_at") or 0.0)
+    if checked <= 0.0 or (now - checked) >= EXIT_AUDIT_TTL_SEC:
+        if (now - checked) >= (EXIT_AUDIT_TTL_SEC * 2.5):
+            snap["admitted"] = False
+        if not _AUDIT_REFRESHING:
+            _AUDIT_REFRESHING = True
+
+            def _bg_refresh():
+                global _AUDIT_REFRESHING
+                try:
+                    audit_local_upstream(force=True)
+                finally:
+                    _AUDIT_REFRESHING = False
+
+            threading.Thread(target=_bg_refresh, daemon=True).start()
+    return snap
 
 
 def _audit_local_upstream_locked(now: float) -> dict:
@@ -114,7 +151,8 @@ def _audit_local_upstream_locked(now: float) -> dict:
     try:
         s.connect((up_host, up_port))
     except Exception:
-        res = {"admitted": False, "quality": "blocked_upstream_offline", "checked_at": now, "ip": "", "region": "", "org": ""}
+        next_gen = int(_AUDIT_CACHE.get("gen") or 0) + 1
+        res = {"admitted": False, "quality": "blocked_upstream_offline", "checked_at": now, "ip": "", "region": "", "org": "", "gen": next_gen}
         _AUDIT_CACHE.update(res)
         sever_all_active_sockets()
         return dict(res)
@@ -158,6 +196,7 @@ def _audit_local_upstream_locked(now: float) -> dict:
             text=True,
             encoding="utf-8",
             errors="replace",
+            creationflags=CREATE_NO_WINDOW,
             timeout=8,
         )
         st_lines = [
@@ -187,6 +226,9 @@ def _audit_local_upstream_locked(now: float) -> dict:
     else:
         qual = "clean_us"
 
+    cur_gen = int(_AUDIT_CACHE.get("gen") or 0)
+    if qual != "clean_us":
+        cur_gen += 1
     res = {
         "admitted": (qual == "clean_us"),
         "quality": qual,
@@ -194,6 +236,7 @@ def _audit_local_upstream_locked(now: float) -> dict:
         "ip": ip_s,
         "region": reg_s,
         "org": org_s,
+        "gen": cur_gen,
     }
     _AUDIT_CACHE.update(res)
     if qual != "clean_us":
@@ -237,19 +280,21 @@ class StandbyRelayHandler(socketserver.BaseRequestHandler):
         cfg = load_standby_cfg()
         allowed = set(cfg.get("allowed_client_ips") or cfg.get("standby_allowed_client_ips") or ["127.0.0.1"])
         allowed.add("127.0.0.1")
-        if (client_ip not in allowed) or (not audit_local_upstream(force=False).get("admitted")):
+        adm_snap = get_cached_admission_nonblocking()
+        if (client_ip not in allowed) or (not adm_snap.get("admitted")):
             try:
                 self.request.close()
             except Exception:
                 pass
             return
+        snap_gen = int(adm_snap.get("gen") or 0)
 
         upstream = None
         registered = False
         try:
-            upstream = socket.create_connection(LOCAL_UPSTREAM_ADDR, timeout=6.0)
+            upstream = socket.create_connection(LOCAL_UPSTREAM_ADDR, timeout=5.0)
             with _ACTIVE_LOCK:
-                if len(_ACTIVE_SOCKETS) >= MAX_ACTIVE_SOCKETS:
+                if (not _AUDIT_CACHE.get("admitted")) or (int(_AUDIT_CACHE.get("gen") or 0) != snap_gen) or (len(_ACTIVE_SOCKETS) >= MAX_ACTIVE_SOCKETS):
                     return
                 _ACTIVE_SOCKETS.add(self.request)
                 _ACTIVE_SOCKETS.add(upstream)
@@ -262,6 +307,8 @@ class StandbyRelayHandler(socketserver.BaseRequestHandler):
                 except Exception:
                     pass
 
+            done_ev = threading.Event()
+
             def _pipe(src, dst):
                 try:
                     while True:
@@ -272,6 +319,7 @@ class StandbyRelayHandler(socketserver.BaseRequestHandler):
                 except Exception:
                     pass
                 finally:
+                    done_ev.set()
                     try:
                         dst.shutdown(socket.SHUT_WR)
                     except Exception:
@@ -281,8 +329,9 @@ class StandbyRelayHandler(socketserver.BaseRequestHandler):
             t_dn = threading.Thread(target=_pipe, args=(upstream, self.request), daemon=True)
             t_up.start()
             t_dn.start()
-            t_up.join()
-            t_dn.join()
+            done_ev.wait(timeout=RELAY_IDLE_TIMEOUT_SEC)
+            t_up.join(timeout=15.0)
+            t_dn.join(timeout=15.0)
         except Exception:
             pass
         finally:
@@ -323,12 +372,14 @@ if __name__ == "__main__":
     if "127.0.0.1" not in bound:
         raise SystemExit("ERROR: Could not bind 127.0.0.1:18989")
 
+    audit_local_upstream(force=True)
+
     def _bg_patrol():
         while True:
+            time.sleep(15.0)
             if len(bound) < len(target_bind_ips):
                 _try_bind_all()
-            audit_local_upstream(force=False)
-            time.sleep(20.0)
+            audit_local_upstream(force=True)
 
     threading.Thread(target=_bg_patrol, daemon=True).start()
     threading.Event().wait()

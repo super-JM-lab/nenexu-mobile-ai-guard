@@ -617,8 +617,12 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
     sys_mtu = int(os_sec.get("sys_tun_mtu") or 0)
     ka_idle = int(cfg_obj.get("keep-alive-idle") or 0)
     disable_ka = bool(cfg_obj.get("disable-keep-alive", False))
-    mtu_ok = (tun_mtu == 1280) and (sys_mtu in (0, 1280))
-    ka_ok = (0 < ka_idle <= 15) and (not disable_ka)
+    # CMFA Android VpnService sets OS tun0=9000 & forces runtime disable-keep-alive=true while honoring Mihomo tun.mtu=1280 + server-side 15s TCP keepalive
+    mtu_ok = (tun_mtu == 1280) and (sys_mtu in (0, 1280, 9000))
+    ka_ok = (0 < ka_idle <= 15)
+    rules_list_m = rules_obj.get("rules") or []
+    rules_cnt = len(rules_list_m)
+    rules_v511_dedup_ok = (780 <= rules_cnt <= 818)
     exposed_ports = os_sec.get("exposed_ports") or []
     doze_ok = bool(os_sec.get("doze_clash") and os_sec.get("doze_guard"))
     guard_alive = bool(os_sec.get("guard_pid"))
@@ -629,7 +633,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
     has_c6_rule = False
     has_onaws_rule = False
     has_sw_rule = False
-    for r in (rules_obj.get("rules") or []):
+    for r in rules_list_m:
         pl = str(r.get("payload") or "").lower()
         px_t = str(r.get("proxy") or "")
         if pl == "com.google.android.googlequicksearchbox" and "美区全量AI通杀仓" in px_t:
@@ -675,13 +679,13 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
             if any(ct in mh for ct in ("claude.ai", "anthropic.com")) and ("通杀仓" in mch or "Muse" in mch):
                 c6_leaked_direct = True
 
+    valid_mobile_leaf = any(k in ai_now for k in ("主力专线", "备用", "TrueNAS")) and any(k in muse_now for k in ("主力专线", "备用", "TrueNAS"))
     core_routing_ok = (
         (not exposed_ports)
         and has_gq_rule
         and has_c6_rule
-        and main_alive
-        and ("主力专线" in ai_now)
-        and ("主力专线" in muse_now)
+        and (main_alive or ("主力专线" not in ai_now))
+        and valid_mobile_leaf
         and (not c6_leaked_direct)
         and claude_safe
         and (rc_c6 == 0 and c6_code in ("200", "400", "404"))
@@ -691,7 +695,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
         and (mob_ip == expected_pc_ip)
         and (mob_tun_ip == expected_pc_ip)
     )
-    v510_5g_ok = mtu_ok and ka_ok and has_onaws_rule and has_sw_rule and doze_ok and guard_alive
+    v510_5g_ok = mtu_ok and ka_ok and rules_v511_dedup_ok and has_onaws_rule and has_sw_rule and doze_ok and guard_alive
     if not core_routing_ok:
         lvl = "FAIL"
     elif (not probes_all_cloudflare) or (not v510_5g_ok):
@@ -701,7 +705,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
     probe_tag = "cf_204_ok" if probes_all_cloudflare else f"STALE_PROBE({set(probe_urls.values())})"
     return (
         lvl,
-        f"{ser}:ip={mob_ip}/tun={mob_tun_ip},exposed={exposed_ports},doze={doze_ok},guard={guard_alive},claude={claude_code},alive={main_alive},now={ai_now},probe={probe_tag},mtu={tun_mtu}/os={sys_mtu},ka={ka_idle}s(disabled={disable_ka}),muse5g={has_onaws_rule and has_sw_rule},c6={has_c6_rule}/{c6_code}(leak={c6_leaked_direct}),no_hk={no_hk_redir},gemini={gem_code}",
+        f"{ser}:ip={mob_ip}/tun={mob_tun_ip},rules={rules_cnt},exposed={exposed_ports},doze={doze_ok},guard={guard_alive},claude={claude_code},alive={main_alive},now={ai_now},probe={probe_tag},mtu={tun_mtu}/os={sys_mtu},ka={ka_idle}s(cmfa_override={disable_ka}),muse5g={has_onaws_rule and has_sw_rule},c6={has_c6_rule}/{c6_code}(leak={c6_leaked_direct}),no_hk={no_hk_redir},gemini={gem_code}",
     )
 
 
@@ -827,7 +831,12 @@ def run_all_safety_gates() -> dict:
         batt_safe = True
         if os.name == "nt":
             r_xml = subprocess.run(["schtasks", "/query", "/tn", r"\NENEXU-MobileSync-18989-Bridge", "/xml"], capture_output=True, encoding="utf-8", errors="replace")
-            if r_xml.returncode != 0 or "<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>" in r_xml.stdout:
+            if (
+                r_xml.returncode != 0
+                or "<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>" in r_xml.stdout
+                or "<DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>" in r_xml.stdout
+                or "LogonTrigger" not in r_xml.stdout
+            ):
                 batt_safe = False
 
         daemon_fresh = True
@@ -867,7 +876,24 @@ def run_all_safety_gates() -> dict:
                         break
             except Exception:
                 resi_freeze_ok = False
-        return ncsi_ok, batt_safe, daemon_fresh, daemon_note, resi_freeze_ok
+        ver_parity_ok = True
+        ver_note = "parity_ok"
+        try:
+            ver_f = os.path.join(PANEL_DIR, "VERSION")
+            bm_f = os.path.join(PANEL_DIR, "build-manifest.json")
+            st_f = os.path.join(PANEL_DIR, ".last_applied_stage2_ver")
+            if os.path.isfile(ver_f) and os.path.isfile(bm_f):
+                v_cur = open(ver_f, encoding="utf-8").read().strip()
+                bm_ver = str((load_json_opt(bm_f, {}) or {}).get("version") or "").strip()
+                st_ver = open(st_f, encoding="utf-8").read().strip() if os.path.isfile(st_f) else ""
+                if (bm_ver and bm_ver != v_cur) or (st_ver and st_ver != v_cur):
+                    ver_parity_ok = False
+                    ver_note = f"mismatch(ver={v_cur},manifest={bm_ver},stage2={st_ver})"
+                else:
+                    ver_note = f"v{v_cur}"
+        except Exception:
+            pass
+        return ncsi_ok, batt_safe, daemon_fresh, f"{daemon_note},{ver_note}", (resi_freeze_ok and ver_parity_ok)
 
     standby_eps = [str(ep).strip() for ep in (hl.get("standby_relay_endpoints") or []) if str(ep).strip()]
 
@@ -879,11 +905,13 @@ def run_all_safety_gates() -> dict:
             st_geo = probe_ipinfo_via_proxy(socks_u, timeout=4.5)
             st_ip = str(st_geo.get("ip") or "").strip()
             st_cc = str(st_geo.get("country") or "").strip().upper()
+            st_reg = str(st_geo.get("region") or "").strip()
             st_org = str(st_geo.get("org") or "").strip()
             st_bad = bool(st_org and BAD_PROXY_ASN_RE.search(st_org)) or any(st_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
-            if st_cc == "US" and st_ip and st_org and not st_bad:
-                return "PASS", f"tier2({ep_str}):ONLINE_CLEAN_US(ip={st_ip},org={st_org})"
-            return "FAIL", f"tier2({ep_str}):POISON_OR_NON_US(ip={st_ip},cc={st_cc},org={st_org})"
+            st_reg_ok = (not pref_region) or (bool(st_reg) and st_reg.lower() == pref_region.lower())
+            if st_cc == "US" and st_reg_ok and st_ip and st_org and not st_bad:
+                return "PASS", f"tier2({ep_str}):ONLINE_CLEAN_US(ip={st_ip},reg={st_reg},org={st_org})"
+            return "FAIL", f"tier2({ep_str}):POISON_OR_REGION_MISMATCH(ip={st_ip},cc={st_cc},reg={st_reg},org={st_org})"
         except Exception as e_st:
             return "DEGRADED", f"tier2({ep_str}):STANDBY_OFFLINE_SAFE_SKIP({str(e_st)[:48]})"
 
@@ -948,7 +976,7 @@ def run_all_safety_gates() -> dict:
                 except Exception as e:
                     record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "FAIL", f"住宅有效期内 :7898 无法连通: {e}")
         else:
-            record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if resi_expired else "DEGRADED", ":7898 未监听")
+            record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "DEGRADED" if resi_expired else "FAIL", ":7898 未监听")
 
         # Gate 5
         ncsi_ok, batt_safe, daemon_fresh, daemon_note, resi_freeze_ok = fut_g5.result()

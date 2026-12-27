@@ -441,45 +441,64 @@ class TestBootDriftGuard(unittest.TestCase):
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS31898 Oracle Corporation"))
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS18978 Enzu Inc"))
 
-        # Stage 1 soft QUIC redial refreshes connections + re-selects proxy(node) with 0ms GLOBAL=REJECT flash-cut
-        with mock.patch.object(self.mod, "DIRECT_OPENER"), \
+        # Stage 1 soft QUIC redial re-asserts proxy(node) with 0ms GLOBAL=REJECT flash-cut AND 0 global DELETE /connections
+        self.mod._LAST_SOFT_REDIAL_TS = 0.0
+        with mock.patch.object(self.mod, "DIRECT_OPENER") as m_open, \
              mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob, \
              mock.patch.object(self.mod, "set_velocore_proxy", return_value=True) as m_set, \
              mock.patch.object(self.mod, "probe_velocore_single_node", return_value=182), \
              mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.38", "US", "LAX|California|AS7018 AT&T")), \
              mock.patch.object(self.mod, "append_network_blackbox_event"):
-            res = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
+            res = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False, require_eyeball=True)
             self.assertTrue(res["ok"])
             self.assertTrue(res["ip_verified"])
             self.assertEqual(res["stage"], "soft_redial")
             self.assertEqual([c.args[0] for c in m_glob.call_args_list], [])
+            self.assertEqual(m_open.open.call_count, 0)
             self.assertEqual([c.args[0] for c in m_set.call_args_list], ["美国1083原生优化-清"])
 
-        # Confirmed post-heal IP drift MUST fail closed (ok=False) and lock GLOBAL=REJECT
+        # Same-ISP clean US IP rotation MUST keep PC daily web online (confirmed_drift=False) while flagging ip_verified=False for Muse
+        self.mod._LAST_SOFT_REDIAL_TS = 0.0
         with mock.patch.object(self.mod, "DIRECT_OPENER"), \
-             mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_drift, \
+             mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_rot, \
              mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
              mock.patch.object(self.mod, "probe_velocore_single_node", return_value=190), \
              mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.99", "US", "LAX|California|AS7018 AT&T")), \
              mock.patch.object(self.mod, "append_network_blackbox_event"):
-            res_drift = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
+            res_rot = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False, require_eyeball=True)
+            self.assertTrue(res_rot["ok"])
+            self.assertFalse(res_rot["ip_verified"])
+            self.assertTrue(res_rot["same_isp_rotation"])
+            self.assertFalse(res_rot["confirmed_drift"])
+            self.assertEqual([c.args[0] for c in m_glob_rot.call_args_list], [])
+
+        # Toxic datacenter ASN drift (e.g. AWS AS16509 / Baxet AS26383 when eyeball required) MUST fail closed and lock GLOBAL=REJECT
+        self.mod._LAST_SOFT_REDIAL_TS = 0.0
+        with mock.patch.object(self.mod, "DIRECT_OPENER"), \
+             mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_drift, \
+             mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=190), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.99", "US", "LAX|Oregon|AS16509 Amazon.com, Inc.")), \
+             mock.patch.object(self.mod, "append_network_blackbox_event"):
+            res_drift = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False, require_eyeball=True)
             self.assertFalse(res_drift["ok"])
             self.assertTrue(res_drift["confirmed_drift"])
             self.assertEqual([c.args[0] for c in m_glob_drift.call_args_list], ["REJECT"])
 
         # Transient empty geo-probe timeout returns ok=False with ZERO GLOBAL=REJECT flash-cut or deadlock (14:54 & 15:32 regression!)
+        self.mod._LAST_SOFT_REDIAL_TS = 0.0
         with mock.patch.object(self.mod, "DIRECT_OPENER"), \
              mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_to, \
              mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
              mock.patch.object(self.mod, "probe_velocore_single_node", return_value=156), \
              mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("", "", "")), \
              mock.patch.object(self.mod, "append_network_blackbox_event"):
-            res_to = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
+            res_to = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False, require_eyeball=True)
             self.assertFalse(res_to["ok"])
             self.assertFalse(res_to["confirmed_drift"])
             self.assertEqual([c.args[0] for c in m_glob_to.call_args_list], [])
 
-        # PC Stage-2 elastic standby relay builder synthesizes Tier-2 & Tier-3 fallback slots without self-loopback
+        # PC Stage-2 elastic standby relay builder + single-sub friend multi-line YAML parser (without VeloCore!)
         s2_path = os.path.join(REPO_ROOT, "pc-guard", "stage2_deploy_and_cutover.py")
         s2_spec = importlib.util.spec_from_file_location("stage2_deploy_and_cutover", s2_path)
         s2_mod = importlib.util.module_from_spec(s2_spec)
@@ -491,6 +510,36 @@ class TestBootDriftGuard(unittest.TestCase):
             })
             self.assertEqual([r["name"] for r in relays], ["Tier2-Standby-Relay", "Tier3-Cabin-1-Relay", "Tier3-Cabin-2-Relay"])
             self.assertEqual([r["server"] for r in relays], ["100.64.0.14", "100.64.0.92", "100.64.0.121"])
+            self.assertTrue(all(r.get("interface-name") == "Tailscale" for r in relays))
+
+        import tempfile
+        with tempfile.TemporaryDirectory() as td_f:
+            os.makedirs(os.path.join(td_f, "profiles"), exist_ok=True)
+            block_yaml = (
+                "proxies:\n"
+                "  - name: 美国 01 原生专线\n"
+                "    type: vless\n"
+                "    server: 198.51.100.10\n"
+                "    port: 443\n"
+                "    tls: true\n"
+                "    reality-opts:\n"
+                "      public-key: testpubkey\n"
+                "  - name: 香港 01 节点\n"
+                "    type: trojan\n"
+                "    server: 198.51.100.20\n"
+                "    port: 443\n"
+            )
+            with open(os.path.join(td_f, "profiles", "friend.yaml"), "w", encoding="utf-8") as wf:
+                wf.write(block_yaml)
+            with mock.patch.object(s2_mod, "PANEL_DIR", td_f), \
+                 mock.patch.object(s2_mod, "_has_local_velocore_available", return_value=False):
+                f_nodes, f_extra_names, f_extra_lines = s2_mod.build_workhorse_nodes(
+                    td_f,
+                    {"resi_item": {"uid": "u1", "file": "friend.yaml"}, "other_remote_items": []},
+                )
+                self.assertEqual(f_nodes, [])
+                self.assertEqual(f_extra_names, ["美国 01 原生专线"])
+                self.assertEqual(len(f_extra_lines), 1)
 
         # Mobile V5.10+ template enforces MTU 1280, 15s keep-alive & Muse cross-continent DNS anti-hairpinning
         tpl_p = os.path.join(REPO_ROOT, "config", "NENEXU-3Lane-Template.yaml")

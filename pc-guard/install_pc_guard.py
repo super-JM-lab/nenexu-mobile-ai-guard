@@ -9,6 +9,7 @@ One-Click Zero-CLI Installer & Native WPF App Builder for NENEXU PC 200G Quota G
 import argparse
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -106,7 +107,7 @@ def main():
     py_dir = os.path.dirname(sys.executable)
     pythonw = os.path.join(py_dir, "pythonw.exe")
     runner = pythonw if os.path.isfile(pythonw) else sys.executable
-    cfg["python_exe"] = runner
+    cfg["python_exe"] = sys.executable
     with open(CFG_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
 
@@ -120,17 +121,13 @@ def main():
         print("Non-Windows environment detected; icon generation verified:", ICO_FILE)
         return
 
-    if (not args.skip_stage2) and os.path.isfile(STAGE2_PY):
-        print("2. Deploying 3-Lane Claude :7898 Top-Lock & US-AI Auto-Failover rules to Clash Verge...")
-        subprocess.run([sys.executable, STAGE2_PY], cwd=BASE_DIR, check=False)
-
     csc = find_csc()
     fw_dir = os.path.dirname(csc)
     wpf_dir = os.path.join(fw_dir, "WPF")
 
     subprocess.run(["taskkill", "/F", "/IM", "NENEXU流量管家.exe"], capture_output=True)
 
-    print("3. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
+    print("2. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
     cmd = [
         csc,
         "/nologo",
@@ -156,7 +153,16 @@ def main():
         print(res.stdout)
         print(res.stderr, file=sys.stderr)
         raise SystemExit(res.returncode)
+    root_exe = os.path.join(BASE_DIR, "NENEXU流量管家.exe")
+    try:
+        shutil.copy2(EXE_FILE, root_exe)
+    except Exception:
+        pass
     print("   -> Built:", EXE_FILE, f"({os.path.getsize(EXE_FILE)} bytes)")
+
+    if (not args.skip_stage2) and os.path.isfile(STAGE2_PY):
+        print("3. Deploying 3-Lane Claude :7898 Top-Lock & US-AI Auto-Failover rules to Clash Verge...")
+        subprocess.run([sys.executable, STAGE2_PY], cwd=BASE_DIR, check=True)
 
     print("4. Collecting initial live traffic & 200G pool snapshot...")
     subprocess.run([sys.executable, PATROL_PY, "--force-quota"], check=True)
@@ -186,11 +192,11 @@ foreach ($dir in @($desk, $smenu)) {{
 """
     subprocess.run(["powershell", "-NoProfile", "-Command", ps_shortcut], capture_output=True)
 
-    print("7. Registering AtLogOn + 3-min silent patrol task & HKCU Run BootGuard daemon...")
+    print("7. Registering AtLogOn + 2-min silent patrol task & HKCU Run BootGuard daemon...")
     ps_task = f"""
 $act = New-ScheduledTaskAction -Execute '{runner}' -Argument '"{PATROL_PY}"' -WorkingDirectory '{BASE_DIR}'
 $trLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$trRep = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 3) -RepetitionDuration (New-TimeSpan -Days 3650)
+$trRep = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'NENEXU-QuotaLedger-Patrol' -Action $act -Trigger @($trLogon, $trRep) -Settings $settings -Force | Out-Null
 """
@@ -209,7 +215,7 @@ Register-ScheduledTask -TaskName 'NENEXU-QuotaLedger-Patrol' -Action $act -Trigg
         print("8. Launching NENEXU流量管家.exe on desktop...")
         subprocess.Popen([EXE_FILE], cwd=BASE_DIR)
 
-    print("DONE! Desktop icon 'NENEXU 200G流量管家' (Ctrl+Alt+Q) & 3-min auto-patrol are active.")
+    print("DONE! Desktop icon 'NENEXU 200G流量管家' (Ctrl+Alt+Q) & 2-min auto-patrol are active.")
 
 
 if __name__ == "__main__":

@@ -40,15 +40,34 @@ namespace NenexuWpfDashboard
 
         private static string ResolvePythonExe()
         {
+            string pDir = ResolvePanelDir();
+            try
+            {
+                string cfgPath = Path.Combine(pDir, "local_config.json");
+                if (File.Exists(cfgPath))
+                {
+                    var cfgObj = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(cfgPath, Encoding.UTF8));
+                    if (cfgObj != null && cfgObj.ContainsKey("python_exe"))
+                    {
+                        string cfgPy = Convert.ToString(cfgObj["python_exe"] ?? "").Trim();
+                        if (!string.IsNullOrEmpty(cfgPy) && File.Exists(cfgPy)) return cfgPy;
+                    }
+                }
+            }
+            catch { }
             string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string[] candidates = new string[]
             {
+                Path.Combine(localApp, @"Programs\Python\Python314\python.exe"),
                 Path.Combine(localApp, @"Programs\Python\Python313\python.exe"),
                 Path.Combine(localApp, @"Programs\Python\Python312\python.exe"),
                 Path.Combine(localApp, @"Programs\Python\Python311\python.exe"),
+                Path.Combine(localApp, @"Programs\Python\Python310\python.exe"),
                 Path.Combine(localApp, @"Python\bin\python.exe"),
+                @"C:\Python313\python.exe",
                 @"C:\Python312\python.exe",
-                @"C:\Python311\python.exe"
+                @"C:\Python311\python.exe",
+                @"C:\Python310\python.exe"
             };
             foreach (string c in candidates)
             {
@@ -1060,13 +1079,30 @@ namespace NenexuWpfDashboard
             {
                 string resiIp;
                 if (!Verify7898(out resiIp)) return;
-                string browser = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
-                if (!File.Exists(browser)) browser = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+                string localAppB = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string[] bCands = new string[]
+                {
+                    @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                    Path.Combine(localAppB, @"Google\Chrome\Application\chrome.exe"),
+                    @"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+                    @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+                };
+                string browser = "";
+                foreach (string bc in bCands)
+                {
+                    if (!string.IsNullOrEmpty(bc) && File.Exists(bc)) { browser = bc; break; }
+                }
+                if (string.IsNullOrEmpty(browser))
+                {
+                    MessageBox.Show(win, "未检测到已安装的 Chrome 或 Microsoft Edge 浏览器，请手动在浏览器设置代理 " + LocalIp + ":7898 访问 claude.ai。", "未找到浏览器", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
                 string prof = Path.Combine(PanelDir, "claude-isolated-profile");
                 Directory.CreateDirectory(prof);
                 string p7898 = "http://" + LocalIp + ":7898";
                 string bArgs = string.Format("--user-data-dir=\"{0}\" --proxy-server=\"{1}\" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE {2}\" --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-quic https://claude.ai/new", prof, p7898, LocalIp);
-                Process.Start(browser, bArgs);
+                try { Process.Start(browser, bArgs); }
+                catch (Exception ex) { MessageBox.Show(win, "启动隔离浏览器专窗失败：" + ex.Message, "启动失败", MessageBoxButton.OK, MessageBoxImage.Warning); }
             };
             btnClaudeCli.Click += (s, e) =>
             {
@@ -1216,19 +1252,30 @@ namespace NenexuWpfDashboard
                     {
                         try
                         {
+                            bool s2Ok = false;
                             ProcessStartInfo psi1 = new ProcessStartInfo(PythonExe, "\"" + Path.Combine(PanelDir, "stage2_deploy_and_cutover.py") + "\"");
                             psi1.WorkingDirectory = PanelDir;
                             psi1.UseShellExecute = false;
                             psi1.CreateNoWindow = true;
-                            using (Process p1 = Process.Start(psi1)) p1.WaitForExit(18000);
+                            using (Process p1 = Process.Start(psi1))
+                            {
+                                if (p1 != null && p1.WaitForExit(18000) && p1.ExitCode == 0) s2Ok = true;
+                            }
 
+                            bool dmOk = false;
                             ProcessStartInfo psi2 = new ProcessStartInfo(PythonExe, "\"" + Path.Combine(PanelDir, "Patrol-QuotaGuard.py") + "\" --restart-daemon");
                             psi2.WorkingDirectory = PanelDir;
                             psi2.UseShellExecute = false;
                             psi2.CreateNoWindow = true;
-                            using (Process p2 = Process.Start(psi2)) p2.WaitForExit(8000);
+                            using (Process p2 = Process.Start(psi2))
+                            {
+                                if (p2 != null && p2.WaitForExit(8000) && p2.ExitCode == 0) dmOk = true;
+                            }
 
-                            File.WriteAllText(stampFile, AppVersion, new UTF8Encoding(false));
+                            if (s2Ok && dmOk)
+                            {
+                                File.WriteAllText(stampFile, AppVersion, new UTF8Encoding(false));
+                            }
                         }
                         catch { }
                         win.Dispatcher.BeginInvoke(new Action(delegate

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import time
 import urllib.parse
 import urllib.request
@@ -336,15 +337,110 @@ def parse_clash_verge_profiles(cv_dir: str) -> dict:
     return result
 
 
+def _parse_yaml_scalar(val: str):
+    s = val.strip()
+    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+        return s[1:-1]
+    low = s.lower()
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    if re.fullmatch(r"-?\d+", s):
+        try:
+            return int(s)
+        except Exception:
+            return s
+    if s.startswith("[") and s.endswith("]"):
+        inner = s[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_yaml_scalar(x) for x in inner.split(",")]
+    return s
+
+
 def extract_inline_proxy_lines(yaml_text: str):
+    """Extracts proxy entries from BOTH inline `- { name: ... }` and standard multi-line Clash block YAML."""
     out = []
-    for line in yaml_text.splitlines():
+    lines = yaml_text.splitlines()
+    in_proxies = False
+    cur_block = None
+    cur_sub_key = None
+
+    def _flush_block(blk):
+        if isinstance(blk, dict) and blk.get("name") and blk.get("type") and blk.get("server"):
+            nm = str(blk["name"]).strip()
+            out.append((nm, "  - " + json.dumps(blk, ensure_ascii=False)))
+
+    for line in lines:
         s = line.strip()
+        if not s or s.startswith("#"):
+            continue
         if s.startswith("- {") and "name:" in s and "type:" in s:
+            if cur_block:
+                _flush_block(cur_block)
+                cur_block = None
             m_nm = re.search(r"name:\s*['\"]?([^,'\"\}]+)['\"]?", s)
             if m_nm:
                 out.append((m_nm.group(1).strip(), "  " + s))
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            if cur_block:
+                _flush_block(cur_block)
+                cur_block = None
+            in_proxies = (s == "proxies:")
+            continue
+        if not in_proxies:
+            continue
+        if s.startswith("- "):
+            if cur_block:
+                _flush_block(cur_block)
+            cur_block = {}
+            cur_sub_key = None
+            rest = s[2:].strip()
+            if ":" in rest:
+                k, v = rest.split(":", 1)
+                cur_block[k.strip()] = _parse_yaml_scalar(v)
+            continue
+        if cur_block is not None and ":" in s:
+            k, v = s.split(":", 1)
+            k_s, v_s = k.strip(), v.strip()
+            if indent <= 4:
+                if not v_s:
+                    cur_sub_key = k_s
+                    cur_block[k_s] = {}
+                else:
+                    cur_sub_key = None
+                    cur_block[k_s] = _parse_yaml_scalar(v_s)
+            elif cur_sub_key and isinstance(cur_block.get(cur_sub_key), dict):
+                if v_s:
+                    cur_block[cur_sub_key][k_s] = _parse_yaml_scalar(v_s)
+    if cur_block:
+        _flush_block(cur_block)
     return out
+
+
+def _has_local_velocore_available() -> bool:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.35)
+    try:
+        s.connect((LH, 30808))
+        return True
+    except Exception:
+        pass
+    finally:
+        s.close()
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    for cand in (
+        os.path.join(PANEL_DIR, "velocore.exe"),
+        os.path.join(local_app, "v2rayN", "bin", "velocore", "velocore.exe") if local_app else "",
+        r"C:\Program Files\v2rayN\bin\velocore\velocore.exe",
+        r"D:\v2rayN\bin\velocore\velocore.exe",
+    ):
+        if cand and os.path.isfile(cand):
+            return True
+    return False
 
 
 def build_workhorse_nodes(cv_dir: str, prof_info: dict):
@@ -356,31 +452,52 @@ def build_workhorse_nodes(cv_dir: str, prof_info: dict):
         "udp": False,
     }
     nodes = []
+    explicit_cfg = False
     for fn in ("local_workhorse_nodes.json", "us_workhorse_nodes.json"):
         loaded = load_json_opt(os.path.join(PANEL_DIR, fn), None)
         if isinstance(loaded, list) and loaded:
             nodes = [n for n in loaded if isinstance(n, dict) and not POISONED_NODE_RE.search(str(n.get("name", "")))]
+            explicit_cfg = bool(nodes)
             break
-    if not nodes:
-        nodes = [default_bridge]
-    elif not any(isinstance(x, dict) and x.get("name") == "US-VeloCore-Bridge" for x in nodes):
-        nodes.insert(0, default_bridge)
+
+    has_velo = explicit_cfg or _has_local_velocore_available()
+    if has_velo:
+        if not nodes:
+            nodes = [default_bridge]
+        elif not any(isinstance(x, dict) and x.get("name") == "US-VeloCore-Bridge" for x in nodes):
+            nodes.insert(0, default_bridge)
 
     known_names = {n["name"] for n in nodes if isinstance(n, dict) and n.get("name")}
     extra_yaml_lines = []
     extra_names = []
 
-    for it in prof_info.get("other_remote_items") or []:
+    candidate_items = list(prof_info.get("other_remote_items") or [])
+    # Single-subscription friend fallback: when no VeloCore and no second subscription exist, extract clean daily nodes from primary subscription!
+    if (not candidate_items) and (not nodes) and prof_info.get("resi_item"):
+        candidate_items = [prof_info["resi_item"]]
+
+    fallback_non_us_candidates = []
+    for it in candidate_items:
         yp = os.path.join(cv_dir, "profiles", it["file"])
         if not os.path.isfile(yp):
             continue
-        raw = open(yp, "r", encoding="utf-8", errors="replace").read()
+        with open(yp, "r", encoding="utf-8", errors="replace") as _yf:
+            raw = _yf.read()
         for nm, yline in extract_inline_proxy_lines(raw):
             if nm in known_names:
                 continue
-            if RESI_RE.search(nm) or NON_US_RE.search(nm) or BAD_MULT_RE.search(nm) or POISONED_NODE_RE.search(nm):
+            if BAD_MULT_RE.search(nm) or POISONED_NODE_RE.search(nm):
                 continue
-            if US_RE.search(nm):
+            if (not RESI_RE.search(nm)) and (not NON_US_RE.search(nm)) and US_RE.search(nm):
+                known_names.add(nm)
+                extra_names.append(nm)
+                extra_yaml_lines.append(yline)
+            elif not nodes:
+                fallback_non_us_candidates.append((nm, yline))
+
+    if (not nodes) and (not extra_names) and fallback_non_us_candidates:
+        for nm, yline in fallback_non_us_candidates:
+            if nm not in known_names:
                 known_names.add(nm)
                 extra_names.append(nm)
                 extra_yaml_lines.append(yline)
@@ -701,13 +818,16 @@ def main():
             raw_name = f"{grp_name}-Raw"
             raw_nas_px["name"] = raw_name
             extra_proxies.append(raw_nas_px)
+            nas_hc_url = str(homelab.get("cn_nas_fastpath_health_url") or "http://connect.rom.miui.com/generate_204")
+            nas_hc_host = str(urllib.parse.urlparse(nas_hc_url).hostname or "")
+            nas_fb_tail = "DIRECT" if nas_hc_host.startswith(("192.168.", "10.", "172.")) else "TS-Direct"
             extra_groups.append({
                 "name": grp_name,
                 "type": "fallback",
-                "url": homelab.get("cn_nas_fastpath_health_url") or "http://connect.rom.miui.com/generate_204",
-                "interval": 60,
-                "lazy": False,
-                "proxies": [raw_name, "TS-Direct"],
+                "url": nas_hc_url,
+                "interval": 90,
+                "lazy": True,
+                "proxies": [raw_name, nas_fb_tail],
             })
         if isinstance(homelab.get("cn_pure_proxy"), dict):
             has_cn_pure = True
@@ -1093,15 +1213,16 @@ function main(config, profileName) {{
   }}
 
   const whNames = {json.dumps(list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names)), ensure_ascii=False)};
+  const safeWhNames = whNames.length > 0 ? whNames : attFallbackList;
   const primaryResiExpired = {'true' if primary_resi_expired else 'false'};
-  const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || whNames.length > 0)) ? backupResiNames : attFallbackList;
-  const museUsFallback = Array.from(new Set([...museActiveResi, ...whNames]));
+  const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || safeWhNames.length > 0)) ? backupResiNames : attFallbackList;
+  const museUsFallback = Array.from(new Set([...museActiveResi, "US-Workhorse-Auto"]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
-    {{ name: "ATT-Residential", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 60, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: attFallbackList }},
-    {{ name: "Muse-US-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 60, timeout: 6000, "max-failed-times": 3, lazy: false, proxies: museUsFallback }},
-    {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
-    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 30, timeout: 5000, "max-failed-times": 2, lazy: false, proxies: whNames }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: attFallbackList }},
+    {{ name: "Muse-US-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 120, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: museUsFallback }},
+    {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...safeWhNames] }},
+    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: safeWhNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
     {{ name: "HK-Finance-Lock", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
@@ -1175,10 +1296,17 @@ function main(config, profileName) {{
 
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
     wh_names = list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names))
+    if not wh_names:
+        wh_names = list(att_names)
+    if not wh_names:
+        print("ABORT: No valid proxy nodes discovered in Clash Verge profiles; preserving existing runtime config.")
+        return
+    if not att_names:
+        att_names = list(wh_names)
     if primary_resi_expired and (backup_resi_names or wh_names):
-        muse_us_names = list(dict.fromkeys([*backup_resi_names, *wh_names]))
+        muse_us_names = list(dict.fromkeys([*backup_resi_names, "US-Workhorse-Auto"]))
     else:
-        muse_us_names = list(dict.fromkeys([*att_names, *wh_names]))
+        muse_us_names = list(dict.fromkeys([*att_names, "US-Workhorse-Auto"]))
     ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
     ex_grp_yaml = ""
     for eg in extra_groups:
@@ -1270,18 +1398,18 @@ proxy-groups:
   - name: ATT-Residential
     type: fallback
     url: https://cp.cloudflare.com/generate_204
-    interval: 60
+    interval: 90
     timeout: 8000
     max-failed-times: 3
-    lazy: false
+    lazy: true
     proxies: {json.dumps(att_names, ensure_ascii=False)}
   - name: Muse-US-Auto
     type: fallback
     url: https://cp.cloudflare.com/generate_204
-    interval: 60
-    timeout: 6000
+    interval: 120
+    timeout: 8000
     max-failed-times: 3
-    lazy: false
+    lazy: true
     proxies: {json.dumps(muse_us_names, ensure_ascii=False)}
   - name: US-Workhorse
     type: select
@@ -1289,9 +1417,9 @@ proxy-groups:
   - name: US-Workhorse-Auto
     type: fallback
     url: https://cp.cloudflare.com/generate_204
-    interval: 30
-    timeout: 5000
-    max-failed-times: 2
+    interval: 90
+    timeout: 8000
+    max-failed-times: 3
     lazy: false
     proxies: {json.dumps(wh_names, ensure_ascii=False)}
   - name: Global-Direct-First
@@ -1393,8 +1521,9 @@ rules:
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
     # Immediately warm fallback groups so cold reload never leaves a 60s window on unprobed fallback index
     for fb_grp, fb_url in (
-        ("ATT-Residential", "https://www.gstatic.com/generate_204"),
-        ("Muse-US-Auto", "https://www.gstatic.com/generate_204"),
+        ("US-Workhorse-Auto", "https://cp.cloudflare.com/generate_204"),
+        ("Muse-US-Auto", "https://cp.cloudflare.com/generate_204"),
+        ("ATT-Residential", "https://cp.cloudflare.com/generate_204"),
         ("Global-Direct-First", "https://www.youtube.com/generate_204"),
         ("HK-Finance-Lock", "https://www.gstatic.com/generate_204"),
         ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),

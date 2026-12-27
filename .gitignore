@@ -36,3 +36,14 @@ __pycache__/
 
 dist/
 
+
+# NENEXU-AOCI-HOST-FILES:BEGIN
+.mcp.json
+.codex/config.toml
+.agents/plugins/aoci/
+.nenexu/project.json
+.aoci/
+aoci*.txt
+AGENTS.md.backup.*
+.gitattributes
+# NENEXU-AOCI-HOST-FILES:END
