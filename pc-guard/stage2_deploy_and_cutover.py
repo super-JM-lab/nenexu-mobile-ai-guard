@@ -1265,6 +1265,8 @@ rules:
                 lambda m: f"{m.group(1)}1440" if 0 < int(m.group(2)) < 720 else m.group(0),
                 p_txt,
             )
+            if primary_resi_expired:
+                p_new = re.sub(r"(?m)^(\s*allow_auto_update:\s*)true\s*$", r"\1false", p_new, flags=re.I)
             if p_new != p_txt:
                 open(cv_prof_path, "w", encoding="utf-8").write(p_new)
     except Exception:

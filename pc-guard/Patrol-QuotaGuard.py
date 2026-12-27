@@ -599,11 +599,13 @@ def discover_velocore_paths():
 
 def sync_sub_url_to_own_nas_cabins(sub_url: str, cfg: dict) -> bool:
     """When local_homelab.json configures own_nas_cabin_save_urls (strictly the owner's own :18988 cabin),
-    automatically pushes any newly changed v2rayN subscription URL to Dual-TrueNAS with zero manual copy-paste."""
-    u = (sub_url or "").strip()
+    automatically pushes `clean_us_tcp_sub_url` (preferred P2 standard-protocol California clean subscription)
+    or any newly changed v2rayN subscription URL to Dual-TrueNAS with zero manual copy-paste."""
+    hl = load_homelab_cfg()
+    preferred_tcp_sub = str(hl.get("clean_us_tcp_sub_url") or "").strip()
+    u = preferred_tcp_sub if preferred_tcp_sub.startswith(("https://", "http://")) else (sub_url or "").strip()
     if not u.startswith(("https://", "http://")):
         return False
-    hl = load_homelab_cfg()
     urls = [x.strip() for x in (hl.get("own_nas_cabin_save_urls") or []) if isinstance(x, str) and x.strip().startswith("http")]
     if not urls:
         return False

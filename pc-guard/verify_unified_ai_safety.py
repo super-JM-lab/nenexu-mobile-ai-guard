@@ -531,7 +531,8 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str) -> tuple:
         kv_m = dict(ln.split("=", 1) for ln in out_t.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
         return kv_m.get("ip", "ERR").strip()
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as ex:
+        f_cfg = ex.submit(_get_9090, "/configs")
         f_rules = ex.submit(_get_9090, "/rules")
         f_px = ex.submit(_get_9090, "/proxies")
         f_ip = ex.submit(_get_trace)
@@ -539,6 +540,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str) -> tuple:
         f_gem = ex.submit(_adb_curl_status, ser, "https://gemini.google.com/app", 9)
         f_c6 = ex.submit(_adb_curl_status, ser, "https://geminiweb-pa.clients6.google.com/", 9)
 
+        cfg_obj = f_cfg.result()
         rules_obj = f_rules.result()
         px_obj = f_px.result()
         mob_ip = f_ip.result()
@@ -546,8 +548,15 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str) -> tuple:
         rc_gem, _, gem_code = f_gem.result()
         rc_c6, _, c6_code = f_c6.result()
 
+    tun_mtu = int(((cfg_obj.get("tun") or {}).get("mtu")) or 0)
+    ka_idle = int(cfg_obj.get("keep-alive-idle") or 0)
+    mtu_ok = (tun_mtu == 1280)
+    ka_ok = (0 < ka_idle <= 15)
+
     has_gq_rule = False
     has_c6_rule = False
+    has_onaws_rule = False
+    has_sw_rule = False
     for r in (rules_obj.get("rules") or []):
         pl = str(r.get("payload") or "").lower()
         px_t = str(r.get("proxy") or "")
@@ -555,6 +564,10 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str) -> tuple:
             has_gq_rule = True
         if pl == "clients6.google.com" and "美区全量AI通杀仓" in px_t:
             has_c6_rule = True
+        if pl == "on.aws" and "Muse" in px_t:
+            has_onaws_rule = True
+        if pl == "shortwave.meta.ai" and "Muse" in px_t:
+            has_sw_rule = True
 
     px_map = px_obj.get("proxies") or {}
     ai_now = str((px_map.get("🤖 美区全量AI通杀仓") or {}).get("now") or "")
@@ -598,16 +611,17 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str) -> tuple:
         and bool(expected_pc_ip)
         and (mob_ip == expected_pc_ip)
     )
+    v510_5g_ok = mtu_ok and ka_ok and has_onaws_rule and has_sw_rule
     if not core_routing_ok:
         lvl = "FAIL"
-    elif not probes_all_cloudflare:
+    elif (not probes_all_cloudflare) or (not v510_5g_ok):
         lvl = "DEGRADED"
     else:
         lvl = "PASS"
     probe_tag = "cf_204_ok" if probes_all_cloudflare else f"STALE_PROBE({set(probe_urls.values())})"
     return (
         lvl,
-        f"{ser}:ip={mob_ip},alive={main_alive},now={ai_now},probe={probe_tag},qsb={has_gq_rule},c6={has_c6_rule}/{c6_code}(leak={c6_leaked_direct}),no_hk={no_hk_redir},gemini={gem_code}",
+        f"{ser}:ip={mob_ip},alive={main_alive},now={ai_now},probe={probe_tag},mtu={tun_mtu},ka={ka_idle}s,muse5g={has_onaws_rule and has_sw_rule},qsb={has_gq_rule},c6={has_c6_rule}/{c6_code}(leak={c6_leaked_direct}),no_hk={no_hk_redir},gemini={gem_code}",
     )
 
 
@@ -748,7 +762,16 @@ def run_all_safety_gates() -> dict:
                     daemon_note = f"stale_pid(proc_epoch={newest_ep} < file_mtime={int(mt)})"
                 else:
                     daemon_note = f"fresh_pid={procs[-1].get('ProcessId')}"
-        return ncsi_ok, batt_safe, daemon_fresh, daemon_note
+        resi_freeze_ok = True
+        cv_prof_p = os.path.join(os.environ.get("APPDATA", ""), "io.github.clash-verge-rev.clash-verge-rev", "profiles.yaml")
+        if resi_expired and os.path.isfile(cv_prof_p):
+            try:
+                cv_txt = open(cv_prof_p, encoding="utf-8", errors="replace").read()
+                if "sub.resip.cc" in cv_txt and "allow_auto_update: true" in cv_txt:
+                    resi_freeze_ok = False
+            except Exception:
+                pass
+        return ncsi_ok, batt_safe, daemon_fresh, daemon_note, resi_freeze_ok
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
         fut_g2 = pool.submit(_run_gate2)
@@ -812,12 +835,12 @@ def run_all_safety_gates() -> dict:
             record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if resi_expired else "DEGRADED", ":7898 未监听")
 
         # Gate 5
-        ncsi_ok, batt_safe, daemon_fresh, daemon_note = fut_g5.result()
-        g5_st = "PASS" if (ncsi_ok and batt_safe and daemon_fresh) else ("FAIL" if not ncsi_ok else "DEGRADED")
+        ncsi_ok, batt_safe, daemon_fresh, daemon_note, resi_freeze_ok = fut_g5.result()
+        g5_st = "PASS" if (ncsi_ok and batt_safe and daemon_fresh and resi_freeze_ok) else ("FAIL" if not ncsi_ok else "DEGRADED")
         record(
-            "Gate 5 · Windows NCSI 直连、拔电保活与守护进程热同步门禁",
+            "Gate 5 · Windows NCSI 直连、拔电保活、过期订阅冻结与守护热同步门禁",
             g5_st,
-            f"ncsi={ncsi_ok} | task_18989_battery_safe={batt_safe} | daemon={daemon_note}",
+            f"ncsi={ncsi_ok} | task_18989_battery_safe={batt_safe} | expired_resi_frozen={resi_freeze_ok} | daemon={daemon_note}",
         )
 
         # Gate 6

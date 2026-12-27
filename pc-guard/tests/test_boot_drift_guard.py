@@ -466,6 +466,28 @@ class TestBootDriftGuard(unittest.TestCase):
         self.assertIn('"DOMAIN-SUFFIX,npmjs.org,Global-Direct-First"', s2_src)
         self.assertIn('"DOMAIN,cdn-lfs.hf.co,Global-Direct-First"', s2_src)
         self.assertIn('"DOMAIN-SUFFIX,on.aws,Muse-US-Auto"', s2_src)
+        self.assertIn("allow_auto_update", s2_src)
+
+        # P2 standard-TCP California subscription override takes precedence when syncing Dual-TrueNAS cabins
+        pushed_urls = []
+        class _FakeNasResp:
+            status = 200
+        class _FakeDirectOp:
+            def open(self, req, timeout=4.0):
+                pushed_urls.append(req.data.decode("utf-8"))
+                return _FakeNasResp()
+        with mock.patch.object(
+            self.mod,
+            "load_homelab_cfg",
+            return_value={
+                "clean_us_tcp_sub_url": "https://clean-tcp.example.com/sub/ca-att",
+                "own_nas_cabin_save_urls": ["http://127.0.0.1:18988/save"],
+            },
+        ), mock.patch.object(self.mod, "DIRECT_OPENER", _FakeDirectOp()), mock.patch.object(self.mod, "save_local_cfg"):
+            ok_sync = self.mod.sync_sub_url_to_own_nas_cabins("https://masque-only.example.com/sub/old", {})
+            self.assertTrue(ok_sync)
+            self.assertEqual(len(pushed_urls), 1)
+            self.assertIn("clean-tcp.example.com", pushed_urls[0])
 
 
 if __name__ == "__main__":
