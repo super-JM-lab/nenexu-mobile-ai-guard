@@ -21,6 +21,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,9 +44,12 @@ CHROME_UA = (
 BAD_PROXY_ASN_RE = re.compile(
     r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068|Cogent|AS174\b|"
     r"BlueVPS|AS62005|Netsec|AS963\b|N963|Enzu|AS18978|HostPapa|AS36352|Interserver|AS19318|"
-    r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger)",
+    r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger|"
+    r"Amazon|AWS|AS16509|AS14618|Oracle|AS31898|DigitalOcean|AS14061|Hetzner|AS24940|OVH|AS16276|Linode|Akamai|Cloudflare|AS13335)",
     re.I,
 )
+# Bounded concurrency over single-tunnel MASQUE/QUIC upstream prevents self-inflicted 40-stream TLS handshake choke
+_WAN_PROBE_SEM = threading.Semaphore(6)
 BAD_AI_IP_PREFIXES = (
     "154.83.",
     "182.16.",
@@ -97,32 +101,33 @@ def _parse_origin_http_status(raw_headers: str, returncode: int = 0) -> str:
     return parts[1] if len(parts) > 1 else "000"
 
 
-def _run_curl_headers(url: str, proxy_url: str, timeout: float = 8.0, ua: str = CHROME_UA) -> tuple:
+def _run_curl_headers(url: str, proxy_url: str, timeout: float = 9.0, ua: str = CHROME_UA) -> tuple:
     """Returns `(returncode, raw_headers, origin_status_code)` with strict transfer completion check."""
-    t_str = str(max(4, int(round(timeout))))
-    r = subprocess.run(
-        [
-            "curl.exe",
-            "-4",
-            "-sS",
-            "-D",
-            "-",
-            "-o",
-            "NUL" if os.name == "nt" else "/dev/null",
-            "--connect-timeout",
-            "4",
-            "--max-time",
-            t_str,
-            "-A",
-            ua,
-            "-x",
-            proxy_url,
-            url,
-        ],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    t_str = str(max(6, int(round(timeout))))
+    with _WAN_PROBE_SEM:
+        r = subprocess.run(
+            [
+                "curl.exe",
+                "-4",
+                "-sS",
+                "-D",
+                "-",
+                "-o",
+                "NUL" if os.name == "nt" else "/dev/null",
+                "--connect-timeout",
+                "6",
+                "--max-time",
+                t_str,
+                "-A",
+                ua,
+                "-x",
+                proxy_url,
+                url,
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     hdrs = r.stdout or ""
     return r.returncode, hdrs, _parse_origin_http_status(hdrs, r.returncode)
 
@@ -497,13 +502,14 @@ def _audit_single_nas(su: str) -> tuple:
         return "FAIL", f"{host_n}:ERR({e})"
 
 
-def _adb_curl_status(ser: str, url: str, timeout_s: int = 9) -> tuple:
-    r = subprocess.run(
-        ["adb", "-s", ser, "shell", f"curl -4 -sS -D - -o /dev/null --connect-timeout 4 -m {timeout_s} -x http://127.0.0.1:7890 '{url}'"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+def _adb_curl_status(ser: str, url: str, timeout_s: int = 10) -> tuple:
+    with _WAN_PROBE_SEM:
+        r = subprocess.run(
+            ["adb", "-s", ser, "shell", f"curl -4 -sS -D - -o /dev/null --connect-timeout 6 -m {timeout_s} -x http://127.0.0.1:7890 '{url}'"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     out = r.stdout or ""
     return r.returncode, out, _parse_origin_http_status(out, r.returncode)
 
@@ -524,12 +530,13 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
 
     def _get_trace(use_proxy_7890: bool = True) -> str:
         px_arg = "-x http://127.0.0.1:7890 " if use_proxy_7890 else ""
-        rr = subprocess.run(
-            ["adb", "-s", ser, "shell", f"curl -4 -sS -D - --connect-timeout 4 -m 9 {px_arg}https://chatgpt.com/cdn-cgi/trace"],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        with _WAN_PROBE_SEM:
+            rr = subprocess.run(
+                ["adb", "-s", ser, "shell", f"curl -4 -sS -D - --connect-timeout 6 -m 10 {px_arg}https://chatgpt.com/cdn-cgi/trace"],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+            )
         out_t = rr.stdout or ""
         if rr.returncode != 0 or _parse_origin_http_status(out_t, rr.returncode) != "200":
             return "ERR"
