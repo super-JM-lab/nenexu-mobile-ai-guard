@@ -857,7 +857,7 @@ tun:
   stack: mixed
   auto-route: true
   auto-detect-interface: true
-  mtu: 1360
+  mtu: 1280
   dns-hijack:
     - any:53
     - tcp://any:53
@@ -995,7 +995,9 @@ rules:
   - "DOMAIN-SUFFIX,gstatic.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,muse.ai,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,meta.ai,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,shortwave.meta.ai,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,metaaivm.com,🤖 双地常驻AI智能漫游"
+  - "DOMAIN-SUFFIX,on.aws,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,hatch-api.meta.ai,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,auth.meta.com,🤖 双地常驻AI智能漫游"
   - "DOMAIN-SUFFIX,rupload.facebook.com,🤖 双地常驻AI智能漫游"
@@ -1029,6 +1031,30 @@ class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         super().server_bind()
 
 
+def _configure_fast_tcp_keepalive(sock: socket.socket, idle_sec: int = 15, interval_sec: int = 5, count: int = 4) -> None:
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception:
+        pass
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except Exception:
+        pass
+    if hasattr(socket, "SIO_KEEPALIVE_VALS"):
+        try:
+            sock.ioctl(socket.SIO_KEEPALIVE_VALS, (1, int(idle_sec * 1000), int(interval_sec * 1000)))
+        except Exception:
+            pass
+    else:
+        for opt_name, val in (("TCP_KEEPIDLE", idle_sec), ("TCP_KEEPALIVE", idle_sec), ("TCP_KEEPINTVL", interval_sec), ("TCP_KEEPCNT", count)):
+            opt = getattr(socket, opt_name, None)
+            if opt is not None:
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, opt, int(val))
+                except Exception:
+                    pass
+
+
 def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
     class _CabinRelayHandler(socketserver.BaseRequestHandler):
         def handle(self):
@@ -1048,9 +1074,8 @@ def make_cabin_relay_handler(cabin: IsolatedCabinRuntime):
                 if not cabin.register_relay_sockets(self.request, upstream):
                     return
                 for s in (self.request, upstream):
+                    _configure_fast_tcp_keepalive(s, idle_sec=15, interval_sec=5, count=4)
                     try:
-                        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                        s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                         s.settimeout(RELAY_IDLE_TIMEOUT_SEC)
                     except Exception:
                         pass

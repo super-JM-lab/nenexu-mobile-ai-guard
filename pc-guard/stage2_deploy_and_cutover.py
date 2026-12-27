@@ -682,10 +682,12 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#ATT-Residential", "https://8.8.8.8/dns-query#ATT-Residential"]
-    for d in ("muse.ai", "metaaivm.com", "meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "outlook.live.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
+    for d in ("muse.ai", "auth.muse.ai", "metaaivm.com", "on.aws", "meta.ai", "shortwave.meta.ai", "hatch-api.meta.ai", "api.meta.ai", "auth.meta.com", "accountscenter.meta.com", "graph.meta.com", "shortwave.facebook.com", "rupload.facebook.com", "outlook.live.com", "login.live.com", "account.live.com", "fpt.live.com", "signup.live.com", "login.microsoftonline.com", "account.microsoft.com", "msauth.net", "msftauth.net", "sfx.ms", "gfx.ms"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
-    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com", "storeedge.microsoft.com", "mp.microsoft.com", "s-microsoft.com", "xboxlive.com"):
+    for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com", "storeedge.microsoft.com", "mp.microsoft.com", "s-microsoft.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
+    for d in ("cdn.midjourney.com", "cdn1.suno.ai", "cdn2.suno.ai", "cdn-lfs.hf.co", "cdn-lfs-us-1.hf.co", "cas-bridge.xethub.hf.co", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com", "pypi.org", "pythonhosted.org", "npmjs.org", "xboxlive.com"):
+        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in YOUTUBE_GLOBAL_DOMAINS:
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
@@ -847,7 +849,9 @@ def main():
         "DOMAIN-SUFFIX,usefathom.com,ATT-Residential",
         "IP-CIDR,160.79.104.0/21,ATT-Residential,no-resolve",
         "DOMAIN-SUFFIX,muse.ai,Muse-US-Auto",
+        "DOMAIN-SUFFIX,shortwave.meta.ai,Muse-US-Auto",
         "DOMAIN-SUFFIX,metaaivm.com,Muse-US-Auto",
+        "DOMAIN-SUFFIX,on.aws,Muse-US-Auto",
         "DOMAIN-SUFFIX,hatch-api.meta.ai,Muse-US-Auto",
         "DOMAIN-SUFFIX,api.meta.ai,Muse-US-Auto",
         "DOMAIN-SUFFIX,auth.meta.com,Muse-US-Auto",
@@ -884,7 +888,18 @@ def main():
         "DOMAIN-SUFFIX,storeedge.microsoft.com,US-Workhorse",
         "DOMAIN-SUFFIX,mp.microsoft.com,US-Workhorse",
         "DOMAIN-SUFFIX,s-microsoft.com,US-Workhorse",
-        "DOMAIN-SUFFIX,xboxlive.com,US-Workhorse",
+        # P1 Bulk-CDN Offload: divert large static model weights, package tarballs & media blobs to Global-Direct-First
+        # (1000Mbps HK local fiber direct -> US fallback) so PC background batches never saturate single :30808 MASQUE QUIC tunnel!
+        "DOMAIN,cdn.midjourney.com,Global-Direct-First",
+        "DOMAIN,cdn1.suno.ai,Global-Direct-First",
+        "DOMAIN,cdn2.suno.ai,Global-Direct-First",
+        "DOMAIN,cdn-lfs.hf.co,Global-Direct-First",
+        "DOMAIN,cdn-lfs-us-1.hf.co,Global-Direct-First",
+        "DOMAIN,cas-bridge.xethub.hf.co,Global-Direct-First",
+        "DOMAIN,objects.githubusercontent.com,Global-Direct-First",
+        "DOMAIN,release-assets.githubusercontent.com,Global-Direct-First",
+        "DOMAIN,codeload.github.com,Global-Direct-First",
+        "DOMAIN-SUFFIX,xboxlive.com,Global-Direct-First",
         "DOMAIN-SUFFIX,binance.com,HK-Finance-Lock",
         "DOMAIN-SUFFIX,bnbstatic.com,HK-Finance-Lock",
         "DOMAIN-SUFFIX,okx.com,HK-Finance-Lock",
@@ -928,9 +943,9 @@ def main():
         "DOMAIN-SUFFIX,googleusercontent.com,US-Workhorse",
         "DOMAIN-SUFFIX,github.com,US-Workhorse",
         "DOMAIN-SUFFIX,githubusercontent.com,US-Workhorse",
-        "DOMAIN-SUFFIX,npmjs.org,US-Workhorse",
-        "DOMAIN-SUFFIX,pypi.org,US-Workhorse",
-        "DOMAIN-SUFFIX,pythonhosted.org,US-Workhorse",
+        "DOMAIN-SUFFIX,npmjs.org,Global-Direct-First",
+        "DOMAIN-SUFFIX,pypi.org,Global-Direct-First",
+        "DOMAIN-SUFFIX,pythonhosted.org,Global-Direct-First",
         "DOMAIN-SUFFIX,x.ai,US-Workhorse",
         "DOMAIN-SUFFIX,grok.com,US-Workhorse",
         "DOMAIN-SUFFIX,perplexity.ai,US-Workhorse",

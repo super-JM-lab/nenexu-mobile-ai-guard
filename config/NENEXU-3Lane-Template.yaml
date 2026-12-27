@@ -16,8 +16,8 @@ ipv6: false
 unified-delay: true
 tcp-concurrent: true
 disable-keep-alive: false
-keep-alive-idle: 30
-keep-alive-interval: 15
+keep-alive-idle: 15
+keep-alive-interval: 10
 find-process-mode: always
 
 profile:
@@ -27,7 +27,7 @@ profile:
 tun:
   enable: true
   stack: mixed
-  mtu: 1360
+  mtu: 1280
   dns-hijack:
     - any:53
     - tcp://any:53
@@ -125,15 +125,22 @@ dns:
     "+.claude.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓", "https://8.8.8.8/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.claudeusercontent.com": ["https://1.1.1.1/dns-query#🇺🇸 AI 纯净住宅铁锁仓"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.auth.muse.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.shortwave.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.metaaivm.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.on.aws": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.api.meta.ai": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "+.auth.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.accountscenter.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.graph.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.rupload.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
+    "+.facebook.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.fbcdn.net": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
+    "+.fbsbx.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾", "https://8.8.8.8/dns-query#🎭 Muse 美区智能容灾"]
     "ai.meta.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.openai.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
     "+.chatgpt.com": ["https://1.1.1.1/dns-query#🤖 美区全量AI通杀仓", "https://8.8.8.8/dns-query#🤖 美区全量AI通杀仓"]
@@ -296,11 +303,7 @@ dns:
     "+.twimg.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.t.co": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.instagram.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
-    "+.cdninstagram.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
-    "+.facebook.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
-    "+.fbcdn.net": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
-    "+.fbsbx.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
-    "+.meta.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
+    "+.cdninstagram.com": ["https://1.1.1.1/dns-query#🎭 Muse 美区智能容灾"]
     "+.whatsapp.com": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.whatsapp.net": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
     "+.telegram.org": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓"]
@@ -775,18 +778,23 @@ rules:
   - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
 
-  # 3.1 【Tier 1B Meta Muse 同源准入与沙箱保护：hatch-api 与 metaaivm 统一同组同出口 IP 防 403 正在预热，到期 25s 秒切 9TB】
+  # 3.1 【Tier 1B Meta Muse 同源准入与沙箱保护：hatch-api 与 metaaivm/on.aws/meta.com/fbcdn 统一同组远端美区解析防跨洲折返，到期 25s 秒切 9TB】
   - "PROCESS-NAME,com.facebook.aura,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,muse.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,meta.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,shortwave.meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,metaaivm.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,on.aws,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,rupload.facebook.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,hatch-api.meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,api.meta.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,auth.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,graph.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,fbcdn.net,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,fbsbx.com,🎭 Muse 美区智能容灾"
   - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（含 googlequicksearchbox 宿主进程，确保安卓 Gemini Live 实时语音不漏回香港本地 SIM 报 1060 地区限制）】

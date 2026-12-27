@@ -197,6 +197,30 @@ class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     request_queue_size = 128
 
 
+def _configure_fast_tcp_keepalive(sock: socket.socket, idle_sec: int = 15, interval_sec: int = 5, count: int = 4) -> None:
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception:
+        pass
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except Exception:
+        pass
+    if hasattr(socket, "SIO_KEEPALIVE_VALS"):
+        try:
+            sock.ioctl(socket.SIO_KEEPALIVE_VALS, (1, int(idle_sec * 1000), int(interval_sec * 1000)))
+        except Exception:
+            pass
+    else:
+        for opt_name, val in (("TCP_KEEPIDLE", idle_sec), ("TCP_KEEPALIVE", idle_sec), ("TCP_KEEPINTVL", interval_sec), ("TCP_KEEPCNT", count)):
+            opt = getattr(socket, opt_name, None)
+            if opt is not None:
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, opt, int(val))
+                except Exception:
+                    pass
+
+
 class StandbyRelayHandler(socketserver.BaseRequestHandler):
     def handle(self):
         client_ip = self.client_address[0]
@@ -222,9 +246,8 @@ class StandbyRelayHandler(socketserver.BaseRequestHandler):
                 registered = True
 
             for s in (self.request, upstream):
+                _configure_fast_tcp_keepalive(s, idle_sec=15, interval_sec=5, count=4)
                 try:
-                    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                    s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                     s.settimeout(RELAY_IDLE_TIMEOUT_SEC)
                 except Exception:
                     pass

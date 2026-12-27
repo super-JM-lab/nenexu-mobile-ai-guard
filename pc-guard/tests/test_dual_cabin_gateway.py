@@ -211,9 +211,20 @@ class TestDualCabinGateway(unittest.TestCase):
             self.assertIn("listen: 127.0.0.1:1053", yaml_empty)
             self.assertIn("DOMAIN-SUFFIX,clients6.google.com,🤖 双地常驻AI智能漫游", yaml_empty)
             self.assertIn("PROCESS-NAME,com.google.android.googlequicksearchbox,🤖 双地常驻AI智能漫游", yaml_empty)
-            self.assertIn("mtu: 1360", yaml_empty)
+            self.assertIn("mtu: 1280", yaml_empty)
+            self.assertIn("DOMAIN-SUFFIX,on.aws,🤖 双地常驻AI智能漫游", yaml_empty)
+            self.assertIn("DOMAIN-SUFFIX,shortwave.meta.ai,🤖 双地常驻AI智能漫游", yaml_empty)
             self.assertIn("DOMAIN,wifi.hihonor.com,DIRECT", yaml_empty)
             self.assertNotIn("my_cloud_us", yaml_empty)
+
+            import socket
+            s1, s2 = socket.socketpair()
+            try:
+                self.mod._configure_fast_tcp_keepalive(s1, idle_sec=15, interval_sec=5, count=4)
+                self.assertTrue(bool(s1.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)))
+            finally:
+                s1.close()
+                s2.close()
 
             with unittest.mock.patch.object(c_fr, "verify_remote_sub_redirects_safe", return_value=(True, "ok")):
                 ok, _ = c_fr.update_subscription("【某机场】您的专属订阅：https://1.1.1.1/sub/partner-own 请勿外泄", propagate_peer=False)

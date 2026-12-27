@@ -41,7 +41,12 @@ BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
 BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963|bluevps|as62005)", re.I)
 EYEBALL_ISP_RE = re.compile(r"(at&t|as7018|sbcglobal|verizon|as701\b|comcast|as7922|charter|spectrum|t-mobile|cox|frontier|centurylink|lumen)", re.I)
-DATACENTER_PROXY_ASN_RE = re.compile(r"(baxet|as26383|interserver|as19318|colocrossing|psychz|sharktech|multacom|zenlayer|choopa|vultr|cogent|leaseweb|hostinger|contabo)", re.I)
+DATACENTER_PROXY_ASN_RE = re.compile(
+    r"(baxet|as26383|interserver|as19318|colocrossing|psychz|sharktech|multacom|zenlayer|choopa|vultr|cogent|"
+    r"leaseweb|hostinger|contabo|amazon|aws|as16509|as14618|oracle|as31898|enzu|as18978|m247|as9009|"
+    r"datacamp|as60068|hostpapa|as36352|digitalocean|as14061|linode|as63949|hetzner|as24940|ovh|as16276)",
+    re.I,
+)
 BAD_AI_IP_PREFIXES = ("154.83.", "182.16.", "38.143.", "192.3.101.", "192.255.214.", "62.204.")
 KNOWN_POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
 CHROME_PROBE_UA = (
@@ -654,7 +659,7 @@ def discover_daily_sub_url_in_v2rayn(v2_dir: str) -> str:
     return cur_u
 
 
-def ensure_velocore_headless():
+def ensure_velocore_headless(force_restart: bool = False, pin_node: str = ""):
     """Ensures loopback native kernel (127.0.0.1:30808 + 127.0.0.1:30813) runs the latest v2rayN/velocore build and syncs node updates."""
     v_exe, v_conf = discover_velocore_paths()
     headless_conf = os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")
@@ -687,7 +692,7 @@ def ensure_velocore_headless():
     except Exception:
         api_alive = False
 
-    if api_alive and (not want_sig or cur_sig == want_sig):
+    if (not force_restart) and api_alive and (not want_sig or cur_sig == want_sig):
         if v2_dir:
             discover_daily_sub_url_in_v2rayn(v2_dir)
         return True
@@ -695,23 +700,18 @@ def ensure_velocore_headless():
     if not v_exe or not v_conf:
         return api_alive
 
-    # Cleanly stop only old headless :30808/:30813 velocore instances (never touch v2rayN GUI's own :30818 instance)
+    # Cleanly stop only old headless :30808/:30813 velocore instances via fast netstat port-holder lookup (<200ms, never touching v2rayN GUI :30818)
     if os.name == "nt":
         try:
-            ps_kill = (
-                "Get-CimInstance Win32_Process -Filter \"Name='velocore.exe'\" -ErrorAction SilentlyContinue "
-                "| Where-Object { $_.CommandLine -like '*headless_velocore_loopback.conf*' } "
-                "| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
-            )
-            subprocess.run(["powershell", "-NoProfile", "-Command", ps_kill], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=5)
-            # Also evict any stale velocore holding port 30808 from an older v2rayN version directory
             ns_out = subprocess.check_output(["netstat", "-ano"], text=True, errors="ignore", creationflags=CREATE_NO_WINDOW, timeout=3)
+            killed_pids = set()
             for ln in ns_out.splitlines():
                 if "LISTENING" in ln and (f"{LH}:30808 " in ln or f"{LH}:30813 " in ln):
                     pid_tok = ln.strip().split()[-1]
-                    if pid_tok.isdigit():
+                    if pid_tok.isdigit() and pid_tok not in killed_pids:
+                        killed_pids.add(pid_tok)
                         subprocess.run(["taskkill", "/F", "/PID", pid_tok], capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=3)
-            time.sleep(0.35)
+            time.sleep(0.3)
         except Exception:
             pass
 
@@ -752,7 +752,7 @@ def ensure_velocore_headless():
                     DIRECT_OPENER.open(req_g, timeout=1.5).read()
                 except Exception:
                     pass
-                target_restore = prev_selected or (load_local_cfg().get("selected_daily_name") or "")
+                target_restore = pin_node or prev_selected or (load_local_cfg().get("selected_daily_name") or "")
                 if target_restore and "🤖" not in target_restore:
                     try:
                         set_velocore_proxy(target_restore)
@@ -1992,6 +1992,53 @@ def reconcile_selector_with_live_core(
     return True
 
 
+def heal_velocore_same_node_quic(node_name: str, allow_hard_respawn: bool = True) -> dict:
+    """Refreshes a NAT-aged or UDP-QoS-stalled MASQUE/QUIC h3 tunnel on the EXACT SAME node (zero exit-IP drift).
+    Stage 1 (<400ms): flushes dead QUIC streams via DELETE /connections and bounces proxy selection DIRECT -> node_name.
+    Stage 2 (<1.8s, optional): respawns headless velocore.exe pinned to node_name on a fresh OS ephemeral UDP port."""
+    if not node_name:
+        return {"ok": False, "stage": "no_node", "delay_ms": 99999}
+    try:
+        req_del = urllib.request.Request(f"http://{LH}:30813/connections", method="DELETE")
+        DIRECT_OPENER.open(req_del, timeout=1.5).read()
+    except Exception:
+        pass
+    try:
+        set_velocore_proxy("DIRECT")
+        time.sleep(0.08)
+        set_velocore_proxy(node_name)
+    except Exception:
+        pass
+    d_ms = probe_velocore_single_node(node_name, timeout_ms=4200)
+    if d_ms < 99999:
+        append_network_blackbox_event(
+            "VELOCORE_QUIC_SOFT_HEALED",
+            "HEALED",
+            f"检测到 MASQUE/QUIC 隧道瞬时假死，已同节点无损重握手恢复：{node_name} ({d_ms}ms，零变 IP)",
+            pre_state={"node": node_name, "stage": "soft_redial"},
+            post_state={"node": node_name, "delay_ms": d_ms},
+        )
+        return {"ok": True, "stage": "soft_redial", "delay_ms": d_ms}
+
+    if not allow_hard_respawn:
+        return {"ok": False, "stage": "soft_failed", "delay_ms": d_ms}
+
+    ensure_velocore_headless(force_restart=True, pin_node=node_name)
+    d2_ms = probe_velocore_single_node(node_name, timeout_ms=4200)
+    append_network_blackbox_event(
+        "VELOCORE_QUIC_HARD_RESPAWNED" if d2_ms < 99999 else "VELOCORE_QUIC_UPSTREAM_OUTAGE",
+        "HEALED" if d2_ms < 99999 else "WARN",
+        (
+            f"MASQUE/QUIC 底层 UDP 端口已同节点重建恢复：{node_name} ({d2_ms}ms，零变 IP)"
+            if d2_ms < 99999
+            else f"MASQUE/QUIC 同节点重建后上游仍无响应（机场远端波动）：{node_name}"
+        ),
+        pre_state={"node": node_name, "stage": "hard_respawn"},
+        post_state={"node": node_name, "delay_ms": d2_ms},
+    )
+    return {"ok": d2_ms < 99999, "stage": "hard_respawn", "delay_ms": d2_ms}
+
+
 def guard_us_pool_high_inertia() -> str:
     global _LAST_HEALTH_CHECK_TS, _ACTIVE_FAIL_STREAK
     sync_tailscale_exitnode_mode()
@@ -2039,19 +2086,20 @@ def guard_us_pool_high_inertia() -> str:
         if reconcile_selector_with_live_core(cfg, velo_now, live_proto=f"{velo_proto}-AutoPool" if velo_proto else ""):
             save_local_cfg(cfg)
 
-        if saved_mode == "auto":
-            m_px = (query_mihomo_pipe("/proxies/US-Workhorse") or {}).get("now", "")
-            if m_px not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
-                mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
+        if saved_mode in ("auto", "manual"):
+            if saved_mode == "auto":
+                m_px = (query_mihomo_pipe("/proxies/US-Workhorse") or {}).get("now", "")
+                if m_px not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
+                    mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
 
             now_ts = time.time()
             last_hc = float(cfg.get("last_health_check_ts", 0.0))
             last_geo_ts = float(cfg.get("last_google_geo_ts", 0.0))
-            if now_ts - last_hc >= 60.0:
-                d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
+            if now_ts - last_hc >= 24.0:
+                d_ms = probe_velocore_single_node(velo_now, timeout_ms=4200)
                 if d_ms >= 99999:
                     time.sleep(0.8)
-                    d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
+                    d_ms = probe_velocore_single_node(velo_now, timeout_ms=4200)
                 fail_streak = int(cfg.get("fail_streak", 0))
                 if d_ms >= 99999:
                     if not _is_local_wan_online():
@@ -2059,11 +2107,27 @@ def guard_us_pool_high_inertia() -> str:
                         cfg["last_health_check_ts"] = now_ts
                         save_local_cfg(cfg)
                         return velo_now
+                    # Same-node QUIC UDP session fast-heal FIRST (prevents 7-14 min stale UDP hangs without changing exit IP)
+                    heal_res = heal_velocore_same_node_quic(velo_now, allow_hard_respawn=(fail_streak >= 1))
+                    if heal_res.get("ok"):
+                        cfg["fail_streak"] = 0
+                        cfg["last_health_check_ts"] = now_ts
+                        save_local_cfg(cfg)
+                        return velo_now
                     fail_streak += 1
                     cfg["fail_streak"] = fail_streak
                     cfg["last_health_check_ts"] = now_ts
                     save_local_cfg(cfg)
-                    if fail_streak >= 4:
+                    cached_info = (cfg.get("node_ipinfo_cache") or {}).get(velo_now) or {}
+                    cached_org = str(cached_info.get("org") or cfg.get("selected_daily_org") or "")
+                    cached_reg = str(cached_info.get("region") or cfg.get("selected_daily_region") or "")
+                    has_muse_vault = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+                    is_pinned_clean_ca = bool(
+                        has_muse_vault
+                        and cached_reg.lower() == "california"
+                        and EYEBALL_ISP_RE.search(cached_org)
+                    )
+                    if saved_mode == "auto" and (not is_pinned_clean_ca) and fail_streak >= 4:
                         res = promote_best_verified_us_node(force_reprobe=True)
                         return res.get("underlying_node") or velo_now
                 else:

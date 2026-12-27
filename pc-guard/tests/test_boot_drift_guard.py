@@ -435,6 +435,38 @@ class TestBootDriftGuard(unittest.TestCase):
         self.assertEqual(cfg["previous_selected_snapshot"]["name"], "美国32")
         self.assertEqual(cfg["previous_selected_snapshot"]["exit_ip"], "161.153.4.250")
 
+    def test_same_node_quic_self_heal_and_mobile_v510_5g_hardening(self):
+        # Expanded datacenter ASN recognition prevents rotating California AT&T to Amazon/Oracle/Enzu
+        self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS16509 Amazon.com, Inc."))
+        self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS31898 Oracle Corporation"))
+        self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS18978 Enzu Inc"))
+
+        # Stage 1 soft QUIC redial recovers on same node without process kill or IP drift
+        with mock.patch.object(self.mod, "DIRECT_OPENER") as m_op, \
+             mock.patch.object(self.mod, "set_velocore_proxy", return_value=True) as m_set, \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=182), \
+             mock.patch.object(self.mod, "append_network_blackbox_event"):
+            res = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", allow_hard_respawn=False)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["stage"], "soft_redial")
+            self.assertEqual([c.args[0] for c in m_set.call_args_list], ["DIRECT", "美国1083原生优化-清"])
+
+        # Mobile V5.10 template enforces MTU 1280, 15s keep-alive & Muse cross-continent DNS anti-hairpinning
+        tpl_p = os.path.join(REPO_ROOT, "config", "NENEXU-3Lane-Template.yaml")
+        tpl = open(tpl_p, encoding="utf-8").read()
+        self.assertIn("mtu: 1280", tpl)
+        self.assertIn("keep-alive-idle: 15", tpl)
+        self.assertIn("keep-alive-interval: 10", tpl)
+        self.assertIn('DOMAIN-SUFFIX,on.aws,🎭 Muse 美区智能容灾', tpl)
+        self.assertIn('DOMAIN-SUFFIX,shortwave.meta.ai,🎭 Muse 美区智能容灾', tpl)
+
+        # PC Stage-2 P1 Bulk-CDN offload diverts static package/weight CDNs off single :30808 MASQUE tunnel
+        s2_src = open(os.path.join(REPO_ROOT, "pc-guard", "stage2_deploy_and_cutover.py"), encoding="utf-8").read()
+        self.assertIn('"DOMAIN-SUFFIX,pypi.org,Global-Direct-First"', s2_src)
+        self.assertIn('"DOMAIN-SUFFIX,npmjs.org,Global-Direct-First"', s2_src)
+        self.assertIn('"DOMAIN,cdn-lfs.hf.co,Global-Direct-First"', s2_src)
+        self.assertIn('"DOMAIN-SUFFIX,on.aws,Muse-US-Auto"', s2_src)
+
 
 if __name__ == "__main__":
     unittest.main()
