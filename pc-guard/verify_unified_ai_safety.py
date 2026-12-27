@@ -49,7 +49,7 @@ BAD_PROXY_ASN_RE = re.compile(
     re.I,
 )
 # Bounded concurrency over single-tunnel MASQUE/QUIC upstream prevents self-inflicted 40-stream TLS handshake choke
-_WAN_PROBE_SEM = threading.Semaphore(6)
+_WAN_PROBE_SEM = threading.Semaphore(4)
 BAD_AI_IP_PREFIXES = (
     "154.83.",
     "182.16.",
@@ -132,18 +132,19 @@ def _run_curl_headers(url: str, proxy_url: str, timeout: float = 9.0, ua: str = 
     return r.returncode, hdrs, _parse_origin_http_status(hdrs, r.returncode)
 
 
-def probe_ipinfo_via_proxy(proxy_url: str, timeout: float = 8.0) -> dict:
+def probe_ipinfo_via_proxy(proxy_url: str, timeout: float = 9.0) -> dict:
     """Probes exit IP/Geo/ASN via ipwho.is first, then ipinfo.io, detects HTTP 503 circuit-breaker, and falls back to trace."""
-    t_str = str(max(4, int(round(timeout))))
+    t_str = str(max(6, int(round(timeout))))
     last_rc = -1
     last_err = ""
     for geo_url in ("https://ipwho.is/", "https://ipinfo.io/json"):
-        r1 = subprocess.run(
-            ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "4", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, geo_url],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        with _WAN_PROBE_SEM:
+            r1 = subprocess.run(
+                ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "6", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, geo_url],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+            )
         last_rc = r1.returncode
         last_err = (r1.stderr or "").strip()
         out1 = r1.stdout or ""
@@ -180,12 +181,13 @@ def probe_ipinfo_via_proxy(proxy_url: str, timeout: float = 8.0) -> dict:
             except Exception:
                 continue
 
-    r2 = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "4", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    with _WAN_PROBE_SEM:
+        r2 = subprocess.run(
+            ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "6", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     out2 = r2.stdout or ""
     if "503 service unavailable" in out2.lower() or "circuit breaker" in out2.lower():
         raise RuntimeError("CIRCUIT_BREAKER_503")
@@ -239,15 +241,16 @@ def check_google_and_gemini_real(proxy_url: str, timeout: float = 8.0) -> dict:
     }
 
 
-def probe_trace_via_proxy(proxy_url: str, timeout: float = 8.0) -> dict:
+def probe_trace_via_proxy(proxy_url: str, timeout: float = 9.0) -> dict:
     """Fast Anycast exit IP+Country check via Cloudflare trace (avoids ipwho.is >3 concurrent TLS resets)."""
-    t_str = str(max(4, int(round(timeout))))
-    r2 = subprocess.run(
-        ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "4", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    t_str = str(max(6, int(round(timeout))))
+    with _WAN_PROBE_SEM:
+        r2 = subprocess.run(
+            ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "6", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     out2 = r2.stdout or ""
     if ("503" in (out2.splitlines()[0] if out2.splitlines() else "")) or "503 service unavailable" in out2.lower() or "circuit breaker" in out2.lower():
         raise RuntimeError("CIRCUIT_BREAKER_503")
