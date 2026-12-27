@@ -455,7 +455,7 @@ class TestBootDriftGuard(unittest.TestCase):
             self.assertEqual([c.args[0] for c in m_glob.call_args_list], ["REJECT"])
             self.assertEqual([c.args[0] for c in m_set.call_args_list], ["美国1083原生优化-清"])
 
-        # Post-heal IP drift or unverified exit MUST fail closed (ok=False) and lock GLOBAL=REJECT
+        # Confirmed post-heal IP drift MUST fail closed (ok=False) and lock GLOBAL=REJECT
         with mock.patch.object(self.mod, "DIRECT_OPENER"), \
              mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_drift, \
              mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
@@ -464,8 +464,20 @@ class TestBootDriftGuard(unittest.TestCase):
              mock.patch.object(self.mod, "append_network_blackbox_event"):
             res_drift = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
             self.assertFalse(res_drift["ok"])
-            self.assertFalse(res_drift["ip_verified"])
+            self.assertTrue(res_drift["confirmed_drift"])
             self.assertEqual([c.args[0] for c in m_glob_drift.call_args_list], ["REJECT", "REJECT"])
+
+        # Transient empty geo-probe timeout returns ok=False WITHOUT deadlocking GLOBAL=REJECT permanently (14:54 outage regression!)
+        with mock.patch.object(self.mod, "DIRECT_OPENER"), \
+             mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_to, \
+             mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=156), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("", "", "")), \
+             mock.patch.object(self.mod, "append_network_blackbox_event"):
+            res_to = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
+            self.assertFalse(res_to["ok"])
+            self.assertFalse(res_to["confirmed_drift"])
+            self.assertEqual([c.args[0] for c in m_glob_to.call_args_list], ["REJECT"])
 
         # Mobile V5.10+ template enforces MTU 1280, 15s keep-alive & Muse cross-continent DNS anti-hairpinning
         tpl_p = os.path.join(REPO_ROOT, "config", "NENEXU-3Lane-Template.yaml")

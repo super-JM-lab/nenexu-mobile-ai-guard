@@ -2028,32 +2028,45 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
         if ms_val >= 99999:
             return {"ok": False, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": False}
         live_ip, live_loc, live_meta = "", "", ""
-        try:
-            live_ip, live_loc, live_meta = probe_daily_real_exit(strict_google_ai=True)
-        except Exception:
-            pass
+        for _attempt in range(2):
+            try:
+                live_ip, live_loc, live_meta = probe_daily_real_exit(strict_google_ai=True)
+                if live_ip:
+                    break
+            except Exception:
+                pass
+            if _attempt == 0:
+                time.sleep(0.5)
         meta_parts = str(live_meta or "").split("|")
         live_org = meta_parts[2] if len(meta_parts) > 2 else ""
         clean_ok = is_clean_us_ai_exit(live_ip, live_loc, live_org)
         ip_same = bool(clean_ok and (not expected_ip or live_ip == expected_ip))
+        confirmed_drift = bool(
+            live_ip
+            and (
+                (live_loc and live_loc != "US")
+                or (not clean_ok)
+                or (expected_ip and live_ip != expected_ip)
+            )
+        )
         drift_note = (
             f"实测出口 {live_ip} 未漂移"
             if ip_same
-            else f"出口未通过锚点校验 live={live_ip or 'unverified'}/loc={live_loc or '?'}/want={expected_ip or 'CLEAN_US'}"
+            else f"出口未通过锚点校验 live={live_ip or 'unverified_timeout'}/loc={live_loc or '?'}/want={expected_ip or 'CLEAN_US'}"
         )
         append_network_blackbox_event(
             "VELOCORE_QUIC_SOFT_HEALED" if stage_lbl == "soft_redial" else "VELOCORE_QUIC_HARD_RESPAWNED",
             "HEALED" if ip_same else "WARN",
             f"MASQUE/QUIC 同节点恢复 ({stage_lbl})：{node_name} ({ms_val}ms，{drift_note})",
             pre_state={"node": node_name, "expected_ip": expected_ip, "stage": stage_lbl},
-            post_state={"node": node_name, "delay_ms": ms_val, "live_ip": live_ip, "live_org": live_org, "ip_verified": ip_same},
+            post_state={"node": node_name, "delay_ms": ms_val, "live_ip": live_ip, "live_org": live_org, "ip_verified": ip_same, "confirmed_drift": confirmed_drift},
         )
-        if not ip_same:
+        if confirmed_drift:
             try:
                 set_velocore_global_mode("REJECT")
             except Exception:
                 pass
-        return {"ok": ip_same, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": ip_same, "live_ip": live_ip}
+        return {"ok": ip_same, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": ip_same, "live_ip": live_ip, "confirmed_drift": confirmed_drift}
 
     rejected_ok = False
     restored = False
@@ -2084,16 +2097,12 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
     if d2_ms < 99999:
         return _verify_post_heal(d2_ms, "hard_respawn")
 
-    try:
-        set_velocore_global_mode("REJECT")
-    except Exception:
-        pass
     append_network_blackbox_event(
         "VELOCORE_QUIC_UPSTREAM_OUTAGE",
         "WARN",
-        f"MASQUE/QUIC 同节点重建后上游仍无响应（已 Fail-Closed 锁死 REJECT）：{node_name}",
+        f"MASQUE/QUIC 同节点重建后上游暂未响应（保持同节点 {node_name} 等待下轮重连，0 脏节点切换）",
         pre_state={"node": node_name, "stage": "hard_respawn"},
-        post_state={"node": node_name, "delay_ms": d2_ms, "fail_closed": "GLOBAL=REJECT"},
+        post_state={"node": node_name, "delay_ms": d2_ms},
     )
     return {"ok": False, "stage": "hard_respawn", "delay_ms": d2_ms, "ip_verified": False}
 
@@ -2125,13 +2134,44 @@ def guard_us_pool_high_inertia() -> str:
     if has_velo:
         velo_now = ""
         velo_proto = ""
+        velo_global_now = "proxy"
         try:
             vd = json.loads(DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.0).read().decode("utf-8"))
             vp = vd.get("proxies") or {}
+            velo_global_now = (vp.get("GLOBAL") or {}).get("now", "proxy")
             velo_now = (vp.get("proxy") or {}).get("now", "")
             velo_proto = (vp.get(velo_now) or {}).get("type", "")
         except Exception:
             pass
+
+        if velo_global_now == "DIRECT":
+            try:
+                set_velocore_global_mode("proxy")
+                velo_global_now = "proxy"
+            except Exception:
+                pass
+        elif velo_global_now == "REJECT" and velo_now:
+            # Auto-unlatch recovery valve: never leave GLOBAL stuck on REJECT permanently once pinned node recovers!
+            if probe_velocore_single_node(velo_now, timeout_ms=3500) < 99999:
+                try:
+                    if set_velocore_global_mode("proxy"):
+                        u_ip, u_loc, u_meta = probe_daily_real_exit(strict_google_ai=True)
+                        u_org = (str(u_meta or "").split("|") + ["", "", ""])[2]
+                        u_clean = is_clean_us_ai_exit(u_ip, u_loc, u_org)
+                        u_drift = bool(u_ip and ((not u_clean) or (saved_ip and u_ip != saved_ip)))
+                        if u_drift:
+                            set_velocore_global_mode("REJECT")
+                        else:
+                            velo_global_now = "proxy"
+                            append_network_blackbox_event(
+                                "VELOCORE_REJECT_AUTO_UNLATCHED",
+                                "HEALED",
+                                f"VeloCore GLOBAL=REJECT 保护锁已自动恢复放行：{velo_now} ({u_ip or saved_ip})",
+                                pre_state={"global": "REJECT", "node": velo_now},
+                                post_state={"global": "proxy", "node": velo_now, "live_ip": u_ip},
+                            )
+                except Exception:
+                    pass
 
         if ip_poisoned and velo_now:
             bad_geo.add(velo_now)
