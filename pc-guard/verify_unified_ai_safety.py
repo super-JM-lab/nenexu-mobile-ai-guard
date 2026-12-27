@@ -724,6 +724,8 @@ def run_all_safety_gates() -> dict:
         except Exception:
             return {}
 
+    resi_expired = bool(((ledger.get("quota_cache") or {}).get("is_expired", False)))
+
     def _run_gate5():
         op_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
