@@ -441,7 +441,7 @@ class TestBootDriftGuard(unittest.TestCase):
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS31898 Oracle Corporation"))
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS18978 Enzu Inc"))
 
-        # Stage 1 soft QUIC redial switches GLOBAL -> REJECT -> proxy(node) and requires exact post-heal IP match
+        # Stage 1 soft QUIC redial refreshes connections + re-selects proxy(node) with 0ms GLOBAL=REJECT flash-cut
         with mock.patch.object(self.mod, "DIRECT_OPENER"), \
              mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob, \
              mock.patch.object(self.mod, "set_velocore_proxy", return_value=True) as m_set, \
@@ -452,7 +452,7 @@ class TestBootDriftGuard(unittest.TestCase):
             self.assertTrue(res["ok"])
             self.assertTrue(res["ip_verified"])
             self.assertEqual(res["stage"], "soft_redial")
-            self.assertEqual([c.args[0] for c in m_glob.call_args_list], ["REJECT"])
+            self.assertEqual([c.args[0] for c in m_glob.call_args_list], [])
             self.assertEqual([c.args[0] for c in m_set.call_args_list], ["美国1083原生优化-清"])
 
         # Confirmed post-heal IP drift MUST fail closed (ok=False) and lock GLOBAL=REJECT
@@ -465,9 +465,9 @@ class TestBootDriftGuard(unittest.TestCase):
             res_drift = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
             self.assertFalse(res_drift["ok"])
             self.assertTrue(res_drift["confirmed_drift"])
-            self.assertEqual([c.args[0] for c in m_glob_drift.call_args_list], ["REJECT", "REJECT"])
+            self.assertEqual([c.args[0] for c in m_glob_drift.call_args_list], ["REJECT"])
 
-        # Transient empty geo-probe timeout returns ok=False WITHOUT deadlocking GLOBAL=REJECT permanently (14:54 outage regression!)
+        # Transient empty geo-probe timeout returns ok=False with ZERO GLOBAL=REJECT flash-cut or deadlock (14:54 & 15:32 regression!)
         with mock.patch.object(self.mod, "DIRECT_OPENER"), \
              mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_to, \
              mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
@@ -477,7 +477,20 @@ class TestBootDriftGuard(unittest.TestCase):
             res_to = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
             self.assertFalse(res_to["ok"])
             self.assertFalse(res_to["confirmed_drift"])
-            self.assertEqual([c.args[0] for c in m_glob_to.call_args_list], ["REJECT"])
+            self.assertEqual([c.args[0] for c in m_glob_to.call_args_list], [])
+
+        # PC Stage-2 elastic standby relay builder synthesizes Tier-2 & Tier-3 fallback slots without self-loopback
+        s2_path = os.path.join(REPO_ROOT, "pc-guard", "stage2_deploy_and_cutover.py")
+        s2_spec = importlib.util.spec_from_file_location("stage2_deploy_and_cutover", s2_path)
+        s2_mod = importlib.util.module_from_spec(s2_spec)
+        s2_spec.loader.exec_module(s2_mod)
+        with mock.patch.object(s2_mod, "_collect_local_ipv4s", return_value={"127.0.0.1", "100.64.0.40"}):
+            relays = s2_mod.build_elastic_standby_relays({
+                "standby_relay_endpoints": ["100.64.0.40:18989", "100.64.0.14:18989"],
+                "own_nas_cabin_save_urls": ["http://100.64.0.92:18988/save", "http://100.64.0.121:18988/save"],
+            })
+            self.assertEqual([r["name"] for r in relays], ["Tier2-Standby-Relay", "Tier3-Cabin-1-Relay", "Tier3-Cabin-2-Relay"])
+            self.assertEqual([r["server"] for r in relays], ["100.64.0.14", "100.64.0.92", "100.64.0.121"])
 
         # Mobile V5.10+ template enforces MTU 1280, 15s keep-alive & Muse cross-continent DNS anti-hairpinning
         tpl_p = os.path.join(REPO_ROOT, "config", "NENEXU-3Lane-Template.yaml")

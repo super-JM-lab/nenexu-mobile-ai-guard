@@ -1769,6 +1769,10 @@ def ensure_mihomo_3lane_guard():
                 if enable_hl and rtype == "DomainSuffix" and rpl == "ts.net" and rpx == "TS-Direct":
                     ts_net_rule_ok = True
             rules_ok = dy_proc_rule_ok and muse_vm_rule_ok and muse_cdn_rule_ok and msa_auth_rule_ok and ms_store_rule_ok and ts_net_rule_ok
+    if groups_ok and enable_hl and (homelab.get("standby_relay_endpoints") or homelab.get("own_nas_cabin_save_urls")):
+        wh_auto_all = (px_map.get("US-Workhorse-Auto") or {}).get("all") or []
+        if not any(str(x).startswith(("Tier2-Standby-Relay", "Tier3-Cabin-")) for x in wh_auto_all):
+            groups_ok = False
 
     if groups_ok and rules_ok and tun_on and strict_route_ok and not has_legacy_hijack:
         return True
@@ -2012,10 +2016,10 @@ def reconcile_selector_with_live_core(
 
 def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_hard_respawn: bool = True) -> dict:
     """Refreshes a NAT-aged or UDP-QoS-stalled MASQUE/QUIC h3 tunnel on the EXACT SAME node.
-    Stage 1 (<400ms): flushes dead QUIC streams via DELETE /connections and Fail-Closed bounces GLOBAL REJECT -> proxy(node_name)
-      (NEVER selecting DIRECT even for 1ms; if Stage 1 fails and hard respawn is disabled, remains locked on GLOBAL=REJECT).
+    Stage 1 (<300ms): flushes dead QUIC streams via DELETE /connections and re-selects proxy(node_name) with GLOBAL=proxy
+      (0ms DIRECT leak and 0ms GLOBAL=REJECT flash-cut so in-flight Gemini/Muse/ChatGPT TLS handshakes are never aborted).
     Stage 2 (<1.8s, optional): respawns headless velocore.exe pinned to node_name on a fresh OS ephemeral UDP port.
-    Strictly verifies post-heal real exit IP == expected_ip (and clean US ASN) before claiming recovery."""
+    Only locks GLOBAL=REJECT on positively confirmed exit IP/Geo/ASN drift (never on transient probe timeouts)."""
     if not node_name:
         return {"ok": False, "stage": "no_node", "delay_ms": 99999, "ip_verified": False}
     try:
@@ -2068,13 +2072,9 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
                 pass
         return {"ok": ip_same, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": ip_same, "live_ip": live_ip, "confirmed_drift": confirmed_drift}
 
-    rejected_ok = False
     restored = False
     try:
-        rejected_ok = bool(set_velocore_global_mode("REJECT"))
-        if rejected_ok:
-            time.sleep(0.08)
-            restored = bool(set_velocore_proxy(node_name))
+        restored = bool(set_velocore_proxy(node_name))
     except Exception:
         restored = False
 
@@ -2084,12 +2084,6 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
             return _verify_post_heal(d_ms, "soft_redial")
 
     if not allow_hard_respawn:
-        if not restored:
-            try:
-                set_velocore_global_mode("REJECT")
-            except Exception:
-                pass
-            return {"ok": False, "stage": "restore_failed_fail_closed", "delay_ms": 99999, "ip_verified": False}
         return {"ok": False, "stage": "soft_failed", "delay_ms": 99999, "ip_verified": False}
 
     ensure_velocore_headless(force_restart=True, pin_node=node_name)
@@ -2107,7 +2101,68 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
     return {"ok": False, "stage": "hard_respawn", "delay_ms": d2_ms, "ip_verified": False}
 
 
+def _try_acquire_patrol_step_mutex():
+    if os.name != "nt":
+        return None, True
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        k32.WaitForSingleObject.restype = ctypes.c_uint32
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        h = k32.CreateMutexW(None, False, "Local\\NENEXU_QuotaGuard_Patrol_Step_v1")
+        if not h:
+            return None, True
+        rc = k32.WaitForSingleObject(h, 0)
+        if rc in (0, 0x80):  # WAIT_OBJECT_0 or WAIT_ABANDONED
+            return (k32, h), True
+        k32.CloseHandle(h)
+        return None, False
+    except Exception:
+        return None, True
+
+
+def _release_patrol_step_mutex(token) -> None:
+    if not token:
+        return
+    try:
+        k32, h = token
+        k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
+        k32.ReleaseMutex(h)
+        k32.CloseHandle(h)
+    except Exception:
+        pass
+
+
+def _is_bootguard_daemon_alive() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenMutexW.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_wchar_p]
+        k32.OpenMutexW.restype = ctypes.c_void_p
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        h = k32.OpenMutexW(0x00100000, False, "Local\\NENEXU_BootGuard_Daemon_v2")
+        if h:
+            k32.CloseHandle(h)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def guard_us_pool_high_inertia() -> str:
+    step_tok, acquired = _try_acquire_patrol_step_mutex()
+    if not acquired:
+        return load_local_cfg().get("selected_daily_name", "美区智能池")
+    try:
+        return _guard_us_pool_high_inertia_locked()
+    finally:
+        _release_patrol_step_mutex(step_tok)
+
+
+def _guard_us_pool_high_inertia_locked() -> str:
     global _LAST_HEALTH_CHECK_TS, _ACTIVE_FAIL_STREAK
     sync_tailscale_exitnode_mode()
     ensure_mihomo_3lane_guard()
@@ -3427,4 +3482,4 @@ if __name__ == "__main__":
     elif "--force-quota" in sys.argv or "--full" in sys.argv:
         print(json.dumps(fetch_full_dashboard(check_ports=("--verify-ports" in sys.argv or "--force-quota" in sys.argv)), ensure_ascii=False))
     else:
-        print(json.dumps(update_ledger_snapshot(), ensure_ascii=False))
+        print(json.dumps(update_ledger_snapshot(fast_ui_only=_is_bootguard_daemon_alive()), ensure_ascii=False))

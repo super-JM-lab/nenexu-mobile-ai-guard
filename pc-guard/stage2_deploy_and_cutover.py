@@ -10,6 +10,7 @@ import ctypes
 import json
 import os
 import re
+import socket
 import time
 import urllib.parse
 import urllib.request
@@ -386,6 +387,78 @@ def build_workhorse_nodes(cv_dir: str, prof_info: dict):
     return nodes, extra_names, extra_yaml_lines
 
 
+def _collect_local_ipv4s() -> set:
+    addrs = {LH, "localhost", "0.0.0.0"}
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip_s = str((info[4] or ("",))[0]).strip()
+            if ip_s:
+                addrs.add(ip_s)
+    except Exception:
+        pass
+    for probe_dst in ("100.100.100.100", "119.29.29.29"):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect((probe_dst, 80))
+            ip_s = str((s.getsockname() or ("",))[0]).strip()
+            if ip_s:
+                addrs.add(ip_s)
+        except Exception:
+            pass
+        finally:
+            s.close()
+    return addrs
+
+
+def build_elastic_standby_relays(homelab: dict) -> list:
+    """Builds zero-loopback Tier-2 (standby PC) & Tier-3 (24x7 NAS dual-cabin) SOCKS5 fallback relays
+    from local_homelab.json so PC Clash fails over elastically whenever local VeloCore (:30808) stalls
+    or when future clean standard-TCP US nodes are hot-plugged into Tier-3 cabins."""
+    if not isinstance(homelab, dict):
+        return []
+    local_ips = _collect_local_ipv4s()
+    seen_hp = set()
+    relays = []
+
+    t2_idx = 0
+    for ep in (homelab.get("standby_relay_endpoints") or []):
+        raw = str(ep or "").strip()
+        if not raw:
+            continue
+        if "://" in raw:
+            pu = urllib.parse.urlparse(raw)
+            host = str(pu.hostname or "").strip()
+            port = int(pu.port or 18989)
+        elif ":" in raw:
+            h_part, p_part = raw.rsplit(":", 1)
+            host = h_part.strip()
+            port = int(p_part) if p_part.strip().isdigit() else 18989
+        else:
+            host, port = raw, 18989
+        if not host or host in local_ips or (host, port) in seen_hp:
+            continue
+        seen_hp.add((host, port))
+        t2_idx += 1
+        nm = "Tier2-Standby-Relay" if t2_idx == 1 else f"Tier2-Standby-Relay-{t2_idx}"
+        relays.append({"name": nm, "type": "socks5", "server": host, "port": port, "udp": False})
+
+    t3_idx = 0
+    for u in (homelab.get("own_nas_cabin_save_urls") or []):
+        raw_u = str(u or "").strip()
+        if not raw_u:
+            continue
+        pu = urllib.parse.urlparse(raw_u if "://" in raw_u else f"http://{raw_u}")
+        host = str(pu.hostname or "").strip()
+        port = 18989
+        if not host or host in local_ips or (host, port) in seen_hp:
+            continue
+        seen_hp.add((host, port))
+        t3_idx += 1
+        relays.append({"name": f"Tier3-Cabin-{t3_idx}-Relay", "type": "socks5", "server": host, "port": port, "udp": False})
+
+    return relays
+
+
 def mihomo_control_call(method: str, path: str, secret: str, ec_http: str = "", body_bytes: bytes = b"") -> str:
     pipes = []
     try:
@@ -586,6 +659,9 @@ def main():
 
     extra_proxies = []
     extra_groups = []
+    standby_relays = build_elastic_standby_relays(homelab) if enable_hl else []
+    standby_relay_names = [r["name"] for r in standby_relays]
+    extra_proxies.extend(standby_relays)
     cn_dom_proxies = ["DIRECT"]
     cn_geo_proxies = ["DIRECT"]
     global_direct_proxies = ["DIRECT"]
@@ -1003,16 +1079,16 @@ function main(config, profileName) {{
     config.dns["nameserver-policy"] = Object.assign({{}}, config.dns["nameserver-policy"] || {{}}, {json.dumps(ns_policy, ensure_ascii=False)});
   }}
 
-  const whNames = {json.dumps([p["name"] for p in workhorse_nodes] + extra_wh_names, ensure_ascii=False)};
+  const whNames = {json.dumps(list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names)), ensure_ascii=False)};
   const primaryResiExpired = {'true' if primary_resi_expired else 'false'};
   const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || whNames.length > 0)) ? backupResiNames : attFallbackList;
   const museUsFallback = Array.from(new Set([...museActiveResi, ...whNames]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
-    {{ name: "ATT-Residential", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: attFallbackList }},
-    {{ name: "Muse-US-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 300, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: museUsFallback }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 60, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: attFallbackList }},
+    {{ name: "Muse-US-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 60, timeout: 6000, "max-failed-times": 3, lazy: false, proxies: museUsFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...whNames] }},
-    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 45, lazy: false, proxies: whNames }},
+    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 30, timeout: 5000, "max-failed-times": 2, lazy: false, proxies: whNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
     {{ name: "HK-Finance-Lock", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
@@ -1085,7 +1161,7 @@ function main(config, profileName) {{
     att_lines = [yl for _, yl in att_pairs] + backup_resi_lines
 
     wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
-    wh_names = [p["name"] for p in workhorse_nodes] + extra_wh_names
+    wh_names = list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names))
     if primary_resi_expired and (backup_resi_names or wh_names):
         muse_us_names = list(dict.fromkeys([*backup_resi_names, *wh_names]))
     else:
@@ -1180,7 +1256,7 @@ proxy-groups:
     proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"]
   - name: ATT-Residential
     type: fallback
-    url: https://www.gstatic.com/generate_204
+    url: https://cp.cloudflare.com/generate_204
     interval: 60
     timeout: 8000
     max-failed-times: 3
@@ -1188,9 +1264,9 @@ proxy-groups:
     proxies: {json.dumps(att_names, ensure_ascii=False)}
   - name: Muse-US-Auto
     type: fallback
-    url: https://www.gstatic.com/generate_204
-    interval: 300
-    timeout: 8000
+    url: https://cp.cloudflare.com/generate_204
+    interval: 60
+    timeout: 6000
     max-failed-times: 3
     lazy: false
     proxies: {json.dumps(muse_us_names, ensure_ascii=False)}
@@ -1199,8 +1275,10 @@ proxy-groups:
     proxies: {json.dumps(["US-Workhorse-Auto", *wh_names], ensure_ascii=False)}
   - name: US-Workhorse-Auto
     type: fallback
-    url: https://www.gstatic.com/generate_204
-    interval: 45
+    url: https://cp.cloudflare.com/generate_204
+    interval: 30
+    timeout: 5000
+    max-failed-times: 2
     lazy: false
     proxies: {json.dumps(wh_names, ensure_ascii=False)}
   - name: Global-Direct-First
