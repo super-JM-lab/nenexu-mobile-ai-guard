@@ -1118,13 +1118,17 @@ namespace NenexuWpfDashboard
                 if (File.Exists(hlPath))
                 {
                     var hlObj = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(hlPath, Encoding.UTF8));
-                    if (hlObj != null && hlObj.ContainsKey("release_bus_urls") && hlObj["release_bus_urls"] is IEnumerable rawUrls)
+                    if (hlObj != null && hlObj.ContainsKey("release_bus_urls"))
                     {
-                        foreach (object uItem in rawUrls)
+                        IEnumerable rawUrls = hlObj["release_bus_urls"] as IEnumerable;
+                        if (rawUrls != null)
                         {
-                            string uStr = Convert.ToString(uItem ?? "").Trim();
-                            if (uStr.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || uStr.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                                busUrls.Add(uStr);
+                            foreach (object uItem in rawUrls)
+                            {
+                                string uStr = Convert.ToString(uItem ?? "").Trim();
+                                if (uStr.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || uStr.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                                    busUrls.Add(uStr);
+                            }
                         }
                     }
                 }
