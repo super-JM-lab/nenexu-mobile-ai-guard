@@ -408,6 +408,7 @@ class IsolatedCabinRuntime:
         self.ledger = BoundedCabinLedger(os.path.join(self.cabin_dir, "traffic_ledger.json"))
         self.proc_lock = threading.Lock()
         self.mihomo_proc = None
+        self._audit_lock = threading.Lock()
         self._exit_quality_cache = {"quality": "unknown", "checked_at": 0.0, "active_node": ""}
         self._relay_sock_lock = threading.Lock()
         self._active_relay_sockets = set()
@@ -577,121 +578,153 @@ class IsolatedCabinRuntime:
     def audit_exit_quality(self, force: bool = False) -> dict:
         now = time.time()
         cur_node = self._peek_mihomo_selected_node()
-        cached_node = self._exit_quality_cache.get("active_node")
+        has_running_mihomo = (self.mihomo_proc is not None and self.mihomo_proc.poll() is None)
+        snap = dict(self._exit_quality_cache)
+        cached_node = snap.get("active_node")
+        node_unknown_with_ctrl = (has_running_mihomo or bool(cached_node)) and (cur_node is None)
         node_changed = (cur_node is not None and cached_node not in (None, "") and cur_node != cached_node)
-        if not force and not node_changed and (now - float(self._exit_quality_cache.get("checked_at") or 0.0)) < EXIT_QUALITY_CACHE_TTL_SEC:
-            return dict(self._exit_quality_cache)
-        st = self.get_state()
-        if not validate_sub_url(st.get("sub_url", "")) and not st.get("extra_proxies"):
-            res = {"quality": "waiting_sub", "admitted": False, "checked_at": now, "active_node": cur_node or ""}
-            self._exit_quality_cache = res
-            self.sever_active_relay_sockets()
-            return dict(res)
-        if cur_node in ("REJECT",):
-            res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now, "active_node": cur_node}
-            self._exit_quality_cache = res
-            self.sever_active_relay_sockets()
-            return dict(res)
-        m_port = int(st.get("mihomo_port") or 31808)
-        px = f"http://127.0.0.1:{m_port}"
-        ip_s, cc_s, reg_s, org_s = "", "", "", ""
-        for geo_u in ("https://ipwho.is/", "https://ipinfo.io/json"):
-            try:
-                op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
-                raw_ip = op.open(urllib.request.Request(geo_u, headers={"User-Agent": "curl/8.0", "Accept": "application/json"}), timeout=5.0).read().decode("utf-8", "replace")
-                j_ip = json.loads(raw_ip)
-                if "ipwho.is" in geo_u:
-                    if j_ip.get("success") is False or not j_ip.get("ip"):
-                        continue
-                    conn_o = j_ip.get("connection") or {}
-                    asn_p = f"AS{conn_o.get('asn')} " if conn_o.get("asn") else ""
-                    ip_s = str(j_ip.get("ip") or "").strip()
-                    cc_s = str(j_ip.get("country_code") or "").strip().upper()
-                    reg_s = str(j_ip.get("region") or "").strip()
-                    org_s = f"{asn_p}{conn_o.get('org') or conn_o.get('isp') or ''}".strip()
-                else:
-                    if not j_ip.get("ip"):
-                        continue
-                    ip_s = str(j_ip.get("ip") or "").strip()
-                    cc_s = str(j_ip.get("country") or "").strip().upper()
-                    reg_s = str(j_ip.get("region") or "").strip()
-                    org_s = str(j_ip.get("org") or "").strip()
-                if ip_s and cc_s and org_s:
-                    break
-            except Exception:
-                continue
+        if (
+            not force
+            and not node_unknown_with_ctrl
+            and not node_changed
+            and (now - float(snap.get("checked_at") or 0.0)) < EXIT_QUALITY_CACHE_TTL_SEC
+        ):
+            return snap
 
-        if not ip_s:
-            try:
-                op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
-                tr = op.open(urllib.request.Request("https://chatgpt.com/cdn-cgi/trace", headers={"User-Agent": "curl/8.0"}), timeout=5.0).read().decode("utf-8", "replace")
-                kv = dict(ln.split("=", 1) for ln in tr.splitlines() if "=" in ln)
-                ip_s = kv.get("ip", "").strip()
-                cc_s = kv.get("loc", "").strip().upper()
-            except Exception:
-                res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now, "active_node": cur_node or ""}
+        with self._audit_lock:
+            now = time.time()
+            snap = dict(self._exit_quality_cache)
+            cached_node = snap.get("active_node")
+            node_changed = (cur_node is not None and cached_node not in (None, "") and cur_node != cached_node)
+            if (
+                not force
+                and not node_unknown_with_ctrl
+                and not node_changed
+                and (now - float(snap.get("checked_at") or 0.0)) < EXIT_QUALITY_CACHE_TTL_SEC
+            ):
+                return snap
+
+            st = self.get_state()
+            if not validate_sub_url(st.get("sub_url", "")) and not st.get("extra_proxies"):
+                res = {"quality": "waiting_sub", "admitted": False, "checked_at": now, "active_node": cur_node or ""}
+                self._exit_quality_cache = res
+                self.sever_active_relay_sockets()
+                return dict(res)
+            if node_unknown_with_ctrl:
+                res = {"quality": "blocked_controller_unreachable", "admitted": False, "checked_at": now, "active_node": ""}
+                self._exit_quality_cache = res
+                self.sever_active_relay_sockets()
+                return dict(res)
+            if cur_node in ("REJECT",):
+                res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now, "active_node": cur_node}
                 self._exit_quality_cache = res
                 self.sever_active_relay_sockets()
                 return dict(res)
 
-        hk_redir = False
-        g_code = "000"
-        g_ok = False
-        try:
-            r_g = subprocess.run(
-                ["curl", "-4", "-sS", "-D", "-", "-o", "/dev/null", "-m", "6", "-x", px, "https://www.google.com/"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8,
-            )
-            st_lines = [
-                l.strip()
-                for l in (r_g.stdout or "").splitlines()
-                if l.strip().upper().startswith("HTTP/") and "connection established" not in l.lower()
-            ]
-            loc_lines = [l.strip() for l in (r_g.stdout or "").splitlines() if l.lower().startswith("location:")]
-            if r_g.returncode == 0 and st_lines and len(st_lines[-1].split()) > 1:
-                g_code = st_lines[-1].split()[1]
-            loc_v = loc_lines[-1].lower() if loc_lines else ""
-            if any(b in loc_v for b in ("google.com.hk", "pref=hkredirect", "google.cn")):
-                hk_redir = True
-            g_ok = (r_g.returncode == 0) and (g_code in ("200", "204", "301", "302")) and (not hk_redir)
-        except Exception:
+            m_port = int(st.get("mihomo_port") or 31808)
+            want_reg = str(st.get("preferred_us_region") or "").strip()
+            px = f"http://127.0.0.1:{m_port}"
+            ip_s, cc_s, reg_s, org_s = "", "", "", ""
+            for geo_u in ("https://ipwho.is/", "https://ipinfo.io/json"):
+                try:
+                    op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
+                    raw_ip = op.open(urllib.request.Request(geo_u, headers={"User-Agent": "curl/8.0", "Accept": "application/json"}), timeout=5.0).read().decode("utf-8", "replace")
+                    j_ip = json.loads(raw_ip)
+                    if "ipwho.is" in geo_u:
+                        if j_ip.get("success") is False or not j_ip.get("ip"):
+                            continue
+                        conn_o = j_ip.get("connection") or {}
+                        asn_p = f"AS{conn_o.get('asn')} " if conn_o.get("asn") else ""
+                        ip_s = str(j_ip.get("ip") or "").strip()
+                        cc_s = str(j_ip.get("country_code") or "").strip().upper()
+                        reg_s = str(j_ip.get("region") or "").strip()
+                        org_s = f"{asn_p}{conn_o.get('org') or conn_o.get('isp') or ''}".strip()
+                    else:
+                        if not j_ip.get("ip"):
+                            continue
+                        ip_s = str(j_ip.get("ip") or "").strip()
+                        cc_s = str(j_ip.get("country") or "").strip().upper()
+                        reg_s = str(j_ip.get("region") or "").strip()
+                        org_s = str(j_ip.get("org") or "").strip()
+                    if ip_s and cc_s and org_s:
+                        break
+                except Exception:
+                    continue
+
+            if not ip_s:
+                try:
+                    op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
+                    tr = op.open(urllib.request.Request("https://chatgpt.com/cdn-cgi/trace", headers={"User-Agent": "curl/8.0"}), timeout=5.0).read().decode("utf-8", "replace")
+                    kv = dict(ln.split("=", 1) for ln in tr.splitlines() if "=" in ln)
+                    ip_s = kv.get("ip", "").strip()
+                    cc_s = kv.get("loc", "").strip().upper()
+                except Exception:
+                    res = {"quality": "blocked_no_clean_us", "admitted": False, "checked_at": now, "active_node": cur_node or ""}
+                    self._exit_quality_cache = res
+                    self.sever_active_relay_sockets()
+                    return dict(res)
+
+            hk_redir = False
+            g_code = "000"
             g_ok = False
+            try:
+                r_g = subprocess.run(
+                    ["curl", "-4", "-sS", "-D", "-", "-o", "/dev/null", "-m", "6", "-x", px, "https://www.google.com/"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8,
+                )
+                st_lines = [
+                    l.strip()
+                    for l in (r_g.stdout or "").splitlines()
+                    if l.strip().upper().startswith("HTTP/") and "connection established" not in l.lower()
+                ]
+                loc_lines = [l.strip() for l in (r_g.stdout or "").splitlines() if l.lower().startswith("location:")]
+                if r_g.returncode == 0 and st_lines and len(st_lines[-1].split()) > 1:
+                    g_code = st_lines[-1].split()[1]
+                loc_v = loc_lines[-1].lower() if loc_lines else ""
+                if any(b in loc_v for b in ("google.com.hk", "pref=hkredirect", "google.cn")):
+                    hk_redir = True
+                g_ok = (r_g.returncode == 0) and (g_code in ("200", "204", "301", "302")) and (not hk_redir)
+            except Exception:
+                g_ok = False
 
-        bad_asn = bool(org_s and BAD_PROXY_ASN_RE.search(org_s))
-        bad_ip = any(ip_s.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
-        # Strictly affirmative Fail-Closed criteria: missing country, missing ASN/Org, or unverified Google MUST block!
-        if not ip_s:
-            qual = "blocked_no_clean_us"
-        elif not cc_s or cc_s != "US":
-            qual = f"blocked_non_us_{(cc_s or 'unknown').lower()}"
-        elif hk_redir:
-            qual = "blocked_hk_redirect"
-        elif bad_asn or bad_ip:
-            qual = "blocked_bad_asn"
-        elif not org_s:
-            qual = "blocked_unverified_asn"
-        elif not g_ok:
-            qual = "blocked_google_unverified"
-        else:
-            qual = "clean_us"
+            bad_asn = bool(org_s and BAD_PROXY_ASN_RE.search(org_s))
+            bad_ip = any(ip_s.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+            region_ok = (not want_reg) or (bool(reg_s) and reg_s.lower() == want_reg.lower())
+            # Strictly affirmative Fail-Closed criteria: missing country, missing ASN/Org, region mismatch, or unverified Google MUST block!
+            if not ip_s:
+                qual = "blocked_no_clean_us"
+            elif not cc_s or cc_s != "US":
+                qual = f"blocked_non_us_{(cc_s or 'unknown').lower()}"
+            elif hk_redir:
+                qual = "blocked_hk_redirect"
+            elif bad_asn or bad_ip:
+                qual = "blocked_bad_asn"
+            elif not org_s:
+                qual = "blocked_unverified_asn"
+            elif not region_ok:
+                qual = f"blocked_region_mismatch_{(reg_s or 'unknown').lower()}"
+            elif not g_ok:
+                qual = "blocked_google_unverified"
+            else:
+                qual = "clean_us"
 
-        res = {
-            "quality": qual,
-            "admitted": (qual == "clean_us"),
-            "ip": ip_s,
-            "country": cc_s,
-            "region": reg_s,
-            "org": org_s,
-            "google_code": g_code,
-            "google_hk_redirect": hk_redir,
-            "bad_asn": (bad_asn or bad_ip),
-            "checked_at": now,
-            "active_node": cur_node or "",
-        }
-        self._exit_quality_cache = res
-        if qual != "clean_us":
-            self.sever_active_relay_sockets()
-        return dict(res)
+            res = {
+                "quality": qual,
+                "admitted": (qual == "clean_us"),
+                "ip": ip_s,
+                "country": cc_s,
+                "region": reg_s,
+                "org": org_s,
+                "google_code": g_code,
+                "google_hk_redirect": hk_redir,
+                "bad_asn": (bad_asn or bad_ip),
+                "checked_at": now,
+                "active_node": cur_node or "",
+            }
+            self._exit_quality_cache = res
+            if qual != "clean_us":
+                self.sever_active_relay_sockets()
+            return dict(res)
 
     def is_relay_admitted(self) -> bool:
         """Fail-Closed Exit Admission Control: NEVER forward client AI traffic unless NAS active exit is verified `clean_us`!"""
@@ -817,6 +850,8 @@ class IsolatedCabinRuntime:
         cloud_group_block = ""
         fallback_chain = '      - "⚡ 双地NAS智能就近择优"'
         if has_sub:
+            excl_pat = "|".join(list(KNOWN_POISONED_NODE_TOKENS) + [r"倍率", r"[2-9]\d*x", r"[2-9]x", r"到期", r"剩余", r"官网", r"套餐", r"网址"])
+            excl_json = json.dumps(f"(?i)({excl_pat})", ensure_ascii=False)
             provider_block = f"""proxy-providers:
   my_cloud_us:
     type: http
@@ -824,19 +859,19 @@ class IsolatedCabinRuntime:
     interval: 3600
     path: ./providers/my_cloud_us.yaml
     filter: "(?i)(美国|\\\\bUS\\\\b|United States|America|AT&T|Verizon|LA|Seattle|San Jose|洛杉矶|硅谷|圣何塞)"
-    exclude-filter: "(?i)(1060sk|1061sk|倍率|[2-9]\\\\d*x|[2-9]x|到期|剩余|官网|套餐|网址)"
+    exclude-filter: {excl_json}
     health-check:
       enable: true
-      url: "https://www.gstatic.com/generate_204"
+      url: "https://cp.cloudflare.com/generate_204"
       interval: 120
 """
             cloud_group_block = """  - name: "☁️ 个人订阅云端直连兜底 (免组网漫游)"
     type: fallback
     use:
       - my_cloud_us
-    url: "https://www.gstatic.com/generate_204"
+    url: "https://cp.cloudflare.com/generate_204"
     interval: 90
-    timeout: 5000
+    timeout: 8500
     max-failed-times: 2
     lazy: true
 """
@@ -901,8 +936,13 @@ dns:
     "+.google.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.muse.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.meta.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.shortwave.meta.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.shortwave.facebook.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.hatch-api.meta.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.metaaivm.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.anthropic.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.claude.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
+    "+.claude.com": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.claude.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
     "+.ai": ["https://1.1.1.1/dns-query#🤖 双地常驻AI智能漫游", "https://8.8.8.8/dns-query#🤖 双地常驻AI智能漫游"]
 {provider_block}proxies:
@@ -1140,8 +1180,15 @@ def make_cabin_web_handler(cabin: IsolatedCabinRuntime):
         def do_POST(self):
             client_ip = self.client_address[0]
             path = self.path.split("?", 1)[0]
-            length = min(65536, int(self.headers.get("Content-Length") or "0"))
-            raw = self.rfile.read(length) if length > 0 else b""
+            try:
+                raw_len = int(self.headers.get("Content-Length") or "0")
+            except (TypeError, ValueError):
+                self._send_bytes(400, "application/json", b'{"ok":false,"error":"invalid_content_length"}')
+                return
+            if raw_len < 0 or raw_len > 65536:
+                self._send_bytes(413 if raw_len > 65536 else 400, "application/json", b'{"ok":false,"error":"content_length_out_of_range"}')
+                return
+            raw = self.rfile.read(raw_len) if raw_len > 0 else b""
 
             if path == "/api/peer-sync":
                 try:

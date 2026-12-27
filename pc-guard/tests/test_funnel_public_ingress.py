@@ -66,15 +66,15 @@ class TestFunnelPublicIngressGuard(unittest.TestCase):
     def test_parse_public_a_records_filters_out_tailscale_cgnat_and_private_ips(self):
         doh = {
             "Answer": [
-                {"type": 1, "data": "100.88.44.40"},
-                {"type": 1, "data": "192.168.1.25"},
+                {"type": 1, "data": "100.64.0.40"},
+                {"type": 1, "data": "192.168.1.1"},
                 {"type": 1, "data": "127.0.0.1"},
-                {"type": 1, "data": "208.111.34.11"},
-                {"type": 1, "data": "208.111.35.209"},
+                {"type": 1, "data": "1.1.1.1"},
+                {"type": 1, "data": "8.8.8.8"},
                 {"type": 28, "data": "2606:4700::1"},
             ]
         }
-        self.assertEqual(guard.parse_public_a_records(doh), ["208.111.34.11", "208.111.35.209"])
+        self.assertEqual(guard.parse_public_a_records(doh), ["1.1.1.1", "8.8.8.8"])
 
     def test_parse_target_spec_valid_and_invalid(self):
         self.assertEqual(

@@ -37,14 +37,14 @@ class TestDualCabinGateway(unittest.TestCase):
                 "admin_ips": ["100.64.1.1"],
                 "cabins": {
                     "jm": {
-                        "title": "JM Cabin",
-                        "owner_label": "JM",
+                        "title": "Owner Cabin",
+                        "owner_label": "Owner",
                         "web_port": 18988,
                         "relay_port": 18989,
                         "mihomo_port": 31808,
                         "controller_port": 31813,
-                        "initial_sub_url": "https://example.com/sub/jm-secret",
-                        "allowed_devices": {"100.64.1.1": "JM-Laptop", "100.64.1.2": "JM-Phone"},
+                        "initial_sub_url": "https://example.com/sub/owner-secret",
+                        "allowed_devices": {"100.64.1.1": "Workstation-Primary", "100.64.1.2": "Mobile-Primary"},
                     },
                     "friend": {
                         "title": "Friend Cabin",
@@ -78,7 +78,7 @@ class TestDualCabinGateway(unittest.TestCase):
 
             # Valid Mihomo YAML generated only when cabin has its own sub_url, and NO Overseas-Emergency non-US drift
             y_jm = self.mod.build_mihomo_cabin_yaml(c_jm.get_state()["sub_url"], 31808, 31813)
-            self.assertIn("https://example.com/sub/jm-secret", y_jm)
+            self.assertIn("https://example.com/sub/owner-secret", y_jm)
             self.assertNotIn("Overseas-Emergency", y_jm)
             self.assertNotIn("cabin_all_fallback", y_jm)
             self.assertIn("1060sk", y_jm)
@@ -93,6 +93,9 @@ class TestDualCabinGateway(unittest.TestCase):
                 self.assertFalse(c_jm.is_relay_admitted())
                 c_jm._exit_quality_cache = {"quality": "clean_us", "checked_at": 9999999999.0, "active_node": ""}
                 self.assertTrue(c_jm.is_relay_admitted())
+                # If Mihomo previously reported an active_node and controller suddenly returns None, DO NOT reuse stale 25s cache!
+                c_jm._exit_quality_cache = {"quality": "clean_us", "checked_at": 9999999999.0, "active_node": "US-Node-1"}
+                self.assertFalse(c_jm.is_relay_admitted())
 
     def test_https_only_anti_ssrf_subscription_validation(self):
         self.assertFalse(self.mod.validate_sub_url("http://example.com/sub"))
@@ -136,8 +139,8 @@ class TestDualCabinGateway(unittest.TestCase):
                         "relay_port": 18989,
                         "mihomo_port": 31808,
                         "controller_port": 31813,
-                        "initial_sub_url": "https://8.8.8.8/sub/jm",
-                        "allowed_devices": {"100.64.1.1": "JM-Laptop"},
+                        "initial_sub_url": "https://8.8.8.8/sub/owner",
+                        "allowed_devices": {"100.64.1.1": "Workstation-Primary"},
                     }
                 },
             }
@@ -151,7 +154,7 @@ class TestDualCabinGateway(unittest.TestCase):
             # Missing ASN/Org (e.g., trace-only fallback) MUST block as blocked_unverified_asn, NEVER clean_us
             class _FakeTraceResp:
                 def read(self):
-                    return b"ip=99.49.252.38\nloc=US\n"
+                    return b"ip=203.0.113.38\nloc=US\n"
             class _FakeOpener:
                 def open(self, req, timeout=5.0):
                     if "ipwho" in req.full_url or "ipinfo" in req.full_url:

@@ -1029,17 +1029,24 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
     return new_cache
 
 
+def set_velocore_global_mode(target_name: str) -> bool:
+    """Switches VeloCore top-level GLOBAL selector (supports 'proxy' and 'REJECT'; NEVER 'DIRECT' in Fail-Closed paths)."""
+    req_g = urllib.request.Request(
+        f"http://{LH}:30813/proxies/GLOBAL",
+        data=json.dumps({"name": target_name}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="PUT",
+    )
+    with DIRECT_OPENER.open(req_g, timeout=2.2) as r:
+        if r.status not in (200, 204):
+            return False
+    vd_g = json.loads(DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.2).read().decode("utf-8"))
+    return vd_g.get("proxies", {}).get("GLOBAL", {}).get("now", "") == target_name
+
+
 def set_velocore_proxy(node_name: str) -> bool:
-    try:
-        req_g = urllib.request.Request(
-            f"http://{LH}:30813/proxies/GLOBAL",
-            data=json.dumps({"name": "proxy"}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="PUT",
-        )
-        DIRECT_OPENER.open(req_g, timeout=1.8).read()
-    except Exception:
-        pass
+    if node_name in ("REJECT",):
+        return set_velocore_global_mode(node_name)
     req = urllib.request.Request(
         f"http://{LH}:30813/proxies/proxy",
         data=json.dumps({"name": node_name}).encode("utf-8"),
@@ -1049,8 +1056,16 @@ def set_velocore_proxy(node_name: str) -> bool:
     with DIRECT_OPENER.open(req, timeout=2.8) as r:
         if r.status not in (200, 204):
             return False
+    try:
+        set_velocore_global_mode("proxy")
+    except Exception:
+        return False
     vd_after = json.loads(DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.2).read().decode("utf-8"))
-    return vd_after.get("proxies", {}).get("proxy", {}).get("now", "") == node_name
+    pxs = vd_after.get("proxies", {})
+    return (
+        pxs.get("GLOBAL", {}).get("now", "") == "proxy"
+        and pxs.get("proxy", {}).get("now", "") == node_name
+    )
 
 
 def is_clean_us_ai_exit(ip: str, loc: str, org: str = "") -> bool:
@@ -1484,7 +1499,8 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
         candidates = list(pool.get("all_healthy") or [])
 
     hl_cfg = load_homelab_cfg()
-    pref_region = str(hl_cfg.get("preferred_us_region") or ("California" if os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault")) else "")).strip()
+    has_muse_vault = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+    pref_region = str(hl_cfg.get("preferred_us_region") or ("California" if has_muse_vault else "")).strip()
     fallback_verified = None
 
     for cand in candidates[:12]:
@@ -1520,7 +1536,7 @@ def promote_best_verified_us_node(force_reprobe: bool = False) -> dict:
                 cfg["node_ipinfo_cache"] = ip_cache
                 save_local_cfg(cfg)
             if pref_region and reg_cm and (reg_cm.lower() != pref_region.lower() or (org_cm and DATACENTER_PROXY_ASN_RE.search(org_cm))):
-                if fallback_verified is None:
+                if (not has_muse_vault) and fallback_verified is None:
                     fallback_verified = (cand, exit_ip, loc, colo)
                 continue
             chosen_tuple = (cand, exit_ip, loc, colo)
@@ -1994,51 +2010,92 @@ def reconcile_selector_with_live_core(
     return True
 
 
-def heal_velocore_same_node_quic(node_name: str, allow_hard_respawn: bool = True) -> dict:
-    """Refreshes a NAT-aged or UDP-QoS-stalled MASQUE/QUIC h3 tunnel on the EXACT SAME node (zero exit-IP drift).
-    Stage 1 (<400ms): flushes dead QUIC streams via DELETE /connections and bounces proxy selection DIRECT -> node_name.
-    Stage 2 (<1.8s, optional): respawns headless velocore.exe pinned to node_name on a fresh OS ephemeral UDP port."""
+def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_hard_respawn: bool = True) -> dict:
+    """Refreshes a NAT-aged or UDP-QoS-stalled MASQUE/QUIC h3 tunnel on the EXACT SAME node.
+    Stage 1 (<400ms): flushes dead QUIC streams via DELETE /connections and Fail-Closed bounces GLOBAL REJECT -> proxy(node_name)
+      (NEVER selecting DIRECT even for 1ms; if Stage 1 fails and hard respawn is disabled, remains locked on GLOBAL=REJECT).
+    Stage 2 (<1.8s, optional): respawns headless velocore.exe pinned to node_name on a fresh OS ephemeral UDP port.
+    Strictly verifies post-heal real exit IP == expected_ip (and clean US ASN) before claiming recovery."""
     if not node_name:
-        return {"ok": False, "stage": "no_node", "delay_ms": 99999}
+        return {"ok": False, "stage": "no_node", "delay_ms": 99999, "ip_verified": False}
     try:
         req_del = urllib.request.Request(f"http://{LH}:30813/connections", method="DELETE")
         DIRECT_OPENER.open(req_del, timeout=1.5).read()
     except Exception:
         pass
-    try:
-        set_velocore_proxy("DIRECT")
-        time.sleep(0.08)
-        set_velocore_proxy(node_name)
-    except Exception:
-        pass
-    d_ms = probe_velocore_single_node(node_name, timeout_ms=4200)
-    if d_ms < 99999:
-        append_network_blackbox_event(
-            "VELOCORE_QUIC_SOFT_HEALED",
-            "HEALED",
-            f"检测到 MASQUE/QUIC 隧道瞬时假死，已同节点无损重握手恢复：{node_name} ({d_ms}ms，零变 IP)",
-            pre_state={"node": node_name, "stage": "soft_redial"},
-            post_state={"node": node_name, "delay_ms": d_ms},
+
+    def _verify_post_heal(ms_val: int, stage_lbl: str) -> dict:
+        if ms_val >= 99999:
+            return {"ok": False, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": False}
+        live_ip, live_loc, live_meta = "", "", ""
+        try:
+            live_ip, live_loc, live_meta = probe_daily_real_exit(strict_google_ai=True)
+        except Exception:
+            pass
+        meta_parts = str(live_meta or "").split("|")
+        live_org = meta_parts[2] if len(meta_parts) > 2 else ""
+        clean_ok = is_clean_us_ai_exit(live_ip, live_loc, live_org)
+        ip_same = bool(clean_ok and (not expected_ip or live_ip == expected_ip))
+        drift_note = (
+            f"实测出口 {live_ip} 未漂移"
+            if ip_same
+            else f"出口未通过锚点校验 live={live_ip or 'unverified'}/loc={live_loc or '?'}/want={expected_ip or 'CLEAN_US'}"
         )
-        return {"ok": True, "stage": "soft_redial", "delay_ms": d_ms}
+        append_network_blackbox_event(
+            "VELOCORE_QUIC_SOFT_HEALED" if stage_lbl == "soft_redial" else "VELOCORE_QUIC_HARD_RESPAWNED",
+            "HEALED" if ip_same else "WARN",
+            f"MASQUE/QUIC 同节点恢复 ({stage_lbl})：{node_name} ({ms_val}ms，{drift_note})",
+            pre_state={"node": node_name, "expected_ip": expected_ip, "stage": stage_lbl},
+            post_state={"node": node_name, "delay_ms": ms_val, "live_ip": live_ip, "live_org": live_org, "ip_verified": ip_same},
+        )
+        if not ip_same:
+            try:
+                set_velocore_global_mode("REJECT")
+            except Exception:
+                pass
+        return {"ok": ip_same, "stage": stage_lbl, "delay_ms": ms_val, "ip_verified": ip_same, "live_ip": live_ip}
+
+    rejected_ok = False
+    restored = False
+    try:
+        rejected_ok = bool(set_velocore_global_mode("REJECT"))
+        if rejected_ok:
+            time.sleep(0.08)
+            restored = bool(set_velocore_proxy(node_name))
+    except Exception:
+        restored = False
+
+    if restored:
+        d_ms = probe_velocore_single_node(node_name, timeout_ms=4200)
+        if d_ms < 99999:
+            return _verify_post_heal(d_ms, "soft_redial")
 
     if not allow_hard_respawn:
-        return {"ok": False, "stage": "soft_failed", "delay_ms": d_ms}
+        if not restored:
+            try:
+                set_velocore_global_mode("REJECT")
+            except Exception:
+                pass
+            return {"ok": False, "stage": "restore_failed_fail_closed", "delay_ms": 99999, "ip_verified": False}
+        return {"ok": False, "stage": "soft_failed", "delay_ms": 99999, "ip_verified": False}
 
     ensure_velocore_headless(force_restart=True, pin_node=node_name)
     d2_ms = probe_velocore_single_node(node_name, timeout_ms=4200)
+    if d2_ms < 99999:
+        return _verify_post_heal(d2_ms, "hard_respawn")
+
+    try:
+        set_velocore_global_mode("REJECT")
+    except Exception:
+        pass
     append_network_blackbox_event(
-        "VELOCORE_QUIC_HARD_RESPAWNED" if d2_ms < 99999 else "VELOCORE_QUIC_UPSTREAM_OUTAGE",
-        "HEALED" if d2_ms < 99999 else "WARN",
-        (
-            f"MASQUE/QUIC 底层 UDP 端口已同节点重建恢复：{node_name} ({d2_ms}ms，零变 IP)"
-            if d2_ms < 99999
-            else f"MASQUE/QUIC 同节点重建后上游仍无响应（机场远端波动）：{node_name}"
-        ),
+        "VELOCORE_QUIC_UPSTREAM_OUTAGE",
+        "WARN",
+        f"MASQUE/QUIC 同节点重建后上游仍无响应（已 Fail-Closed 锁死 REJECT）：{node_name}",
         pre_state={"node": node_name, "stage": "hard_respawn"},
-        post_state={"node": node_name, "delay_ms": d2_ms},
+        post_state={"node": node_name, "delay_ms": d2_ms, "fail_closed": "GLOBAL=REJECT"},
     )
-    return {"ok": d2_ms < 99999, "stage": "hard_respawn", "delay_ms": d2_ms}
+    return {"ok": False, "stage": "hard_respawn", "delay_ms": d2_ms, "ip_verified": False}
 
 
 def guard_us_pool_high_inertia() -> str:
@@ -2109,8 +2166,8 @@ def guard_us_pool_high_inertia() -> str:
                         cfg["last_health_check_ts"] = now_ts
                         save_local_cfg(cfg)
                         return velo_now
-                    # Same-node QUIC UDP session fast-heal FIRST (prevents 7-14 min stale UDP hangs without changing exit IP)
-                    heal_res = heal_velocore_same_node_quic(velo_now, allow_hard_respawn=(fail_streak >= 1))
+                    # Same-node QUIC UDP session fast-heal FIRST via Fail-Closed REJECT -> node_name bounce
+                    heal_res = heal_velocore_same_node_quic(velo_now, expected_ip=saved_ip, allow_hard_respawn=(fail_streak >= 1))
                     if heal_res.get("ok"):
                         cfg["fail_streak"] = 0
                         cfg["last_health_check_ts"] = now_ts
@@ -2146,15 +2203,31 @@ def guard_us_pool_high_inertia() -> str:
                             parts_ec = str(ecolo_meta or "").split("|")
                             ereg = parts_ec[1] if len(parts_ec) > 1 else ""
                             eorg = parts_ec[2] if len(parts_ec) > 2 else ""
-                            reconcile_selector_with_live_core(
-                                cfg,
-                                velo_now,
-                                live_proto=f"{velo_proto}-AutoPool" if velo_proto else "",
-                                live_ip=eip,
-                                live_loc=eloc,
-                                live_region=ereg,
-                                live_org=eorg,
-                            )
+                            if not is_clean_us_ai_exit(eip, eloc, eorg):
+                                bad_geo.add(velo_now)
+                                cfg["bad_geo_nodes"] = sorted(bad_geo)
+                                save_local_cfg(cfg)
+                                res = promote_best_verified_us_node(force_reprobe=False)
+                                return res.get("underlying_node") or velo_now
+                            has_mv = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+                            if has_mv and saved_ip and eip and eip != saved_ip:
+                                append_network_blackbox_event(
+                                    "VELOCORE_SAME_NODE_IP_DRIFT",
+                                    "WARN",
+                                    f"同节点出口 IP 发生漂移 ({velo_now}: {saved_ip} -> {eip})，保留原锚记录供 Muse 熔断审计",
+                                    pre_state={"node": velo_now, "anchor_ip": saved_ip},
+                                    post_state={"node": velo_now, "live_ip": eip, "region": ereg, "org": eorg},
+                                )
+                            else:
+                                reconcile_selector_with_live_core(
+                                    cfg,
+                                    velo_now,
+                                    live_proto=f"{velo_proto}-AutoPool" if velo_proto else "",
+                                    live_ip=eip,
+                                    live_loc=eloc,
+                                    live_region=ereg,
+                                    live_org=eorg,
+                                )
                         except Exception:
                             pass
                     cfg["fail_streak"] = 0
@@ -2292,7 +2365,8 @@ def update_ledger_snapshot(fast_ui_only: bool = False):
     }
     if os.path.isfile(LEDGER_FILE):
         try:
-            loaded = json.load(open(LEDGER_FILE, encoding="utf-8"))
+            with open(LEDGER_FILE, encoding="utf-8") as _lf:
+                loaded = json.load(_lf)
             state.update(loaded)
         except Exception:
             pass

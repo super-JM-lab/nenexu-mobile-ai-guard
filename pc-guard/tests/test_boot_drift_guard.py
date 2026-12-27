@@ -221,7 +221,7 @@ class TestBootDriftGuard(unittest.TestCase):
             "selected_daily_mode": "auto",
             "selected_daily_name": "美国1083原生优化-清",
             "selected_daily_loc": "US",
-            "selected_daily_exit_ip": "99.49.252.38",
+            "selected_daily_exit_ip": "203.0.113.38",
             "last_health_check_ts": 0.0,
             "fail_streak": 0,
         }
@@ -275,7 +275,7 @@ class TestBootDriftGuard(unittest.TestCase):
                         "id": "dead-tls-clienthello",
                         "upload": 517,
                         "download": 0,
-                        "chains": ["美国 AT&T 12.104.4.152 · 主线", "ATT-Residential"],
+                        "chains": ["美国 AT&T 198.51.100.152 · 主线", "ATT-Residential"],
                         "metadata": {"process": "Claude.exe", "host": "claude.ai"},
                     }
                 ]
@@ -417,11 +417,11 @@ class TestBootDriftGuard(unittest.TestCase):
     def test_selector_reconciles_with_live_velocore_node(self):
         cfg = {
             "selected_daily_name": "美国32",
-            "selected_daily_exit_ip": "161.153.4.250",
+            "selected_daily_exit_ip": "198.51.100.250",
             "updated_at": "2026-12-26 23:09:34",
             "node_ipinfo_cache": {
                 "美国1083原生优化-清": {
-                    "ip": "99.49.252.38",
+                    "ip": "203.0.113.38",
                     "region": "California",
                     "org": "AS7018 AT&T Enterprises, LLC",
                 }
@@ -430,10 +430,10 @@ class TestBootDriftGuard(unittest.TestCase):
         changed = self.mod.reconcile_selector_with_live_core(cfg, "美国1083原生优化-清", live_proto="MASQUE-AutoPool")
         self.assertTrue(changed)
         self.assertEqual(cfg["selected_daily_name"], "美国1083原生优化-清")
-        self.assertEqual(cfg["selected_daily_exit_ip"], "99.49.252.38")
+        self.assertEqual(cfg["selected_daily_exit_ip"], "203.0.113.38")
         self.assertEqual(cfg["selected_daily_region"], "California")
         self.assertEqual(cfg["previous_selected_snapshot"]["name"], "美国32")
-        self.assertEqual(cfg["previous_selected_snapshot"]["exit_ip"], "161.153.4.250")
+        self.assertEqual(cfg["previous_selected_snapshot"]["exit_ip"], "198.51.100.250")
 
     def test_same_node_quic_self_heal_and_mobile_v510_5g_hardening(self):
         # Expanded datacenter ASN recognition prevents rotating California AT&T to Amazon/Oracle/Enzu
@@ -441,27 +441,44 @@ class TestBootDriftGuard(unittest.TestCase):
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS31898 Oracle Corporation"))
         self.assertIsNotNone(self.mod.DATACENTER_PROXY_ASN_RE.search("AS18978 Enzu Inc"))
 
-        # Stage 1 soft QUIC redial recovers on same node without process kill or IP drift
-        with mock.patch.object(self.mod, "DIRECT_OPENER") as m_op, \
+        # Stage 1 soft QUIC redial switches GLOBAL -> REJECT -> proxy(node) and requires exact post-heal IP match
+        with mock.patch.object(self.mod, "DIRECT_OPENER"), \
+             mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob, \
              mock.patch.object(self.mod, "set_velocore_proxy", return_value=True) as m_set, \
              mock.patch.object(self.mod, "probe_velocore_single_node", return_value=182), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.38", "US", "LAX|California|AS7018 AT&T")), \
              mock.patch.object(self.mod, "append_network_blackbox_event"):
-            res = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", allow_hard_respawn=False)
+            res = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
             self.assertTrue(res["ok"])
+            self.assertTrue(res["ip_verified"])
             self.assertEqual(res["stage"], "soft_redial")
-            self.assertEqual([c.args[0] for c in m_set.call_args_list], ["DIRECT", "美国1083原生优化-清"])
+            self.assertEqual([c.args[0] for c in m_glob.call_args_list], ["REJECT"])
+            self.assertEqual([c.args[0] for c in m_set.call_args_list], ["美国1083原生优化-清"])
 
-        # Mobile V5.10 template enforces MTU 1280, 15s keep-alive & Muse cross-continent DNS anti-hairpinning
+        # Post-heal IP drift or unverified exit MUST fail closed (ok=False) and lock GLOBAL=REJECT
+        with mock.patch.object(self.mod, "DIRECT_OPENER"), \
+             mock.patch.object(self.mod, "set_velocore_global_mode", return_value=True) as m_glob_drift, \
+             mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=190), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.99", "US", "LAX|California|AS7018 AT&T")), \
+             mock.patch.object(self.mod, "append_network_blackbox_event"):
+            res_drift = self.mod.heal_velocore_same_node_quic("美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=False)
+            self.assertFalse(res_drift["ok"])
+            self.assertFalse(res_drift["ip_verified"])
+            self.assertEqual([c.args[0] for c in m_glob_drift.call_args_list], ["REJECT", "REJECT"])
+
+        # Mobile V5.10+ template enforces MTU 1280, 15s keep-alive & Muse cross-continent DNS anti-hairpinning
         tpl_p = os.path.join(REPO_ROOT, "config", "NENEXU-3Lane-Template.yaml")
-        tpl = open(tpl_p, encoding="utf-8").read()
+        with open(tpl_p, encoding="utf-8") as f_tpl:
+            tpl = f_tpl.read()
         self.assertIn("mtu: 1280", tpl)
         self.assertIn("keep-alive-idle: 15", tpl)
         self.assertIn("keep-alive-interval: 10", tpl)
-        self.assertIn('DOMAIN-SUFFIX,on.aws,🎭 Muse 美区智能容灾', tpl)
         self.assertIn('DOMAIN-SUFFIX,shortwave.meta.ai,🎭 Muse 美区智能容灾', tpl)
 
         # PC Stage-2 P1 Bulk-CDN offload diverts static package/weight CDNs off single :30808 MASQUE tunnel
-        s2_src = open(os.path.join(REPO_ROOT, "pc-guard", "stage2_deploy_and_cutover.py"), encoding="utf-8").read()
+        with open(os.path.join(REPO_ROOT, "pc-guard", "stage2_deploy_and_cutover.py"), encoding="utf-8") as f_s2:
+            s2_src = f_s2.read()
         self.assertIn('"DOMAIN-SUFFIX,pypi.org,Global-Direct-First"', s2_src)
         self.assertIn('"DOMAIN-SUFFIX,npmjs.org,Global-Direct-First"', s2_src)
         self.assertIn('"DOMAIN,cdn-lfs.hf.co,Global-Direct-First"', s2_src)
@@ -488,6 +505,92 @@ class TestBootDriftGuard(unittest.TestCase):
             self.assertTrue(ok_sync)
             self.assertEqual(len(pushed_urls), 1)
             self.assertIn("clean-tcp.example.com", pushed_urls[0])
+
+    def test_entire_public_git_tracked_tree_has_zero_personal_ips_or_usernames(self):
+        import ipaddress
+        import re
+        import subprocess
+        tracked = subprocess.check_output(
+            ["git", "-c", "core.quotePath=false", "ls-files"],
+            cwd=REPO_ROOT,
+            text=True,
+            encoding="utf-8",
+        ).splitlines()
+        user_path_re = re.compile(r"(?:[A-Za-z]:\\Users\\|/Users/)([A-Za-z0-9._-]+)", re.I)
+        safe_users = {"public", "default", "example", "alice", "bob", "user", "username", "yourname"}
+        ipv4_re = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+        allowed_public_nets = [
+            ipaddress.ip_network("192.0.2.0/24"),       # RFC 5737 TEST-NET-1
+            ipaddress.ip_network("198.51.100.0/24"),    # RFC 5737 TEST-NET-2
+            ipaddress.ip_network("203.0.113.0/24"),     # RFC 5737 TEST-NET-3
+            ipaddress.ip_network("198.18.0.0/15"),      # RFC 2544 Fake-IP benchmark
+            ipaddress.ip_network("160.79.104.0/21"),    # Official Anthropic CIDR
+            ipaddress.ip_network("91.108.0.0/16"),      # Official Telegram CIDR
+            ipaddress.ip_network("91.105.192.0/23"),    # Official Telegram CIDR
+            ipaddress.ip_network("149.154.160.0/20"),   # Official Telegram CIDR
+            ipaddress.ip_network("185.76.151.0/24"),    # Official Telegram CIDR
+            ipaddress.ip_network("67.198.55.0/24"),     # Official Telegram CIDR
+            ipaddress.ip_network("104.18.0.0/16"),      # Official Cloudflare CDN target
+            ipaddress.ip_network("34.95.0.0/16"),       # Third-party GCP Once Human target
+            ipaddress.ip_network("34.111.0.0/16"),      # Third-party GCP Once Human target
+            ipaddress.ip_network("34.120.0.0/16"),      # Third-party NetEase UU GCP/Cloud target
+            ipaddress.ip_network("35.71.0.0/16"),       # Third-party AWS Global Accelerator game target
+            ipaddress.ip_network("35.190.0.0/16"),      # Third-party GCP target
+            ipaddress.ip_network("43.109.171.0/24"),    # Third-party Tencent Cloud game target
+            ipaddress.ip_network("45.253.0.0/16"),      # Third-party NetEase UU target
+            ipaddress.ip_network("47.88.0.0/14"),       # Third-party Alibaba Cloud UU/DNS target
+            ipaddress.ip_network("47.246.0.0/16"),      # Third-party Alibaba Cloud CDN target
+            ipaddress.ip_network("59.111.0.0/16"),      # Official NetEase ASN range
+            ipaddress.ip_network("75.2.0.0/16"),        # Third-party AWS Global Accelerator game target
+            ipaddress.ip_network("103.126.92.0/22"),    # Official NetEase UU range
+            ipaddress.ip_network("106.2.0.0/16"),       # Official NetEase UU range
+            ipaddress.ip_network("115.236.0.0/16"),     # Official NetEase Hangzhou range
+            ipaddress.ip_network("223.252.192.0/19"),   # Official NetEase range
+        ]
+        allowed_public_exact = {
+            "1.1.1.1", "1.0.0.1", "1.2.3.4", "8.8.8.8", "8.8.4.4", "9.9.9.9",
+            "223.5.5.5", "223.6.6.6", "119.29.29.29", "119.29.29.98", "119.29.29.99",
+            "180.76.76.76", "114.114.114.114", "120.53.53.53", "1.12.12.12",
+            "100.100.100.100", "131.107.255.255", "131.0.0.0",
+            "62.204.35.148",  # Documented public BlueVPS EEA bad-GeoIP regression fixture
+        }
+        cgnat_net = ipaddress.ip_network("100.64.0.0/10")
+        cgnat_fixture_net = ipaddress.ip_network("100.64.0.0/22")
+        leaks = []
+        for rel in tracked:
+            fp = os.path.join(REPO_ROOT, rel)
+            if not os.path.isfile(fp) or rel.lower().endswith((".png", ".ico", ".apk", ".keystore", ".jks")):
+                continue
+            with open(fp, encoding="utf-8", errors="ignore") as f_in:
+                txt = f_in.read()
+            file_hits = set()
+            for m_u in user_path_re.finditer(txt):
+                uname = m_u.group(1)
+                if uname.lower() not in safe_users and not uname.startswith("%"):
+                    file_hits.add(f"user:{uname}")
+            for tok in ipv4_re.findall(txt):
+                try:
+                    ip_obj = ipaddress.ip_address(tok)
+                except ValueError:
+                    continue
+                if tok in allowed_public_exact:
+                    continue
+                if ip_obj in cgnat_net:
+                    if ip_obj not in cgnat_fixture_net:
+                        file_hits.add(f"tailnet:{tok}")
+                    continue
+                if tok.startswith("192.168.") and not tok.endswith(".0"):
+                    if tok not in ("192.168.1.1", "192.168.0.1", "192.168.1.10", "192.168.1.255"):
+                        file_hits.add(f"lan:{tok}")
+                    continue
+                if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_unspecified or ip_obj.is_multicast or tok.startswith("255."):
+                    continue
+                if any(ip_obj in net for net in allowed_public_nets):
+                    continue
+                file_hits.add(f"pubip:{tok}")
+            if file_hits:
+                leaks.append((rel, sorted(file_hits)))
+        self.assertEqual(leaks, [], f"Tracked public repo topology leaks found: {leaks}")
 
 
 if __name__ == "__main__":

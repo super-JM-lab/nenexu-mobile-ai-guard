@@ -1,5 +1,5 @@
 # ==============================================================================
-# NENEXU Mobile AI Guard · V5.8 全机 450+ App 丝滑极速终局版 (Public Sanitized Template)
+# NENEXU Mobile AI Guard · V5.11 全机 450+ App 丝滑极速终局版 (Public Sanitized Template)
 # ------------------------------------------------------------------------------
 # 适用全场景：香港本地 / 双卡秒切(内地卡↔香港卡) / 内地 Wi-Fi / 东南亚漫游 / 美国出差
 # V5.8 核心升级：
@@ -554,12 +554,9 @@ rules:
   - "PROCESS-NAME,com.ss.android.ugc.aweme,🏠 本地与国内直连仓"
   - "PROCESS-NAME,com.ss.android.ugc.livelite,🏠 本地与国内直连仓"
   - "PROCESS-NAME,com.ss.android.article.news,🏠 本地与国内直连仓"
-  - "PROCESS-NAME,tv.danmaku.bili,🏠 本地与国内直连仓"
   - "PROCESS-NAME,com.sina.weibo,🏠 本地与国内直连仓"
   - "PROCESS-NAME,com.zhihu.android,🏠 本地与国内直连仓"
   - "PROCESS-NAME,cn.soulapp.android,🏠 本地与国内直连仓"
-  - "PROCESS-NAME,com.netease.cloudmusic,🏠 本地与国内直连仓"
-  - "PROCESS-NAME,com.luna.music,🏠 本地与国内直连仓"
   - "PROCESS-NAME,com.baidu.tieba,🏠 本地与国内直连仓"
   - "PROCESS-NAME,com.baidu.netdisk,🏠 本地与国内直连仓"
   - "PROCESS-NAME,com.alicloud.databox,🏠 本地与国内直连仓"
@@ -778,24 +775,30 @@ rules:
   - "DOMAIN-SUFFIX,usefathom.com,🇺🇸 AI 纯净住宅铁锁仓"
   - "IP-CIDR,160.79.104.0/21,🇺🇸 AI 纯净住宅铁锁仓,no-resolve"
 
-  # 3.1 【Tier 1B Meta Muse 同源准入与沙箱保护：hatch-api 与 metaaivm/on.aws/meta.com/fbcdn 统一同组远端美区解析防跨洲折返，到期 25s 秒切 9TB】
+  # 3.1 【Tier 1B Meta Muse 同源准入与沙箱保护：先保护 Instagram/FB/WhatsApp 原生进程不因 fbcdn 分裂港美双出口，再将 Muse 全链路锁定美区】
   - "PROCESS-NAME,com.facebook.aura,🎭 Muse 美区智能容灾"
+  - "PROCESS-NAME,com.instagram.android,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.instagram.barcelona,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.facebook.katana,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.facebook.orca,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.whatsapp,🌏 全球日常出海仓"
+  - "PROCESS-NAME,com.whatsapp.w4b,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,muse.ai,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,shortwave.meta.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,hatch-api.meta.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,api.meta.ai,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,meta.ai,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,metaaivm.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,on.aws,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,rupload.facebook.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,hatch-api.meta.ai,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,api.meta.ai,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,meta.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,auth.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,accountscenter.meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,graph.meta.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN-SUFFIX,shortwave.facebook.com,🎭 Muse 美区智能容灾"
+  - "DOMAIN-SUFFIX,meta.com,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,fbcdn.net,🎭 Muse 美区智能容灾"
   - "DOMAIN-SUFFIX,fbsbx.com,🎭 Muse 美区智能容灾"
-  - "DOMAIN,ai.meta.com,🎭 Muse 美区智能容灾"
 
   # 3.2 【Tier 2 通用海外 AI 客户端包名 -> 🤖 美区全量AI通杀仓（含 googlequicksearchbox 宿主进程，确保安卓 Gemini Live 实时语音不漏回香港本地 SIM 报 1060 地区限制）】
   - "PROCESS-NAME,com.openai.chatgpt,🤖 美区全量AI通杀仓"
@@ -1181,12 +1184,6 @@ rules:
   - "PROCESS-NAME,tw.nekomimi.nekogram,🌏 全球日常出海仓"
   - "PROCESS-NAME,org.thunderdog.challegram,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.twitter.android,🌏 全球日常出海仓"
-  - "PROCESS-NAME,com.instagram.android,🌏 全球日常出海仓"
-  - "PROCESS-NAME,com.instagram.barcelona,🌏 全球日常出海仓"
-  - "PROCESS-NAME,com.facebook.katana,🌏 全球日常出海仓"
-  - "PROCESS-NAME,com.facebook.orca,🌏 全球日常出海仓"
-  - "PROCESS-NAME,com.whatsapp,🌏 全球日常出海仓"
-  - "PROCESS-NAME,com.whatsapp.w4b,🌏 全球日常出海仓"
   - "PROCESS-NAME,jp.naver.line.android,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.linecorp.lineoa,🌏 全球日常出海仓"
   - "PROCESS-NAME,com.kakao.talk,🌏 全球日常出海仓"
@@ -1250,9 +1247,6 @@ rules:
   - "DOMAIN-SUFFIX,cdninstagram.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,threads.net,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,facebook.com,🌏 全球日常出海仓"
-  - "DOMAIN-SUFFIX,fbcdn.net,🌏 全球日常出海仓"
-  - "DOMAIN-SUFFIX,fbsbx.com,🌏 全球日常出海仓"
-  - "DOMAIN-SUFFIX,meta.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,fb.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,messenger.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,whatsapp.com,🌏 全球日常出海仓"

@@ -3,7 +3,7 @@
 NENEXU Lightweight Tier-2 Windows Elastic Hot-Standby :18989 Relay (Zero Hardcoded Private IPs)
 - Designed for low-power standby Windows laptops (e.g. 8-12W idle) running local VeloCore (:30808).
 - Forwards Tailnet :18989 -> local 127.0.0.1:30808 ONLY when:
-  1. Client source IP is in `standby_allowed_client_ips` (from local_standby_18989.json / local_homelab.json).
+  1. Client source IP is in `allowed_client_ips` (or `standby_allowed_client_ips` from local_standby_18989.json / local_homelab.json).
   2. Local 127.0.0.1:30808 upstream is verified `clean_us` (US + non-empty clean eyeball/ISP ASN + Google non-HK 200/30x).
 - If the standby laptop is turned off or its local :30808 exit fails `clean_us`, :18989 fails closed immediately
   so mobile Clash Meta Tier-1/Tier-2/Tier-3 Fallback skips cleanly with zero poisoned packets and zero hang.
@@ -30,7 +30,8 @@ MAX_ACTIVE_SOCKETS = 512
 BAD_PROXY_ASN_RE = re.compile(
     r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068|Cogent|AS174\b|"
     r"BlueVPS|AS62005|Netsec|AS963\b|N963|Enzu|AS18978|HostPapa|AS36352|Interserver|AS19318|"
-    r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger)",
+    r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger|"
+    r"Amazon|AWS|AS16509|AS14618|Oracle|AS31898|DigitalOcean|AS14061|Hetzner|AS24940|OVH|AS16276|Linode|Akamai|Cloudflare|AS13335)",
     re.I,
 )
 BAD_AI_IP_PREFIXES = (
@@ -47,6 +48,7 @@ BAD_AI_IP_PREFIXES = (
 
 _ACTIVE_LOCK = threading.Lock()
 _ACTIVE_SOCKETS = set()
+_AUDIT_LOCK = threading.Lock()
 _AUDIT_CACHE = {"admitted": False, "quality": "init", "checked_at": 0.0, "ip": "", "region": "", "org": ""}
 
 
@@ -93,6 +95,14 @@ def audit_local_upstream(force: bool = False) -> dict:
     now = time.time()
     if not force and (now - float(_AUDIT_CACHE.get("checked_at") or 0.0)) < EXIT_AUDIT_TTL_SEC:
         return dict(_AUDIT_CACHE)
+    with _AUDIT_LOCK:
+        now = time.time()
+        if not force and (now - float(_AUDIT_CACHE.get("checked_at") or 0.0)) < EXIT_AUDIT_TTL_SEC:
+            return dict(_AUDIT_CACHE)
+        return _audit_local_upstream_locked(now)
+
+
+def _audit_local_upstream_locked(now: float) -> dict:
 
     cfg = load_standby_cfg()
     want_region = str(cfg.get("preferred_us_region") or "California").strip()
@@ -225,7 +235,7 @@ class StandbyRelayHandler(socketserver.BaseRequestHandler):
     def handle(self):
         client_ip = self.client_address[0]
         cfg = load_standby_cfg()
-        allowed = set(cfg.get("allowed_client_ips") or ["127.0.0.1"])
+        allowed = set(cfg.get("allowed_client_ips") or cfg.get("standby_allowed_client_ips") or ["127.0.0.1"])
         allowed.add("127.0.0.1")
         if (client_ip not in allowed) or (not audit_local_upstream(force=False).get("admitted")):
             try:

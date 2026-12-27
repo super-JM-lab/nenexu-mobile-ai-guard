@@ -75,8 +75,8 @@ if ($LASTEXITCODE -ne 0 -or ($stOut -notlike "*SELFTEST_OK_V*")) {
 }
 Write-Host "[PASS] PC 端编译与自检通过: $stOut ($((Get-Item $exeOut).Length) B)" -ForegroundColor Green
 
-# Syntax-check Patrol-QuotaGuard.py & stage2_deploy_and_cutover.py
-foreach ($pyf in @('Patrol-QuotaGuard.py', 'stage2_deploy_and_cutover.py')) {
+# Syntax-check all PC Guard Python modules
+foreach ($pyf in @('Patrol-QuotaGuard.py', 'stage2_deploy_and_cutover.py', 'verify_unified_ai_safety.py', 'verify_funnel_public_ingress.py', 'serve_standby_18989_relay.py')) {
     $fp = Join-Path $pcDir $pyf
     if (Test-Path -LiteralPath $fp -PathType Leaf) {
         & python -B -c "import ast, pathlib; ast.parse(pathlib.Path(r'$fp').read_text(encoding='utf-8'), filename=r'$pyf')"
@@ -103,7 +103,7 @@ try {
     Copy-Item -LiteralPath $exeOut -Destination (Join-Path $stageDir 'build\NENEXU流量管家.exe') -Force
     Copy-Item -LiteralPath $icoFile -Destination (Join-Path $stageDir 'nenexu_guard.ico') -Force
     Copy-Item -LiteralPath $icoFile -Destination (Join-Path $stageDir 'build\nenexu_guard.ico') -Force
-    foreach ($f in @('Patrol-QuotaGuard.py', 'stage2_deploy_and_cutover.py', 'VERSION')) {
+    foreach ($f in @('Patrol-QuotaGuard.py', 'stage2_deploy_and_cutover.py', 'verify_unified_ai_safety.py', 'verify_funnel_public_ingress.py', 'serve_standby_18989_relay.py', 'VERSION')) {
         $src = Join-Path $pcDir $f
         if (Test-Path -LiteralPath $src -PathType Leaf) {
             Copy-Item -LiteralPath $src -Destination (Join-Path $stageDir $f) -Force
@@ -133,7 +133,8 @@ try {
     Copy-Item -LiteralPath $builtApk -Destination $distApk -Force
 
     # Verify APK signature & badging with real Android build-tools
-    $sdkRoot = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, 'D:\DevTools\Android\Sdk', 'C:\Users\jethr\DevSpace\android-sdk', 'C:\Android\Sdk') |
+    $userAndroidSdk = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE 'DevSpace\android-sdk' } else { '' }
+    $sdkRoot = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, 'D:\DevTools\Android\Sdk', $userAndroidSdk, 'C:\Android\Sdk') |
         Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'build-tools')) } | Select-Object -First 1
     if ($sdkRoot) {
         $btDir = Get-ChildItem -LiteralPath (Join-Path $sdkRoot 'build-tools') -Directory | Sort-Object Name -Descending | Select-Object -First 1
@@ -182,8 +183,8 @@ try {
     & $busPublisher @pubParams
 
     if ($SyncLocalInstalled) {
-        $instDir = 'C:\Users\jethr\DevSpace\Tools\NENEXU-Quota-Panel'
-        if (Test-Path -LiteralPath $instDir -PathType Container) {
+        $instDir = if ($env:NENEXU_QUOTA_PANEL_DIR) { $env:NENEXU_QUOTA_PANEL_DIR } elseif ($env:USERPROFILE) { Join-Path $env:USERPROFILE 'DevSpace\Tools\NENEXU-Quota-Panel' } else { '' }
+        if ($instDir -and (Test-Path -LiteralPath $instDir -PathType Container)) {
             Get-Process -Name 'NENEXU流量管家' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Milliseconds 300
             foreach ($item in (Get-ChildItem -LiteralPath $stageDir -File)) {

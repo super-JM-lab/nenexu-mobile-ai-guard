@@ -30,9 +30,19 @@ import org.json.JSONObject;
 public final class ReleaseBusOta {
     public static final String APP_ID = "quota-guard";
     public static final String[] PRIVATE_BUS_URLS = new String[] {
-            "http://100.105.216.121:11088",
-            "http://192.168.0.125:11088"
+            "http://nas:11088"
     };
+
+    private static String[] resolveBusUrls(Context ctx) {
+        try {
+            String custom = ctx.getSharedPreferences("vpnguard_prefs", Context.MODE_PRIVATE)
+                    .getString("release_bus_url", "");
+            if (custom != null && (custom.startsWith("http://") || custom.startsWith("https://"))) {
+                return new String[] { custom.trim(), "http://nas:11088" };
+            }
+        } catch (Exception ignored) {}
+        return PRIVATE_BUS_URLS;
+    }
 
     public static final class UpdateInfo {
         public final boolean hasUpdate;
@@ -111,7 +121,7 @@ public final class ReleaseBusOta {
         int curCode = Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
 
         Exception lastErr = null;
-        for (String base : PRIVATE_BUS_URLS) {
+        for (String base : resolveBusUrls(ctx)) {
             HttpURLConnection conn = null;
             try {
                 URL url = new URL(base + "/api/apps/" + APP_ID + "/latest");
