@@ -46,11 +46,11 @@ BAD_PROXY_ASN_RE = re.compile(
     r"BlueVPS|AS62005|Netsec|AS963\b|N963|Enzu|AS18978|HostPapa|AS36352|Interserver|AS19318|"
     r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger|"
     r"Amazon|AWS|AS16509|AS14618|Oracle|AS31898|DigitalOcean|AS14061|Hetzner|AS24940|OVH|AS16276|"
-    r"Linode|AS63949|Akamai|AS20940|Cloudflare|AS13335|Google\s*Cloud|AS15169|AS396982|Microsoft|Azure|AS8075)",
+    r"Linode|AS63949|Akamai|AS20940|Cloudflare|AS13335|Google\s*Cloud|AS15169|AS396982|Microsoft|Azure|AS8075|Newserverlife|AS49791)",
     re.I,
 )
-# Bounded concurrency over single-tunnel MASQUE/QUIC upstream prevents self-inflicted 40-stream TLS handshake choke
-_WAN_PROBE_SEM = threading.Semaphore(4)
+# Paced concurrency (<=2 simultaneous cold TLS handshakes) over single-tunnel residential AT&T MASQUE/QUIC prevents upstream SNAT burst drops
+_WAN_PROBE_SEM = threading.Semaphore(2)
 BAD_AI_IP_PREFIXES = (
     "154.83.",
     "182.16.",
@@ -103,32 +103,39 @@ def _parse_origin_http_status(raw_headers: str, returncode: int = 0) -> str:
 
 
 def _run_curl_headers(url: str, proxy_url: str, timeout: float = 9.0, ua: str = CHROME_UA) -> tuple:
-    """Returns `(returncode, raw_headers, origin_status_code)` with strict transfer completion check."""
+    """Returns `(returncode, raw_headers, origin_status_code)` with strict transfer completion check (1 paced retry on cold-stream MASQUE burst reset)."""
     t_str = str(max(6, int(round(timeout))))
-    with _WAN_PROBE_SEM:
-        r = subprocess.run(
-            [
-                "curl.exe",
-                "-4",
-                "-sS",
-                "-D",
-                "-",
-                "-o",
-                "NUL" if os.name == "nt" else "/dev/null",
-                "--connect-timeout",
-                "6",
-                "--max-time",
-                t_str,
-                "-A",
-                ua,
-                "-x",
-                proxy_url,
-                url,
-            ],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+    r = None
+    for att in range(2):
+        if att > 0:
+            import time as _t_mod
+            _t_mod.sleep(0.35)
+        with _WAN_PROBE_SEM:
+            r = subprocess.run(
+                [
+                    "curl.exe",
+                    "-4",
+                    "-sS",
+                    "-D",
+                    "-",
+                    "-o",
+                    "NUL" if os.name == "nt" else "/dev/null",
+                    "--connect-timeout",
+                    "6",
+                    "--max-time",
+                    t_str,
+                    "-A",
+                    ua,
+                    "-x",
+                    proxy_url,
+                    url,
+                ],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        if r.returncode == 0:
+            break
     hdrs = r.stdout or ""
     return r.returncode, hdrs, _parse_origin_http_status(hdrs, r.returncode)
 
@@ -243,25 +250,30 @@ def check_google_and_gemini_real(proxy_url: str, timeout: float = 8.0) -> dict:
 
 
 def probe_trace_via_proxy(proxy_url: str, timeout: float = 9.0) -> dict:
-    """Fast Anycast exit IP+Country check via Cloudflare trace (avoids ipwho.is >3 concurrent TLS resets)."""
+    """Fast Anycast exit IP+Country check via Cloudflare trace (1 paced retry on cold-stream MASQUE burst reset)."""
     t_str = str(max(6, int(round(timeout))))
-    with _WAN_PROBE_SEM:
-        r2 = subprocess.run(
-            ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "6", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    out2 = r2.stdout or ""
-    if ("503" in (out2.splitlines()[0] if out2.splitlines() else "")) or "503 service unavailable" in out2.lower() or "circuit breaker" in out2.lower():
-        raise RuntimeError("CIRCUIT_BREAKER_503")
-    if r2.returncode == 0 and "ip=" in out2 and _parse_origin_http_status(out2, r2.returncode) == "200":
-        kv = dict(ln.split("=", 1) for ln in out2.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
-        if kv.get("ip"):
-            return {
-                "ip": kv.get("ip", "").strip(),
-                "country": kv.get("loc", "").strip().upper(),
-            }
+    r2 = None
+    for att in range(2):
+        if att > 0:
+            import time as _t_mod
+            _t_mod.sleep(0.35)
+        with _WAN_PROBE_SEM:
+            r2 = subprocess.run(
+                ["curl.exe", "-4", "-sS", "-D", "-", "--connect-timeout", "6", "--max-time", t_str, "-A", "curl/8.7.1", "-x", proxy_url, "https://chatgpt.com/cdn-cgi/trace"],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        out2 = r2.stdout or ""
+        if ("503" in (out2.splitlines()[0] if out2.splitlines() else "")) or "503 service unavailable" in out2.lower() or "circuit breaker" in out2.lower():
+            raise RuntimeError("CIRCUIT_BREAKER_503")
+        if r2.returncode == 0 and "ip=" in out2 and _parse_origin_http_status(out2, r2.returncode) == "200":
+            kv = dict(ln.split("=", 1) for ln in out2.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
+            if kv.get("ip"):
+                return {
+                    "ip": kv.get("ip", "").strip(),
+                    "country": kv.get("loc", "").strip().upper(),
+                }
     raise RuntimeError(f"PROBE_FAILED(rc={r2.returncode}, err={(r2.stderr or '').strip()[:80]})")
 
 
@@ -320,15 +332,31 @@ def query_mihomo_active_connections() -> tuple:
             + (f"Authorization: Bearer {sec}\r\n" if sec else "")
             + "Connection: close\r\n\r\n"
         ).encode("utf-8")
-        with open("//./pipe/" + pipes[0], "r+b", buffering=0) as f:
-            f.write(req)
-            chunks = []
-            while True:
-                b = f.read(65536)
-                if not b:
-                    break
-                chunks.append(b)
-        body = b"".join(chunks).decode("utf-8", errors="replace").split("\r\n\r\n", 1)[-1]
+        box = {"raw": b"", "ok": False}
+
+        def _pipe_worker():
+            try:
+                with open("//./pipe/" + pipes[0], "r+b", buffering=0) as f:
+                    f.write(req)
+                    chunks = []
+                    total_b = 0
+                    while total_b < 8 * 1024 * 1024:
+                        b = f.read(65536)
+                        if not b:
+                            break
+                        chunks.append(b)
+                        total_b += len(b)
+                box["raw"] = b"".join(chunks)
+                box["ok"] = True
+            except Exception:
+                pass
+
+        t_pw = threading.Thread(target=_pipe_worker, daemon=True)
+        t_pw.start()
+        t_pw.join(timeout=3.5)
+        if not box["ok"]:
+            return False, []
+        body = box["raw"].decode("utf-8", errors="replace").split("\r\n\r\n", 1)[-1]
         i, j = body.find("{"), body.rfind("}")
         if i != -1 and j != -1:
             parsed = json.loads(body[i : j + 1])
@@ -507,13 +535,20 @@ def _audit_single_nas(su: str) -> tuple:
 
 
 def _adb_curl_status(ser: str, url: str, timeout_s: int = 10) -> tuple:
-    with _WAN_PROBE_SEM:
-        r = subprocess.run(
-            ["adb", "-s", ser, "shell", f"curl -4 -sS -D - -o /dev/null --connect-timeout 6 -m {timeout_s} -x http://127.0.0.1:7890 '{url}'"],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+    r = None
+    for att in range(2):
+        if att > 0:
+            import time as _t_mod
+            _t_mod.sleep(0.35)
+        with _WAN_PROBE_SEM:
+            r = subprocess.run(
+                ["adb", "-s", ser, "shell", f"curl -4 -sS -D - -o /dev/null --connect-timeout 6 -m {timeout_s} -x http://127.0.0.1:7890 '{url}'"],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        if r.returncode == 0:
+            break
     out = r.stdout or ""
     return r.returncode, out, _parse_origin_http_status(out, r.returncode)
 
@@ -534,18 +569,23 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
 
     def _get_trace(use_proxy_7890: bool = True) -> str:
         px_arg = "-x http://127.0.0.1:7890 " if use_proxy_7890 else ""
-        with _WAN_PROBE_SEM:
-            rr = subprocess.run(
-                ["adb", "-s", ser, "shell", f"curl -4 -sS -D - --connect-timeout 6 -m 10 {px_arg}https://chatgpt.com/cdn-cgi/trace"],
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-            )
-        out_t = rr.stdout or ""
-        if rr.returncode != 0 or _parse_origin_http_status(out_t, rr.returncode) != "200":
-            return "ERR"
-        kv_m = dict(ln.split("=", 1) for ln in out_t.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
-        return kv_m.get("ip", "ERR").strip()
+        rr = None
+        for att in range(2):
+            if att > 0:
+                import time as _t_mod
+                _t_mod.sleep(0.35)
+            with _WAN_PROBE_SEM:
+                rr = subprocess.run(
+                    ["adb", "-s", ser, "shell", f"curl -4 -sS -D - --connect-timeout 6 -m 10 {px_arg}https://chatgpt.com/cdn-cgi/trace"],
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            out_t = rr.stdout or ""
+            if rr.returncode == 0 and _parse_origin_http_status(out_t, rr.returncode) == "200":
+                kv_m = dict(ln.split("=", 1) for ln in out_t.splitlines() if "=" in ln and not ln.upper().startswith("HTTP/"))
+                return kv_m.get("ip", "ERR").strip()
+        return "ERR"
 
     def _inspect_os_security() -> dict:
         cmd = (

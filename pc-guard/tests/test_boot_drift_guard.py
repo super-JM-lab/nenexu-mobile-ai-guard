@@ -23,6 +23,7 @@ class TestBootDriftGuard(unittest.TestCase):
         self.mod.BLACKBOX_LOG_FILE = os.path.join(self._iso_tmp.name, "network_blackbox.jsonl")
         self.mod.LEDGER_FILE = os.path.join(self._iso_tmp.name, "pc_lane_ledger.json")
         self.mod.LOCAL_CFG_FILE = os.path.join(self._iso_tmp.name, "local_daily_selector.json")
+        self.mod.PATROL_STEP_MUTEX_NAMES = (f"Local\\NENEXU_Test_Patrol_Step_{os.getpid()}",)
 
     def tearDown(self):
         self._iso_tmp.cleanup()

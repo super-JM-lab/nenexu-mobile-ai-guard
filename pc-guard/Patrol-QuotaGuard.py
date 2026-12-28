@@ -51,7 +51,7 @@ DATACENTER_PROXY_ASN_RE = re.compile(
     r"datacamp|as60068|hostpapa|as36352|digitalocean|as14061|linode|as63949|akamai|as20940|hetzner|as24940|ovh|as16276|"
     r"cloudflare|as13335|google\s*cloud|google\s*llc|as15169|as396982|microsoft|azure|as8075|fastly|as54113|"
     r"scaleway|as12876|upcloud|as202053|kamatera|ionos|racknerd|dmit|as54574|bandwagon|it7|as25820|xtom|as3214|"
-    r"hurricane|as6939|gcore|as199524|tzulo|as11878|clouvider|as62240|frantech|buyvm|as53667)",
+    r"hurricane|as6939|gcore|as199524|tzulo|as11878|clouvider|as62240|frantech|buyvm|as53667|newserverlife|as49791)",
     re.I,
 )
 BAD_AI_IP_PREFIXES = ("154.83.", "182.16.", "38.143.", "192.3.101.", "192.255.214.", "62.204.")
@@ -2459,6 +2459,9 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
     return {"ok": False, "stage": "hard_respawn", "delay_ms": d2_ms, "ip_verified": False}
 
 
+PATROL_STEP_MUTEX_NAMES = ("Global\\NENEXU_QuotaGuard_Patrol_Step_v1", "Local\\NENEXU_QuotaGuard_Patrol_Step_v1")
+
+
 def _try_acquire_patrol_step_mutex(wait_ms: int = 0):
     if os.name != "nt":
         return None, True
@@ -2470,7 +2473,7 @@ def _try_acquire_patrol_step_mutex(wait_ms: int = 0):
         k32.WaitForSingleObject.restype = ctypes.c_uint32
         k32.CloseHandle.argtypes = [ctypes.c_void_p]
         h = None
-        for m_name in ("Global\\NENEXU_QuotaGuard_Patrol_Step_v1", "Local\\NENEXU_QuotaGuard_Patrol_Step_v1"):
+        for m_name in PATROL_STEP_MUTEX_NAMES:
             h = k32.CreateMutexW(None, False, m_name)
             if h:
                 break
@@ -2603,6 +2606,16 @@ def _guard_us_pool_high_inertia_locked() -> str:
                     finally:
                         if not unlatch_verified:
                             enforce_velocore_fail_closed()
+
+        if saved_mode == "manual" and saved_id.startswith("velo::") and (not ip_poisoned):
+            want_v = saved_id.split("velo::", 1)[1].strip()
+            if want_v and want_v not in bad_geo and velo_now != want_v:
+                try:
+                    if set_velocore_proxy(want_v):
+                        velo_now = want_v
+                        velo_global_now = "proxy"
+                except Exception:
+                    pass
 
         if ip_poisoned and velo_now:
             bad_geo.add(velo_now)
