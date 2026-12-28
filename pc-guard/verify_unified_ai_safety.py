@@ -30,6 +30,11 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
+if PANEL_DIR not in sys.path:
+    sys.path.insert(0, PANEL_DIR)
+
+from ai_exit_policy import is_clean_us_ai_exit
+
 LH = "127.0.0.1"
 EXPECTED_MOBILE_PROBE_URL = "https://cp.cloudflare.com/generate_204"
 MOBILE_REQUIRED_GROUPS = (
@@ -41,27 +46,7 @@ CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-BAD_PROXY_ASN_RE = re.compile(
-    r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068|Cogent|AS174\b|"
-    r"BlueVPS|AS62005|Netsec|AS963\b|N963|Enzu|AS18978|HostPapa|AS36352|Interserver|AS19318|"
-    r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger|"
-    r"Amazon|AWS|AS16509|AS14618|Oracle|AS31898|DigitalOcean|AS14061|Hetzner|AS24940|OVH|AS16276|"
-    r"Linode|AS63949|Akamai|AS20940|Cloudflare|AS13335|Google\s*Cloud|AS15169|AS396982|Microsoft|Azure|AS8075|Newserverlife|AS49791)",
-    re.I,
-)
-# Paced concurrency (<=2 simultaneous cold TLS handshakes) over single-tunnel residential AT&T MASQUE/QUIC prevents upstream SNAT burst drops
 _WAN_PROBE_SEM = threading.Semaphore(2)
-BAD_AI_IP_PREFIXES = (
-    "154.83.",
-    "182.16.",
-    "38.143.",
-    "38.145.",
-    "38.34.",
-    "192.3.101.",
-    "192.255.214.",
-    "62.204.",
-    "204.141.",
-)
 LOOPBACK_HOSTS = {"127.0.0.1", "[::1]", "::1"}
 
 
@@ -391,7 +376,6 @@ def check_dns_1053_loopback_only(netstat_output=None) -> tuple:
             continue
         bind_host = local_addr.rsplit(":", 1)[0]
         if proto == "TCP":
-            # netstat -ano TCP columns: Proto | Local Address | Foreign Address | State | PID
             state = parts[3].upper() if len(parts) >= 4 else ""
             if state != "LISTENING":
                 continue
@@ -487,20 +471,15 @@ def _audit_single_nas(su: str) -> tuple:
         if c1 != 200 or not zt_ok:
             return "FAIL", f"{host_n}:jm={c1},zt_403={fr_root_code}/{fr_save_code}"
 
-        # Fast path: if gateway explicitly declares relay_admitted == False, verify :18989 actually refuses forwarding!
         try:
             nas_geo = probe_ipinfo_via_proxy(nas_socks, timeout=5.5)
             nas_ip = str(nas_geo.get("ip") or "").strip()
             nas_cc = str(nas_geo.get("country") or "").strip().upper()
             nas_org = str(nas_geo.get("org") or "").strip()
             nas_gg = check_google_and_gemini_real(nas_socks, timeout=6.5)
-            nas_bad_asn = bool(nas_org and BAD_PROXY_ASN_RE.search(nas_org)) or any(nas_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
-            # P1-05: Missing ASN/Org or unverified Google/Gemini MUST fail closed as INCOMPLETE_OR_POISON_LEAK
+            nas_clean = is_clean_us_ai_exit(nas_ip, nas_cc, nas_org, reject_datacenter=True)
             if (
-                nas_cc != "US"
-                or not nas_ip
-                or not nas_org
-                or nas_bad_asn
+                not nas_clean
                 or not nas_gg["ok"]
                 or nas_gg["hk_redirect"]
                 or nas_gg["gemini_code"] != "200"
@@ -578,7 +557,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
                 rr = subprocess.run(
                     ["adb", "-s", ser, "shell", f"curl -4 -sS -D - --connect-timeout 6 -m 10 {px_arg}https://chatgpt.com/cdn-cgi/trace"],
                     capture_output=True,
-                    encoding="utf-8",
+                encoding="utf-8",
                     errors="replace",
                 )
             out_t = rr.stdout or ""
@@ -658,7 +637,6 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
     sys_mtu = int(os_sec.get("sys_tun_mtu") or 0)
     ka_idle = int(cfg_obj.get("keep-alive-idle") or 0)
     disable_ka = bool(cfg_obj.get("disable-keep-alive", False))
-    # CMFA Android VpnService sets OS tun0=9000 & forces runtime disable-keep-alive=true while honoring Mihomo tun.mtu=1280 + server-side 15s TCP keepalive
     mtu_ok = (tun_mtu == 1280) and (sys_mtu in (0, 1280, 9000))
     ka_ok = (0 < ka_idle <= 15)
     rules_list_m = rules_obj.get("rules") or []
@@ -691,7 +669,6 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
     muse_now = str((px_map.get("🎭 Muse 美区智能容灾") or {}).get("now") or "")
     main_alive = bool((px_map.get("⚡ 美区 9TB 主力专线 (Tailnet)") or {}).get("alive", False))
 
-    # P1-04: Verify live loaded `testUrl` across all 3 required strategy groups
     probe_urls = {grp: str((px_map.get(grp) or {}).get("testUrl") or "") for grp in MOBILE_REQUIRED_GROUPS}
     stale_probe_groups = [grp for grp, tu in probe_urls.items() if tu != EXPECTED_MOBILE_PROBE_URL]
     probes_all_cloudflare = (len(stale_probe_groups) == 0)
@@ -763,9 +740,6 @@ def run_all_safety_gates() -> dict:
         assert status in ("PASS", "DEGRADED", "UNVERIFIED", "FAIL")
         results.append({"gate": gate, "status": status, "ok": status == "PASS", "detail": detail})
 
-    # Gate 1: All Active PC Ports + Active Mihomo Socket Audit + Selector Three-Way Consistency
-    # Topology-adaptive: full homelab/VeloCore hosts require 30808 + 7897 + 18989 (+ Muse 18996/18997);
-    # external single-subscription Clash-only friend hosts require 7897 without false-failing on absent homelab ports.
     has_velo_expected = bool(
         hl
         or os.path.isfile(os.path.join(PANEL_DIR, "headless_velocore_loopback.conf"))
@@ -790,7 +764,6 @@ def run_all_safety_gates() -> dict:
     if has_muse_expected:
         mandatory_ports.extend([(18996, "http", False), (18997, "http", False)])
     port_ips = {}
-    port_meta = {}
     g1_fail = False
     g1_degraded = False
 
@@ -854,7 +827,6 @@ def run_all_safety_gates() -> dict:
         f"ports={port_ips} | selector_ok={selector_ok}({selector_detail}) | pipe_ok={pipe_read_ok}(conns={len(active_conns)},bad={len(bad_active_sockets)}) | no_nas_loopback={not has_nas_loopback_in_pc_wh}",
     )
 
-    # Run Gate 2 + Gate 3 ASN/DNS + Gate 5 NCSI/Daemon + Gate 6 Dual-NAS + Gate 7 3x Mobile concurrently!
     nas_urls = [u for u in (hl.get("own_nas_cabin_save_urls") or []) if isinstance(u, str) and u.startswith("http")]
     try:
         adb_out = subprocess.run(["adb", "devices"], capture_output=True, encoding="utf-8", errors="replace", timeout=5).stdout.splitlines()
@@ -979,9 +951,9 @@ def run_all_safety_gates() -> dict:
             st_cc = str(st_geo.get("country") or "").strip().upper()
             st_reg = str(st_geo.get("region") or "").strip()
             st_org = str(st_geo.get("org") or "").strip()
-            st_bad = bool(st_org and BAD_PROXY_ASN_RE.search(st_org)) or any(st_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+            st_clean = is_clean_us_ai_exit(st_ip, st_cc, st_org, reject_datacenter=True)
             st_reg_ok = (not pref_region) or (bool(st_reg) and st_reg.lower() == pref_region.lower())
-            if st_cc == "US" and st_reg_ok and st_ip and st_org and not st_bad:
+            if st_clean and st_reg_ok:
                 return "PASS", f"tier2({ep_str}):ONLINE_CLEAN_US(ip={st_ip},reg={st_reg},org={st_org})"
             return "FAIL", f"tier2({ep_str}):POISON_OR_REGION_MISMATCH(ip={st_ip},cc={st_cc},reg={st_reg},org={st_org})"
         except Exception as e_st:
@@ -996,7 +968,6 @@ def run_all_safety_gates() -> dict:
         nas_futs = [pool.submit(_audit_single_nas, su) for su in nas_urls]
         mob_futs = [pool.submit(_audit_single_mobile, ser, expected_pc_ip, resi_expired) for ser in serials]
 
-        # Gate 2
         try:
             gg, ai_codes = fut_g2.result()
             all_ai_ok = bool(ai_codes.pop("_all_ok", False))
@@ -1009,14 +980,13 @@ def run_all_safety_gates() -> dict:
         except Exception as e:
             record("Gate 2 · PC 核心 AI 源站真实状态码与 Google/Clients6/Muse 多层门禁", "FAIL", str(e))
 
-        # Gate 3
         m7897 = fut_meta.result() or {}
         dns_ok, dns_detail = fut_dns.result()
         ip_now = str(m7897.get("ip") or "")
         reg_now = str(m7897.get("region") or "")
         org_now = str(m7897.get("org") or "")
         country_now = str(m7897.get("country") or "")
-        bad_asn = bool(org_now and BAD_PROXY_ASN_RE.search(org_now)) or any(ip_now.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+        bad_asn = not is_clean_us_ai_exit(ip_now, country_now, org_now, reject_datacenter=True)
         ip_matches_g1 = bool(expected_pc_ip and ip_now == expected_pc_ip)
         state_ok = (country_now == "US") and bool(reg_now) and (not pref_region or reg_now.lower() == pref_region.lower())
         g3_st = "FAIL" if ((not ip_matches_g1) or (not state_ok) or (not org_now) or bad_asn or (not dns_ok)) else "PASS"
@@ -1026,7 +996,6 @@ def run_all_safety_gates() -> dict:
             f"ip={ip_now}(match_g1={ip_matches_g1}) country={country_now} region={reg_now}(want={pref_region or 'US'}) org={org_now}(bad_asn={bad_asn}) dns_1053_safe={dns_ok}({dns_detail['loopback']}, exposed={dns_detail['exposed']})",
         )
 
-        # Gate 4
         resi_expired = bool(((ledger.get("quota_cache") or {}).get("is_expired", False)))
         if tcp_listening(LH, 7898):
             if resi_expired:
@@ -1051,7 +1020,6 @@ def run_all_safety_gates() -> dict:
         else:
             record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "DEGRADED" if resi_expired else "FAIL", ":7898 未监听")
 
-        # Gate 5
         ncsi_ok, batt_safe, daemon_fresh, daemon_note, resi_freeze_ok = fut_g5.result()
         g5_st = "PASS" if (ncsi_ok and batt_safe and daemon_fresh and resi_freeze_ok) else ("FAIL" if not ncsi_ok else "DEGRADED")
         record(
@@ -1060,7 +1028,6 @@ def run_all_safety_gates() -> dict:
             f"ncsi={ncsi_ok} | task_18989_battery_safe={batt_safe} | expired_resi_frozen={resi_freeze_ok} | daemon={daemon_note}",
         )
 
-        # Gate 6
         if not nas_urls and not standby_eps:
             record("Gate 6 · Tier-2 热备与 Tier-3 双地 TrueNAS 准入拦截及零信任 403 门禁", "UNVERIFIED", "未配置 standby_relay_endpoints / own_nas_cabin_save_urls")
         else:
@@ -1079,7 +1046,6 @@ def run_all_safety_gates() -> dict:
                 g6_st = "PASS"
             record("Gate 6 · Tier-2 热备与 Tier-3 双地 TrueNAS 准入拦截及零信任 403 门禁", g6_st, " | ".join(g6_txts))
 
-        # Gate 7
         missing_expected = [s for s in expected_serials if s not in serials]
         if not serials:
             record("Gate 7 · 移动/平板 ADB 真机锁主线、探针版本与 Clients6 防双出口门禁", "UNVERIFIED", f"当前无在线 ADB 设备 (expected={len(expected_serials)})")

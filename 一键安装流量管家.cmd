@@ -1,9 +1,11 @@
 @echo off
 chcp 65001 >nul
-title NENEXU 200G 流量管家 v2.5.3 一键安装与升级向导
 cd /d "%~dp0"
+set "QG_VER=2.5.4"
+if exist "VERSION" set /p QG_VER=<VERSION
+title NENEXU 200G 流量管家 v%QG_VER% 一键安装与升级向导
 echo ======================================================================
-echo   NENEXU 电脑 200GiB 静态住宅防烧穿 + 美区智能推荐容灾池 一键安装 (v2.5.3)
+echo   NENEXU 电脑 200GiB 静态住宅防烧穿 + 美区智能推荐容灾池 一键安装 (v%QG_VER%)
 echo   - 无需敲命令行，自动适配单份/双份 Clash Verge 订阅（兼容无 VeloCore 环境）
 echo   - 自动配置 :7898 防漏专窗 + 精准去重流量归因 + 美区防送中智能容灾池
 echo ======================================================================

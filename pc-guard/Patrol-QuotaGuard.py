@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failover Engine (v2.5.3 Universal)
+NENEXU PC 200GiB Residential Quota Collector & Curated US-AI High-Inertia Failover Engine (Universal Edition)
 100% Python Standard Library — Zero hardcoded usernames, profile UIDs, airport credentials, or private LAN IPs.
 """
 import copy
@@ -29,6 +29,23 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
+if PANEL_DIR not in sys.path:
+    sys.path.insert(0, PANEL_DIR)
+from ai_exit_policy import (  # noqa: E402
+    BAD_AI_ASN_RE,
+    BAD_AI_IP_PREFIXES,
+    BAD_MULT_RE,
+    DATACENTER_PROXY_ASN_RE,
+    EYEBALL_ISP_RE,
+    NON_US_RE,
+    POISONED_NODE_RE as KNOWN_POISONED_NODE_RE,
+    RESI_RE,
+    has_valid_public_asn as _has_valid_public_asn,
+    is_clean_us_ai_exit,
+    read_ssot_version,
+    should_reject_datacenter,
+)
+
 LEDGER_FILE = os.path.join(PANEL_DIR, "pc_lane_ledger.json")
 LOCAL_CFG_FILE = os.path.join(PANEL_DIR, "local_daily_selector.json")
 INSTALL_CFG_FILE = os.path.join(PANEL_DIR, "local_config.json")
@@ -40,29 +57,10 @@ TZ_HK = datetime.timezone(datetime.timedelta(hours=8))
 CREATE_NO_WINDOW = 0x08000000
 
 AUTO_POOL_ID = "auto::smart-us-pool"
-RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
-BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
-NON_US_RE = re.compile(
-    r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|"
-    r"(?<![A-Za-z])(?:HK|HKG|SG|SGP|TW|TWN|JP|JPN|KR|KOR|UK|GBR|DE|DEU|FR|FRA|CA|CAN|AU|AUS|RU|RUS|IN|IND|MY|MYS|TR|TUR)(?![A-Za-z]))",
-    re.I,
-)
-BAD_AI_ASN_RE = re.compile(r"(akile|as61112|n963|as963|bluevps|as62005)", re.I)
-EYEBALL_ISP_RE = re.compile(r"(at&t|as7018|sbcglobal|verizon|as701\b|comcast|as7922|charter|spectrum|t-mobile|cox|frontier|centurylink|lumen)", re.I)
-DATACENTER_PROXY_ASN_RE = re.compile(
-    r"(baxet|as26383|interserver|as19318|colocrossing|as36352|psychz|as40676|sharktech|as46844|multacom|as35916|"
-    r"zenlayer|as21859|choopa|vultr|as20473|cogent|as174|leaseweb|as60781|hostinger|as47583|contabo|as51167|"
-    r"amazon|aws|as16509|as14618|oracle|as31898|enzu|as18978|m247|as9009|datacamp|as60068|as212238|hostpapa|"
-    r"digitalocean|as14061|linode|as63949|akamai|as20940|hetzner|as24940|ovh|as16276|cloudflare|as13335|as209242|"
-    r"google\s*cloud|google\s*llc|as15169|as396982|microsoft|azure|as8075|as8068|fastly|as54113|scaleway|as12876|"
-    r"upcloud|as202053|kamatera|as36007|ionos|as8560|racknerd|as397630|dmit|as54574|bandwagon|it7|as25820|"
-    r"xtom|as3214|hurricane|as6939|gcore|as199524|tzulo|as11878|clouvider|as62240|frantech|buyvm|as53667|"
-    r"softlayer|as36351|unified\s*layer|as46606|servermania|as55286|voxility|as3223|i3d|as49544|tefincom|as136787|"
-    r"alibaba|aliyun|as45102|as37963|tencent|as132203|newserverlife|as49791)",
-    re.I,
-)
-BAD_AI_IP_PREFIXES = ("154.83.", "182.16.", "38.143.", "192.3.101.", "192.255.214.", "62.204.")
-KNOWN_POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
+
+
+def _strict_datacenter_mode() -> bool:
+    return should_reject_datacenter(PANEL_DIR)
 CHROME_PROBE_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -898,44 +896,42 @@ def ensure_velocore_headless(force_restart: bool = False, pin_node: str = "", _b
             time.sleep(0.25)
             try:
                 DIRECT_OPENER.open(api, timeout=0.9).read(64)
-                # Always boot locked at GLOBAL=REJECT first (Zero-TOCTOU); only unlatch immediately if target_restore
-                # already holds a verified clean US ASN record in node_ipinfo_cache, otherwise patrol unlatches via :30819.
-                try:
-                    set_velocore_global_mode("REJECT")
-                except Exception:
-                    pass
+                global _LAST_UNLATCH_PROBE_TS
+                _LAST_UNLATCH_PROBE_TS = 0.0
+                if not enforce_velocore_fail_closed():
+                    return False
                 saved_cfg = load_local_cfg()
                 target_restore = pin_node or prev_selected or (saved_cfg.get("selected_daily_name") or "")
                 if target_restore and "🤖" not in target_restore:
-                    has_mv_boot = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
                     bad_set = set(saved_cfg.get("bad_geo_nodes") or [])
-                    ip_cache = (saved_cfg.get("node_ipinfo_cache") or {}).get(target_restore) or {}
-                    c_ip = str(ip_cache.get("ip") or "")
-                    c_org = str(ip_cache.get("org") or "")
-                    cache_verified = (
-                        target_restore not in bad_set
-                        and bool(c_ip)
-                        and is_clean_us_ai_exit(c_ip, "US", c_org, reject_datacenter=has_mv_boot)
-                    )
-                    if cache_verified:
+                    try:
+                        req_p = urllib.request.Request(
+                            f"http://{LH}:30813/proxies/proxy",
+                            data=json.dumps({"name": target_restore}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="PUT",
+                        )
+                        DIRECT_OPENER.open(req_p, timeout=1.5).read()
+                    except Exception:
+                        pass
+                    if target_restore not in bad_set:
+                        has_mv_boot = _strict_datacenter_mode()
+                        pref_reg_boot = str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_boot else "")).strip()
+                        boot_verified = False
                         try:
-                            set_velocore_proxy(target_restore)
+                            with _IsolatedVelocoreProbe() as iso_boot:
+                                if iso_boot.ready and (not getattr(iso_boot, "mock_passthrough", False)):
+                                    b_ip, b_loc, b_meta = iso_boot.probe_node(target_restore, strict_google_ai=True)
+                                    b_parts = (str(b_meta or "").split("|") + ["", "", ""])
+                                    b_reg = b_parts[1].strip()
+                                    b_org = b_parts[2].strip()
+                                    b_reg_ok = (not pref_reg_boot) or (bool(b_reg) and b_reg.lower() == pref_reg_boot.lower())
+                                    if b_ip and is_clean_us_ai_exit(b_ip, b_loc, b_org, reject_datacenter=has_mv_boot) and b_reg_ok:
+                                        boot_verified = bool(set_velocore_proxy(target_restore))
                         except Exception:
-                            try:
-                                set_velocore_global_mode("REJECT")
-                            except Exception:
-                                pass
-                    else:
-                        try:
-                            req_p = urllib.request.Request(
-                                f"http://{LH}:30813/proxies/proxy",
-                                data=json.dumps({"name": target_restore}).encode("utf-8"),
-                                headers={"Content-Type": "application/json"},
-                                method="PUT",
-                            )
-                            DIRECT_OPENER.open(req_p, timeout=1.5).read()
-                        except Exception:
-                            pass
+                            boot_verified = False
+                        if not boot_verified:
+                            enforce_velocore_fail_closed()
                 try:
                     sever_stale_browser_ai_conns()
                 except Exception:
@@ -1106,7 +1102,7 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                 hk_pref = ("1083", "1073", "1077", "98", "802")
                 cn_pref = ("1083", "1073", "1077", "801", "101")
                 my_pref = hk_pref if is_hk_host else cn_pref
-                pref_region = str(hl_cfg.get("preferred_us_region") or ("California" if os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault")) else "")).strip()
+                pref_region = str(hl_cfg.get("preferred_us_region") or ("California" if _strict_datacenter_mode() else "")).strip()
                 ipinfo_cache = cfg.get("node_ipinfo_cache") or {}
 
                 def score_velo(item):
@@ -1249,17 +1245,11 @@ def set_velocore_proxy(node_name: str, api_port: int = 30813) -> bool:
         with DIRECT_OPENER.open(req, timeout=2.8) as r:
             if r.status not in (200, 204):
                 if int(api_port) == 30813:
-                    try:
-                        set_velocore_global_mode("REJECT", api_port=api_port)
-                    except Exception:
-                        pass
+                    enforce_velocore_fail_closed()
                 return False
         if not set_velocore_global_mode("proxy", api_port=api_port):
             if int(api_port) == 30813:
-                try:
-                    set_velocore_global_mode("REJECT", api_port=api_port)
-                except Exception:
-                    pass
+                enforce_velocore_fail_closed()
             return False
         vd_after = json.loads(DIRECT_OPENER.open(f"http://{LH}:{int(api_port)}/proxies", timeout=2.2).read().decode("utf-8"))
         pxs = vd_after.get("proxies", {})
@@ -1268,17 +1258,11 @@ def set_velocore_proxy(node_name: str, api_port: int = 30813) -> bool:
             and pxs.get("proxy", {}).get("now", "") == node_name
         )
         if (not ok) and int(api_port) == 30813:
-            try:
-                set_velocore_global_mode("REJECT", api_port=api_port)
-            except Exception:
-                pass
+            enforce_velocore_fail_closed()
         return ok
     except Exception:
         if int(api_port) == 30813:
-            try:
-                set_velocore_global_mode("REJECT", api_port=api_port)
-            except Exception:
-                pass
+            enforce_velocore_fail_closed()
         return False
 
 
@@ -1382,36 +1366,6 @@ def _extract_isp_anchor_key(org: str) -> str:
     if m_isp:
         return m_isp.group(1).lower()
     return s.split()[0].lower()
-
-
-def _has_valid_public_asn(org_s: str) -> bool:
-    matches = re.findall(r"\bAS(\d+)\b", str(org_s or ""), re.I)
-    if not matches:
-        return False
-    for tok in matches:
-        n = int(tok)
-        # Reject 0, RFC 5398 doc ASNs (64496-64511, 65536-65551), RFC 6996/7300 private/reserved ASNs (64512-65535, 4200000000+)
-        if n <= 0 or (64496 <= n <= 65551) or n >= 4200000000:
-            return False
-    return True
-
-
-def is_clean_us_ai_exit(ip: str, loc: str, org: str = "", reject_datacenter: bool = False) -> bool:
-    if not ip or loc != "US":
-        return False
-    if any(ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
-        return False
-    if org and BAD_AI_ASN_RE.search(org):
-        return False
-    if reject_datacenter:
-        org_s = str(org or "").strip()
-        if not org_s:
-            return False
-        if DATACENTER_PROXY_ASN_RE.search(org_s):
-            return False
-        if not (_has_valid_public_asn(org_s) or EYEBALL_ISP_RE.search(org_s)):
-            return False
-    return True
 
 
 def extract_google_real_gl(html: str) -> str:
@@ -1843,7 +1797,7 @@ def promote_best_verified_us_node(force_reprobe: bool = False, current_node_pois
     resi_ips = get_expected_resi_ips()
 
     hl_cfg = load_homelab_cfg()
-    has_muse_vault = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+    has_muse_vault = _strict_datacenter_mode()
     pref_region = str(hl_cfg.get("preferred_us_region") or ("California" if has_muse_vault else "")).strip()
 
     orig_velo_node = pool.get("velo_now", "")
@@ -2059,7 +2013,7 @@ def _switch_daily_node_locked(target_query: str):
     node_name = matched["name"]
     via = matched["via"]
     proto = matched["proto"]
-    has_mv_sw = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+    has_mv_sw = _strict_datacenter_mode()
     pref_reg_sw = str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_sw else "")).strip()
 
     if via == "loopback-velocore":
@@ -2691,7 +2645,7 @@ def _guard_us_pool_high_inertia_locked() -> str:
             if now_u - _LAST_UNLATCH_PROBE_TS >= 60.0:
                 _LAST_UNLATCH_PROBE_TS = now_u
                 if probe_velocore_single_node(velo_now, timeout_ms=3500) < 99999:
-                    has_mv_u = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+                    has_mv_u = _strict_datacenter_mode()
                     pref_reg_u = str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_u else "")).strip()
                     unlatch_verified = False
                     u_ip, u_loc, u_reg, u_org = "", "", "", ""
@@ -2724,7 +2678,7 @@ def _guard_us_pool_high_inertia_locked() -> str:
         if saved_mode == "manual" and saved_id.startswith("velo::") and (not ip_poisoned):
             want_v = saved_id.split("velo::", 1)[1].strip()
             if want_v and want_v not in bad_geo and velo_now != want_v:
-                has_mv_pin = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+                has_mv_pin = _strict_datacenter_mode()
                 pref_reg_pin = str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_pin else "")).strip()
                 pin_restored = False
                 try:
@@ -2768,7 +2722,7 @@ def _guard_us_pool_high_inertia_locked() -> str:
             last_hc = float(cfg.get("last_health_check_ts", 0.0))
             last_geo_ts = float(cfg.get("last_google_geo_ts", 0.0))
             if now_ts - last_hc >= 24.0:
-                has_muse_vault = os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+                has_muse_vault = _strict_datacenter_mode()
                 d_ms = probe_velocore_single_node(velo_now, timeout_ms=4500)
                 if d_ms >= 99999:
                     time.sleep(1.2)
@@ -2830,7 +2784,6 @@ def _guard_us_pool_high_inertia_locked() -> str:
                             ereg = (parts_ec[1] if len(parts_ec) > 1 else "").strip()
                             eorg = (parts_ec[2] if len(parts_ec) > 2 else "").strip()
                             if not eorg:
-                                # P0-R7-01 Fix: Transient ipinfo/ipwho/ipapi lookup timeout MUST NEVER blacklist a clean US node!
                                 same_known_ip = bool(
                                     (saved_ip and eip == saved_ip)
                                     or (cached_info.get("ip") == eip and is_clean_us_ai_exit(eip, eloc, cached_org, reject_datacenter=has_muse_vault))
@@ -3071,8 +3024,6 @@ def _update_ledger_snapshot_impl(fast_ui_only: bool = False):
     backup_resi_cfg = load_json_file(os.path.join(PANEL_DIR, "backup_residential_nodes.json"), [])
     has_backup_resi = bool(isinstance(backup_resi_cfg, list) and len(backup_resi_cfg) > 0)
 
-    # One-time forensic cleanup of phantom (<64KB) failed TLS ClientHello / SYN handshake bytes recorded while primary
-    # residential subscription was already expired & offline (0 real payload bytes downloaded, e.g. 13,152B = 0.01 MB).
     if resi_is_expired and (not has_backup_resi) and not day_rec.get("expired_phantom_cleaned"):
         old_att_b = int(day_rec.get("att_bytes", 0))
         if 0 < old_att_b < 65536:
@@ -3603,7 +3554,7 @@ def record_and_heal_network_transitions(state: dict, active_daily: str = "") -> 
         append_network_blackbox_event(
             "GUARD_BASELINE_LOCKED",
             "INFO",
-            f"流量管家 v2.4.30 全链路黑匣子已挂载：出口 {cur['daily_ip']} ({cur['daily_node']}) | AI通道={cur['muse_now']} | TUN={cur['tun_enable']}",
+            f"流量管家 v{read_ssot_version(PANEL_DIR)} 全链路黑匣子已挂载：出口 {cur['daily_ip']} ({cur['daily_node']}) | AI通道={cur['muse_now']} | TUN={cur['tun_enable']}",
             pre_state={},
             post_state=cur,
         )
@@ -3696,7 +3647,7 @@ def record_and_heal_network_transitions(state: dict, active_daily: str = "") -> 
 
 
 def deep_diagnose_and_repair_all() -> dict:
-    """1-Click Full-Chain Diagnose & Self-Repair (`--deep-repair`) unified inside Traffic Butler v2.5.3:
+    """1-Click Full-Chain Diagnose & Self-Repair (`--deep-repair`) unified inside Traffic Butler:
     Repairs Clash Verge, SysProxy :7897, optional VeloCore :30808, 3-Lane SSOT + 300s anti-flap + calibrated
     strict-route, Meta gVisor TUN, and ts.net routing, persisting a complete pre/post audit receipt in `network_blackbox.jsonl`.
     """

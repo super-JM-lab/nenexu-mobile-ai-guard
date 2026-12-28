@@ -11,15 +11,19 @@ NENEXU Lightweight Tier-2 Windows Elastic Hot-Standby :18989 Relay (Zero Hardcod
 import ctypes
 import json
 import os
-import re
 import socket
 import socketserver
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+from ai_exit_policy import is_clean_us_ai_exit  # noqa: E402
+
 CFG_FILE = os.environ.get("NENEXU_STANDBY_CONFIG") or os.path.join(BASE_DIR, "local_standby_18989.json")
 HOMELAB_CFG_FALLBACK = os.path.join(BASE_DIR, "local_homelab.json")
 RELAY_PORT = 18989
@@ -28,30 +32,6 @@ RELAY_IDLE_TIMEOUT_SEC = 300.0
 EXIT_AUDIT_TTL_SEC = 20.0
 MAX_ACTIVE_SOCKETS = 512
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
-
-BAD_PROXY_ASN_RE = re.compile(
-    r"(akile|as61112|n963|as963|bluevps|as62005|baxet|as26383|interserver|as19318|colocrossing|as36352|psychz|as40676|"
-    r"sharktech|as46844|multacom|as35916|zenlayer|as21859|choopa|vultr|as20473|cogent|as174\b|leaseweb|as60781|"
-    r"hostinger|as47583|contabo|as51167|amazon|aws|as16509|as14618|oracle|as31898|enzu|as18978|m247|as9009|"
-    r"datacamp|as60068|as212238|hostpapa|digitalocean|as14061|linode|as63949|akamai|as20940|hetzner|as24940|"
-    r"ovh|as16276|cloudflare|as13335|as209242|google\s*cloud|google\s*llc|as15169|as396982|microsoft|azure|"
-    r"as8075|as8068|fastly|as54113|scaleway|as12876|upcloud|as202053|kamatera|as36007|ionos|as8560|racknerd|"
-    r"as397630|dmit|as54574|bandwagon|it7|as25820|xtom|as3214|hurricane|as6939|gcore|as199524|tzulo|as11878|"
-    r"clouvider|as62240|frantech|buyvm|as53667|softlayer|as36351|unified\s*layer|as46606|servermania|as55286|"
-    r"voxility|as3223|i3d|as49544|tefincom|as136787|alibaba|aliyun|as45102|as37963|tencent|as132203|newserverlife|as49791)",
-    re.I,
-)
-BAD_AI_IP_PREFIXES = (
-    "154.83.",
-    "182.16.",
-    "38.143.",
-    "38.145.",
-    "38.34.",
-    "192.3.101.",
-    "192.255.214.",
-    "62.204.",
-    "204.141.",
-)
 
 _ACTIVE_LOCK = threading.RLock()
 _ACTIVE_SOCKETS = set()
@@ -216,13 +196,13 @@ def _audit_local_upstream_locked(now: float) -> dict:
     except Exception:
         g_ok = False
 
-    bad_asn = bool(org_s and BAD_PROXY_ASN_RE.search(org_s)) or any(ip_s.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+    clean_asn_ip = is_clean_us_ai_exit(ip_s, cc_s, org_s, reject_datacenter=True)
     region_ok = (not want_region) or (bool(reg_s) and reg_s.lower() == want_region.lower())
     if not ip_s or cc_s != "US":
         qual = "blocked_non_us"
     elif hk_redir:
         qual = "blocked_hk_redirect"
-    elif not org_s or bad_asn:
+    elif not clean_asn_ip:
         qual = "blocked_bad_or_missing_asn"
     elif not region_ok:
         qual = f"blocked_region_mismatch_{reg_s or 'unknown'}"
