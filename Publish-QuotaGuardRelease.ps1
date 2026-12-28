@@ -15,9 +15,14 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pcDir = Join-Path $repoRoot 'pc-guard'
 $vpnDir = Join-Path $repoRoot 'vpnguard'
-$busRoot = 'B:\JM\CODEX\nenexu-labs\nenexu-release-bus'
+$busRoot = if ($env:NENEXU_RELEASE_BUS_DIR) {
+    $env:NENEXU_RELEASE_BUS_DIR
+} else {
+    Join-Path (Split-Path -Parent $repoRoot) 'nenexu-labs\nenexu-release-bus'
+}
 $busPublisher = Join-Path $busRoot 'Publish-AppRelease.ps1'
 $sdkCs = Join-Path $busRoot 'sdk\csharp\ReleaseBusUpdater.cs'
+Remove-Item -LiteralPath (Join-Path $pcDir 'network_blackbox.jsonl') -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Path -LiteralPath $busPublisher -PathType Leaf)) { throw "MISSING_BUS_PUBLISHER: $busPublisher" }
 if (Test-Path -LiteralPath $sdkCs -PathType Leaf) {

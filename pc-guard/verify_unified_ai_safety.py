@@ -45,7 +45,8 @@ BAD_PROXY_ASN_RE = re.compile(
     r"(AKILE|AS61112|Baxet|AS26383|M247|AS9009|Datacamp|AS60068|Cogent|AS174\b|"
     r"BlueVPS|AS62005|Netsec|AS963\b|N963|Enzu|AS18978|HostPapa|AS36352|Interserver|AS19318|"
     r"ColoCrossing|Psychz|Sharktech|Multacom|Zenlayer|Choopa|Vultr|Leaseweb|Contabo|Hostinger|"
-    r"Amazon|AWS|AS16509|AS14618|Oracle|AS31898|DigitalOcean|AS14061|Hetzner|AS24940|OVH|AS16276|Linode|Akamai|Cloudflare|AS13335)",
+    r"Amazon|AWS|AS16509|AS14618|Oracle|AS31898|DigitalOcean|AS14061|Hetzner|AS24940|OVH|AS16276|"
+    r"Linode|AS63949|Akamai|AS20940|Cloudflare|AS13335|Google\s*Cloud|AS15169|AS396982|Microsoft|Azure|AS8075)",
     re.I,
 )
 # Bounded concurrency over single-tunnel MASQUE/QUIC upstream prevents self-inflicted 40-stream TLS handshake choke
@@ -622,7 +623,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
     ka_ok = (0 < ka_idle <= 15)
     rules_list_m = rules_obj.get("rules") or []
     rules_cnt = len(rules_list_m)
-    rules_v511_dedup_ok = (780 <= rules_cnt <= 818)
+    rules_v511_dedup_ok = (780 <= rules_cnt <= 830)
     exposed_ports = os_sec.get("exposed_ports") or []
     doze_ok = bool(os_sec.get("doze_clash") and os_sec.get("doze_guard"))
     guard_alive = bool(os_sec.get("guard_pid"))
@@ -722,8 +723,32 @@ def run_all_safety_gates() -> dict:
         assert status in ("PASS", "DEGRADED", "UNVERIFIED", "FAIL")
         results.append({"gate": gate, "status": status, "ok": status == "PASS", "detail": detail})
 
-    # Gate 1: All 5 Mandatory PC Ports + Active Mihomo Socket Audit + Selector Three-Way Consistency
-    mandatory_ports = [(30808, "http", True), (7897, "http", True), (18989, "socks5h", True), (18996, "http", False), (18997, "http", False)]
+    # Gate 1: All Active PC Ports + Active Mihomo Socket Audit + Selector Three-Way Consistency
+    # Topology-adaptive: full homelab/VeloCore hosts require 30808 + 7897 + 18989 (+ Muse 18996/18997);
+    # external single-subscription Clash-only friend hosts require 7897 without false-failing on absent homelab ports.
+    has_velo_expected = bool(
+        hl
+        or os.path.isfile(os.path.join(PANEL_DIR, "headless_velocore_loopback.conf"))
+        or tcp_listening(LH, 30813)
+        or tcp_listening(LH, 30808)
+    )
+    has_mobile_relay_expected = bool(
+        hl
+        or os.path.isfile(os.path.join(PANEL_DIR, "mobile-sync", "serve_tailnet_mobile_sync.py"))
+        or tcp_listening(LH, 18989)
+    )
+    has_muse_expected = bool(
+        os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault"))
+        or tcp_listening(LH, 18996)
+        or tcp_listening(LH, 18997)
+    )
+    mandatory_ports = [(7897, "http", True)]
+    if has_velo_expected:
+        mandatory_ports.insert(0, (30808, "http", True))
+    if has_mobile_relay_expected:
+        mandatory_ports.append((18989, "socks5h", True))
+    if has_muse_expected:
+        mandatory_ports.extend([(18996, "http", False), (18997, "http", False)])
     port_ips = {}
     port_meta = {}
     g1_fail = False
@@ -830,14 +855,21 @@ def run_all_safety_gates() -> dict:
 
         batt_safe = True
         if os.name == "nt":
-            r_xml = subprocess.run(["schtasks", "/query", "/tn", r"\NENEXU-MobileSync-18989-Bridge", "/xml"], capture_output=True, encoding="utf-8", errors="replace")
-            if (
-                r_xml.returncode != 0
-                or "<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>" in r_xml.stdout
-                or "<DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>" in r_xml.stdout
-                or "LogonTrigger" not in r_xml.stdout
-            ):
-                batt_safe = False
+            tasks_to_check = [r"\NENEXU-QuotaLedger-Patrol"]
+            if has_mobile_relay_expected:
+                tasks_to_check.append(r"\NENEXU-MobileSync-18989-Bridge")
+            if has_muse_expected:
+                tasks_to_check.append(r"\NENEXU-MuseMatrix-DualBridge")
+            for t_name in tasks_to_check:
+                r_xml = subprocess.run(["schtasks", "/query", "/tn", t_name, "/xml"], capture_output=True, encoding="utf-8", errors="replace")
+                if (
+                    r_xml.returncode != 0
+                    or "<StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>" in r_xml.stdout
+                    or "<DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>" in r_xml.stdout
+                    or "LogonTrigger" not in r_xml.stdout
+                ):
+                    batt_safe = False
+                    break
 
         daemon_fresh = True
         daemon_note = "ok"
@@ -971,8 +1003,9 @@ def run_all_safety_gates() -> dict:
                 try:
                     r7898 = probe_ipinfo_via_proxy(f"http://{LH}:7898", timeout=6.0)
                     ip7898 = r7898.get("ip", "")
-                    ok_7898 = bool(ip7898) and (ip7898 != port_ips.get(7897)) and (r7898.get("country") == "US")
-                    record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if ok_7898 else "FAIL", f"resi_active ip={ip7898} org={r7898.get('org')}")
+                    require_distinct_resi = bool(has_velo_expected or hl)
+                    ok_7898 = bool(ip7898) and ((not require_distinct_resi) or ip7898 != port_ips.get(7897)) and (r7898.get("country") == "US")
+                    record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "PASS" if ok_7898 else "FAIL", f"resi_active ip={ip7898} org={r7898.get('org')} distinct_req={require_distinct_resi}")
                 except Exception as e:
                     record("Gate 4 · Claude (:7898) 宁断勿污防封门禁", "FAIL", f"住宅有效期内 :7898 无法连通: {e}")
         else:

@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -16,8 +17,15 @@ def _load_patrol():
 
 class TestBootDriftGuard(unittest.TestCase):
     def setUp(self):
+        self._iso_tmp = tempfile.TemporaryDirectory()
         self.mod = _load_patrol()
         self.mod._LAST_STAGE2_HEAL_TS = 0.0
+        self.mod.BLACKBOX_LOG_FILE = os.path.join(self._iso_tmp.name, "network_blackbox.jsonl")
+        self.mod.LEDGER_FILE = os.path.join(self._iso_tmp.name, "pc_lane_ledger.json")
+        self.mod.LOCAL_CFG_FILE = os.path.join(self._iso_tmp.name, "local_daily_selector.json")
+
+    def tearDown(self):
+        self._iso_tmp.cleanup()
 
     def _base_proxies(self, include_douyin=True, include_gz_auto=True, include_muse=True):
         px = {
@@ -665,6 +673,259 @@ class TestBootDriftGuard(unittest.TestCase):
             if file_hits:
                 leaks.append((rel, sorted(file_hits)))
         self.assertEqual(leaks, [], f"Tracked public repo topology leaks found: {leaks}")
+
+    def test_round7_p0_r7_01_transient_empty_asn_immunity_and_strict_eyeball_gate(self):
+        # 1) Strict clean exit check: rejects empty org, Baxet, AWS, Cloudflare, and ASN-less generic strings ("Example ISP")
+        self.assertTrue(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "AS7018 AT&T Enterprises, LLC", reject_datacenter=True))
+        self.assertFalse(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "", reject_datacenter=True))
+        self.assertFalse(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "Example ISP", reject_datacenter=True))
+        self.assertFalse(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "AS13335 Cloudflare, Inc.", reject_datacenter=True))
+        self.assertFalse(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "AS26383 Baxet Group Inc.", reject_datacenter=True))
+        self.assertFalse(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "AS16509 Amazon.com, Inc.", reject_datacenter=True))
+
+        # 2) Live 180s geo check encountering transient empty ASN (eorg="") on known pinned IP MUST NEVER blacklist node or lock REJECT
+        saved_cfgs = []
+        pinned_cfg = {
+            "selected_daily_mode": "auto",
+            "selected_daily_name": "美国1083原生优化-清",
+            "selected_daily_loc": "US",
+            "selected_daily_region": "California",
+            "selected_daily_org": "AS7018 AT&T Enterprises, LLC",
+            "selected_daily_exit_ip": "203.0.113.38",
+            "bad_geo_nodes": [],
+            "node_ipinfo_cache": {
+                "美国1083原生优化-清": {
+                    "ip": "203.0.113.38",
+                    "region": "California",
+                    "org": "AS7018 AT&T Enterprises, LLC",
+                    "ts": 1700000000.0,
+                }
+            },
+            "last_health_check_ts": 0.0,
+            "last_google_geo_ts": 0.0,
+            "fail_streak": 0,
+        }
+        resp_m = mock.MagicMock()
+        resp_m.read.return_value = (
+            '{"proxies":{"GLOBAL":{"now":"proxy"},"proxy":{"now":"美国1083原生优化-清"},'
+            '"美国1083原生优化-清":{"type":"Masque"}}}'.encode("utf-8")
+        )
+        with mock.patch.object(self.mod, "sync_tailscale_exitnode_mode"), \
+             mock.patch.object(self.mod, "ensure_mihomo_3lane_guard", return_value=True), \
+             mock.patch.object(self.mod, "load_local_cfg", return_value=dict(pinned_cfg)), \
+             mock.patch.object(self.mod, "save_local_cfg", side_effect=lambda c: saved_cfgs.append(dict(c))), \
+             mock.patch.object(self.mod, "ensure_velocore_headless", return_value=True), \
+             mock.patch.object(self.mod.DIRECT_OPENER, "open", return_value=resp_m), \
+             mock.patch.object(self.mod, "query_mihomo_pipe", return_value={"now": "US-Workhorse-Auto"}), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=145), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.38", "US", "LAX")), \
+             mock.patch.object(self.mod, "enforce_velocore_fail_closed") as m_fc, \
+             mock.patch.object(self.mod, "promote_best_verified_us_node") as m_prom, \
+             mock.patch("os.path.isdir", return_value=True):
+            chosen = self.mod._guard_us_pool_high_inertia_locked()
+            self.assertEqual(chosen, "美国1083原生优化-清")
+            self.assertEqual(m_fc.call_count, 0)
+            self.assertEqual(m_prom.call_count, 0)
+            self.assertEqual(saved_cfgs[-1]["bad_geo_nodes"], [])
+
+        # 3) promote_best_verified_us_node rejects Baxet/AWS/empty-ASN when MuseVault exists and fails closed to REJECT
+        prom_cfg = {"bad_geo_nodes": [], "node_ipinfo_cache": {}}
+        with mock.patch.object(self.mod, "curate_us_ai_pool", return_value={"backend": "velo", "velo_now": "美国1082", "all_healthy": ["美国1082", "美国101", "美国未知"], "reserve_count": 3}), \
+             mock.patch.object(self.mod, "load_local_cfg", return_value=prom_cfg), \
+             mock.patch.object(self.mod, "save_local_cfg"), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value={"preferred_us_region": "California"}), \
+             mock.patch.object(self.mod, "get_expected_resi_ips", return_value=set()), \
+             mock.patch.object(self.mod, "mihomo_pipe_request", return_value=({}, 204)), \
+             mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
+             mock.patch.object(
+                 self.mod,
+                 "probe_daily_real_exit",
+                 side_effect=[
+                     ("198.51.100.82", "US", "ATL|Georgia|AS26383 Baxet Group Inc."),
+                     ("198.51.100.101", "US", "CMH|Ohio|AS16509 Amazon.com, Inc."),
+                     ("198.51.100.200", "US", "LAX"),
+                 ],
+             ), \
+             mock.patch.object(self.mod, "enforce_velocore_fail_closed", return_value=True) as m_fc_prom, \
+             mock.patch("os.path.isdir", return_value=True):
+            res_p = self.mod.promote_best_verified_us_node(force_reprobe=False)
+            self.assertFalse(res_p["ok"])
+            self.assertGreaterEqual(m_fc_prom.call_count, 1)
+            self.assertIn("美国1082", prom_cfg["bad_geo_nodes"])
+            self.assertIn("美国101", prom_cfg["bad_geo_nodes"])
+            self.assertNotIn("美国未知", prom_cfg["bad_geo_nodes"])
+
+    def test_round7_p0_r7_02_03_single_sub_dedup_complex_yaml_and_mihomo_binary_validation(self):
+        import json
+        import subprocess
+        s2_path = os.path.join(REPO_ROOT, "pc-guard", "stage2_deploy_and_cutover.py")
+        s2_spec = importlib.util.spec_from_file_location("stage2_deploy_and_cutover_r7", s2_path)
+        s2 = importlib.util.module_from_spec(s2_spec)
+        s2_spec.loader.exec_module(s2)
+
+        complex_sub = (
+            "proxies:\n"
+            "- name: US-LA-ZeroIndent-01\n"
+            "  type: trojan\n"
+            "  server: 198.51.100.11\n"
+            "  port: 443\n"
+            "  password: test-trojan-password-01\n"
+            "  sni: example.com\n"
+            "  skip-cert-verify: true\n"
+            "  alpn:\n"
+            "    - h2\n"
+            "    - http/1.1\n"
+            "- name: US-SJ-Reality-02\n"
+            "  type: vless\n"
+            "  server: 198.51.100.12\n"
+            "  port: 443\n"
+            "  uuid: 11111111-2222-3333-4444-555555555555\n"
+            "  tls: true\n"
+            "  network: tcp\n"
+            "  servername: www.microsoft.com\n"
+            "  client-fingerprint: chrome\n"
+            "  reality-opts: {public-key: m6p3qW-7z8x9c0v1b2n3m4l5k6j7h8g9f0d1s2a3q4w, short-id: 1a2b}\n"
+            "- name: US-SEA-WS-03\n"
+            "  type: trojan\n"
+            "  server: 198.51.100.13\n"
+            "  port: 443\n"
+            "  password: test-trojan-password-03\n"
+            "  network: ws\n"
+            "  ws-opts:\n"
+            "    path: /ws\n"
+            "    headers:\n"
+            "      Host: cdn.example.com\n"
+            "- { name: \"US-Inline-04\", type: socks5, server: 198.51.100.14, port: 1080 }\n"
+            "- name: 香港-HK-1x\n"
+            "  type: trojan\n"
+            "  server: 198.51.100.99\n"
+            "  port: 443\n"
+            "  password: test-hk-password\n"
+            "proxy-groups:\n"
+            "  - name: AUTO\n"
+            "    type: select\n"
+            "    proxies: [US-LA-ZeroIndent-01]\n"
+        )
+        pairs = s2.extract_inline_proxy_lines(complex_sub)
+        names = [nm for nm, _ in pairs]
+        self.assertEqual(names, ["US-LA-ZeroIndent-01", "US-SJ-Reality-02", "US-SEA-WS-03", "US-Inline-04", "香港-HK-1x"])
+
+        with tempfile.TemporaryDirectory() as td_cv:
+            prof_d = os.path.join(td_cv, "profiles")
+            os.makedirs(prof_d, exist_ok=True)
+            with open(os.path.join(td_cv, "profiles.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("current: u_friend\nitems:\n- uid: u_friend\n  type: remote\n  name: FriendSub\n  file: friend.yaml\n")
+            with open(os.path.join(prof_d, "friend.yaml"), "w", encoding="utf-8") as wf:
+                wf.write(complex_sub)
+            orig_rt = "mixed-port: 7897\nsecret: test-sec\nexternal-controller: ''\n"
+            with open(os.path.join(td_cv, "clash-verge.yaml"), "w", encoding="utf-8") as wf:
+                wf.write(orig_rt)
+
+            with mock.patch.object(s2, "PANEL_DIR", td_cv), \
+                 mock.patch.object(s2, "resolve_cv_dir", return_value=td_cv), \
+                 mock.patch.object(s2, "_has_local_velocore_available", return_value=False), \
+                 mock.patch.object(s2, "mihomo_control_call", return_value=""), \
+                 mock.patch("os.name", "posix"):
+                s2.main()
+
+            with open(os.path.join(td_cv, "clash-verge.yaml"), encoding="utf-8") as rf_gen:
+                gen_rt = rf_gen.read()
+            # Zero duplicate proxy definitions & zero cross-region HK backfill!
+            self.assertEqual(gen_rt.count("US-LA-ZeroIndent-01"), 5)  # 1 in proxies + 4 proxy-groups (ATT-Residential, Muse-US-Auto, US-Workhorse, US-Workhorse-Auto)
+            px_section = gen_rt.split("proxies:\n", 1)[1].split("\nproxy-groups:\n", 1)[0]
+            self.assertEqual(px_section.count("name: US-LA-ZeroIndent-01"), 1)
+            self.assertNotIn("香港-HK-1x", gen_rt)
+            self.assertNotIn("30808", gen_rt)
+            self.assertIn("reality-opts: {public-key:", px_section)
+            self.assertIn("Host: cdn.example.com", px_section)
+
+            # Validate against real verge-mihomo.exe -t if present on this workstation!
+            mihomo_bin = s2._discover_verge_mihomo_exe()
+            real_cv = s2.resolve_cv_dir()
+            if mihomo_bin and os.path.isdir(real_cv):
+                test_yaml_p = os.path.join(td_cv, "mihomo_check.yaml")
+                with open(test_yaml_p, "w", encoding="utf-8") as wf_t:
+                    wf_t.write(gen_rt)
+                r_t = subprocess.run([mihomo_bin, "-d", real_cv, "-t", "-f", test_yaml_p], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+                self.assertEqual(r_t.returncode, 0, f"verge-mihomo -t failed: {r_t.stdout}\n{r_t.stderr}")
+
+        # HK-only single subscription MUST abort with non-zero SystemExit BEFORE touching existing Script.js or clash-verge.yaml!
+        with tempfile.TemporaryDirectory() as td_hk:
+            prof_hk = os.path.join(td_hk, "profiles")
+            os.makedirs(prof_hk, exist_ok=True)
+            with open(os.path.join(td_hk, "profiles.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("current: u_hk\nitems:\n- uid: u_hk\n  type: remote\n  name: HkOnly\n  file: hk.yaml\n")
+            with open(os.path.join(prof_hk, "hk.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("proxies:\n  - name: 香港 01 1x\n    type: trojan\n    server: 198.51.100.88\n    port: 443\n")
+            sentinel_js = "// SENTINEL_ORIGINAL_SCRIPT_JS"
+            sentinel_rt = "# SENTINEL_ORIGINAL_CLASH_VERGE_YAML\nmixed-port: 7897\n"
+            with open(os.path.join(prof_hk, "Script.js"), "w", encoding="utf-8") as wf_s1:
+                wf_s1.write(sentinel_js)
+            with open(os.path.join(td_hk, "clash-verge.yaml"), "w", encoding="utf-8") as wf_s2:
+                wf_s2.write(sentinel_rt)
+            with mock.patch.object(s2, "PANEL_DIR", td_hk), \
+                 mock.patch.object(s2, "resolve_cv_dir", return_value=td_hk), \
+                 mock.patch.object(s2, "_has_local_velocore_available", return_value=False), \
+                 mock.patch.object(s2, "mihomo_control_call", return_value=""):
+                with self.assertRaises(SystemExit) as ctx_hk:
+                    s2.main()
+                self.assertNotEqual(ctx_hk.exception.code, 0)
+            with open(os.path.join(prof_hk, "Script.js"), encoding="utf-8") as rf_s1:
+                self.assertEqual(rf_s1.read(), sentinel_js)
+            with open(os.path.join(td_hk, "clash-verge.yaml"), encoding="utf-8") as rf_s2:
+                self.assertEqual(rf_s2.read(), sentinel_rt)
+
+    def test_round7_hard_backoff_120_300_600_and_tun_patch_http500_rejection(self):
+        # 1) Exact 120s -> 300s -> 600s hard_respawn backoff & non-bypassed 120s soft cooldown
+        self.mod._LAST_SOFT_REDIAL_TS = 0.0
+        self.mod._LAST_HARD_RESPAWN_TS = 0.0
+        self.mod._HARD_RESPAWN_STREAK = 0
+        clock = [1000.0]
+        hard_ts = []
+        soft_ts = []
+        with mock.patch("time.time", side_effect=lambda: clock[0]), \
+             mock.patch.object(self.mod, "set_velocore_proxy", side_effect=lambda n: (soft_ts.append(clock[0]) or True)), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=99999), \
+             mock.patch.object(self.mod, "ensure_velocore_headless", side_effect=lambda **kw: hard_ts.append(clock[0])):
+            # t=1000: first hard_respawn allowed -> 1 soft + 1 hard
+            self.mod.heal_velocore_same_node_quic("美国1083", allow_hard_respawn=True)
+            # t=1024..1100 (<120s): BOTH soft cooldown AND hard backoff block redundant actions!
+            for dt in (24, 48, 96, 119):
+                clock[0] = 1000.0 + dt
+                r_cd = self.mod.heal_velocore_same_node_quic("美国1083", allow_hard_respawn=True)
+                self.assertEqual(r_cd["stage"], "hard_backoff_cooldown")
+            self.assertEqual(soft_ts, [1000.0])
+            self.assertEqual(hard_ts, [1000.0])
+            # t=1120 (+120s): 2nd hard_respawn executes; next interval must be 300s (until t=1420)
+            clock[0] = 1120.0
+            self.mod.heal_velocore_same_node_quic("美国1083", allow_hard_respawn=True)
+            self.assertEqual(hard_ts, [1000.0, 1120.0])
+            clock[0] = 1419.0
+            self.assertEqual(self.mod.heal_velocore_same_node_quic("美国1083", allow_hard_respawn=True)["stage"], "hard_backoff_cooldown")
+            clock[0] = 1420.0
+            self.mod.heal_velocore_same_node_quic("美国1083", allow_hard_respawn=True)
+            self.assertEqual(hard_ts, [1000.0, 1120.0, 1420.0])
+            # Next interval must be 600s (until t=2020)
+            clock[0] = 2019.0
+            self.assertEqual(self.mod.heal_velocore_same_node_quic("美国1083", allow_hard_respawn=True)["stage"], "hard_backoff_cooldown")
+            clock[0] = 2020.0
+            self.mod.heal_velocore_same_node_quic("美国1083", allow_hard_respawn=True)
+            self.assertEqual(hard_ts, [1000.0, 1120.0, 1420.0, 2020.0])
+
+        # 2) ensure_tun_healthy MUST return ok=False, healed=False if PATCH /configs returns HTTP 500 or readback stays disabled
+        def _fake_pipe_500(method, path, payload=None):
+            if method == "GET" and path == "/configs":
+                return ({"mixed-port": 7897, "tun": {"enable": False, "stack": "gvisor"}}, 200)
+            if method == "PATCH" and path == "/configs":
+                return ({}, 500)
+            return ({}, 200)
+
+        with mock.patch.object(self.mod, "mihomo_pipe_request", side_effect=_fake_pipe_500), \
+             mock.patch.object(self.mod, "_probe_http_code_curl", return_value="204"), \
+             mock.patch("time.sleep"):
+            tun_r = self.mod.ensure_tun_healthy(force=True)
+            self.assertFalse(tun_r["ok"])
+            self.assertFalse(tun_r["healed"])
 
 
 if __name__ == "__main__":

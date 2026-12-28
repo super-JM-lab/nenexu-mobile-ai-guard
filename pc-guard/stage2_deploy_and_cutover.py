@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.4.8 Universal Cleanroom Edition)
+NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.5.1 Universal Cleanroom Edition)
 - Zero hardcoded Windows usernames, profile UIDs, personal airport passwords, or private homelab IPs.
 - Auto-discovers `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\profiles.yaml` residential & daily profiles, plus headless `NetGuard` mihomo config.yaml.
 - Supports optional gitignored `us_workhorse_nodes.json` / `local_workhorse_nodes.json` and `local_homelab.json`.
@@ -13,6 +13,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -20,11 +21,33 @@ import winreg
 
 PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
 LH = "127." + "0.0.1"
+CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
-BAD_MULT_RE = re.compile(r"(\d+\s*倍|[2-9]\d*x|[2-9]x|倍率)", re.I)
+BAD_MULT_RE = re.compile(r"((?:[2-9]|\d{2,})(?:\.\d+)?\s*(?:x|倍)|1\.[1-9]\d*\s*(?:x|倍)|高倍率|倍率)", re.I)
 NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
 US_RE = re.compile(r"(美国|\bUS\b|United States)", re.I)
 POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
+
+
+def is_qualified_1x_us_proxy_name(nm: str) -> bool:
+    s = str(nm or "").strip()
+    return bool(
+        s
+        and US_RE.search(s)
+        and (not NON_US_RE.search(s))
+        and (not BAD_MULT_RE.search(s))
+        and (not POISONED_NODE_RE.search(s))
+    )
+
+
+def _read_utf8(path: str) -> str:
+    with open(path, "r", encoding="utf-8", errors="replace") as rf:
+        return rf.read()
+
+
+def _write_utf8(path: str, text: str) -> None:
+    with open(path, "w", encoding="utf-8") as wf:
+        wf.write(text)
 
 DEFAULT_TUN_EXCLUDES = [
     "100.64.0.0/10",
@@ -276,7 +299,7 @@ def parse_clash_verge_profiles(cv_dir: str) -> dict:
     if not os.path.isfile(pfile):
         return result
 
-    raw = open(pfile, "r", encoding="utf-8", errors="replace").read()
+    raw = _read_utf8(pfile)
     m_cur = re.search(r"(?m)^current:\s*(\S+)", raw)
     if m_cur:
         result["current_uid"] = m_cur.group(1).strip("'\"")
@@ -337,109 +360,167 @@ def parse_clash_verge_profiles(cv_dir: str) -> dict:
     return result
 
 
-def _parse_yaml_scalar(val: str):
-    s = val.strip()
-    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
-        return s[1:-1]
-    low = s.lower()
-    if low == "true":
-        return True
-    if low == "false":
-        return False
-    if re.fullmatch(r"-?\d+", s):
-        try:
-            return int(s)
-        except Exception:
-            return s
-    if s.startswith("[") and s.endswith("]"):
-        inner = s[1:-1].strip()
-        if not inner:
-            return []
-        return [_parse_yaml_scalar(x) for x in inner.split(",")]
+def _unquote_yaml_scalar_str(val: str) -> str:
+    s = str(val or "").strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        return s[1:-1].strip()
+    if " #" in s:
+        s = s.split(" #", 1)[0].strip()
     return s
 
 
 def extract_inline_proxy_lines(yaml_text: str):
-    """Extracts proxy entries from BOTH inline `- { name: ... }` and standard multi-line Clash block YAML."""
+    """Losslessly extracts proxy blocks from BOTH inline `- { name: ... }` and arbitrary multi-line Clash YAML
+    (preserving 0-indent items, `alpn:` YAML slices, inline `{...}` flow maps, and deep `ws-opts.headers.Host` blocks)."""
     out = []
     lines = yaml_text.splitlines()
     in_proxies = False
-    cur_block = None
-    cur_sub_key = None
+    item_indent = None
+    cur_raw_lines = []
 
-    def _flush_block(blk):
-        if isinstance(blk, dict) and blk.get("name") and blk.get("type") and blk.get("server"):
-            nm = str(blk["name"]).strip()
-            out.append((nm, "  - " + json.dumps(blk, ensure_ascii=False)))
+    def _flush_raw_item(raw_lines, base_indent):
+        if not raw_lines:
+            return
+        first_s = raw_lines[0].strip()
+        if len(raw_lines) == 1 and (first_s.startswith("- {") or first_s.startswith("-{")):
+            m_nm = re.search(r"(?:^|[{,\s])name\s*:\s*(?:\"([^\"]+)\"|'([^']+)'|([^,'\"\}]+))", first_s)
+            m_tp = re.search(r"(?:^|[{,\s])type\s*:\s*(?:\"([^\"]+)\"|'([^']+)'|([^,'\"\}]+))", first_s)
+            m_sv = re.search(r"(?:^|[{,\s])server\s*:\s*(?:\"([^\"]+)\"|'([^']+)'|([^,'\"\}]+))", first_s)
+            if m_nm and m_tp and m_sv:
+                nm = (m_nm.group(1) or m_nm.group(2) or m_nm.group(3) or "").strip()
+                if nm:
+                    norm_inline = "- " + first_s[1:].lstrip()
+                    out.append((nm, "  " + norm_inline))
+            return
 
-    for line in lines:
+        top_fields = {}
+        key_indent = None
+        for idx, rl in enumerate(raw_lines):
+            rs = rl.strip()
+            if not rs or rs.startswith("#"):
+                continue
+            r_ind = len(rl) - len(rl.lstrip(" "))
+            if idx == 0 and rs.startswith("-"):
+                after_dash = rs[1:].strip()
+                if ":" in after_dash and not after_dash.startswith("{"):
+                    k0, v0 = after_dash.split(":", 1)
+                    top_fields[k0.strip()] = _unquote_yaml_scalar_str(v0)
+                continue
+            if key_indent is None:
+                key_indent = r_ind
+            if r_ind == key_indent and ":" in rs and not rs.startswith("-"):
+                k1, v1 = rs.split(":", 1)
+                top_fields[k1.strip()] = _unquote_yaml_scalar_str(v1)
+
+        nm = top_fields.get("name", "")
+        tp = top_fields.get("type", "")
+        sv = top_fields.get("server", "")
+        if not (nm and tp and sv):
+            return
+
+        eff_base = 0 if base_indent is None else int(base_indent)
+        shift = 2 - eff_base
+        reindented = []
+        for idx, rl in enumerate(raw_lines):
+            rs = rl.strip()
+            if not rs:
+                continue
+            r_ind = len(rl) - len(rl.lstrip(" "))
+            if idx == 0 and rs.startswith("-") and not rs.startswith("- "):
+                rl = (" " * r_ind) + "- " + rs[1:].lstrip()
+            new_ind = max(2 if idx == 0 else 3, r_ind + shift)
+            reindented.append((" " * new_ind) + rl.lstrip(" "))
+        out.append((nm, "\n".join(reindented)))
+
+    for raw_line in lines:
+        line = raw_line.replace("\t", "  ").rstrip("\r")
         s = line.strip()
         if not s or s.startswith("#"):
             continue
-        if s.startswith("- {") and "name:" in s and "type:" in s:
-            if cur_block:
-                _flush_block(cur_block)
-                cur_block = None
-            m_nm = re.search(r"name:\s*['\"]?([^,'\"\}]+)['\"]?", s)
-            if m_nm:
-                out.append((m_nm.group(1).strip(), "  " + s))
-            continue
         indent = len(line) - len(line.lstrip(" "))
-        if indent == 0:
-            if cur_block:
-                _flush_block(cur_block)
-                cur_block = None
+
+        if not in_proxies:
+            if indent == 0 and (s == "proxies:" or s.startswith("proxies:")):
+                rest_p = s[len("proxies:"):].strip()
+                if rest_p in ("", "[]"):
+                    in_proxies = (rest_p == "")
+                    item_indent = None
+                    cur_raw_lines = []
+                continue
+            if (s.startswith("- {") or s.startswith("-{")) and ("name:" in s) and ("type:" in s) and ("server:" in s):
+                _flush_raw_item([line], indent)
+            continue
+
+        # Inside `proxies:` section: check if a new top-level YAML section began (indent == 0 and not a `-` sequence item)
+        if indent == 0 and not s.startswith("-"):
+            _flush_raw_item(cur_raw_lines, item_indent)
+            cur_raw_lines = []
+            item_indent = None
             in_proxies = (s == "proxies:")
             continue
-        if not in_proxies:
+
+        is_seq_dash = (s == "-" or s.startswith("- ") or s.startswith("-{"))
+        if is_seq_dash and (item_indent is None or indent == item_indent):
+            _flush_raw_item(cur_raw_lines, item_indent)
+            item_indent = indent
+            cur_raw_lines = [line]
+            if len(cur_raw_lines) == 1 and (s.startswith("- {") or s.startswith("-{")):
+                _flush_raw_item(cur_raw_lines, item_indent)
+                cur_raw_lines = []
             continue
-        if s.startswith("- "):
-            if cur_block:
-                _flush_block(cur_block)
-            cur_block = {}
-            cur_sub_key = None
-            rest = s[2:].strip()
-            if ":" in rest:
-                k, v = rest.split(":", 1)
-                cur_block[k.strip()] = _parse_yaml_scalar(v)
+
+        if item_indent is not None and indent < item_indent:
+            _flush_raw_item(cur_raw_lines, item_indent)
+            cur_raw_lines = []
+            item_indent = None
+            in_proxies = False
             continue
-        if cur_block is not None and ":" in s:
-            k, v = s.split(":", 1)
-            k_s, v_s = k.strip(), v.strip()
-            if indent <= 4:
-                if not v_s:
-                    cur_sub_key = k_s
-                    cur_block[k_s] = {}
-                else:
-                    cur_sub_key = None
-                    cur_block[k_s] = _parse_yaml_scalar(v_s)
-            elif cur_sub_key and isinstance(cur_block.get(cur_sub_key), dict):
-                if v_s:
-                    cur_block[cur_sub_key][k_s] = _parse_yaml_scalar(v_s)
-    if cur_block:
-        _flush_block(cur_block)
+
+        if cur_raw_lines:
+            cur_raw_lines.append(line)
+
+    if cur_raw_lines:
+        _flush_raw_item(cur_raw_lines, item_indent)
     return out
 
 
+def deduplicate_proxy_pairs(pairs) -> list:
+    """Preserves first-seen proxy definition order while guaranteeing 100% unique proxy names for Mihomo."""
+    seen = set()
+    deduped = []
+    for nm, yblock in pairs:
+        key = str(nm or "").strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        deduped.append((key, yblock))
+    return deduped
+
+
 def _has_local_velocore_available() -> bool:
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(0.35)
-    try:
-        s.connect((LH, 30808))
-        return True
-    except Exception:
-        pass
-    finally:
-        s.close()
-    local_app = os.environ.get("LOCALAPPDATA", "")
-    for cand in (
-        os.path.join(PANEL_DIR, "velocore.exe"),
-        os.path.join(local_app, "v2rayN", "bin", "velocore", "velocore.exe") if local_app else "",
-        r"C:\Program Files\v2rayN\bin\velocore\velocore.exe",
-        r"D:\v2rayN\bin\velocore\velocore.exe",
-    ):
-        if cand and os.path.isfile(cand):
+    for p in (30808, 30813):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.3)
+        try:
+            s.connect((LH, p))
             return True
+        except Exception:
+            pass
+        finally:
+            s.close()
+    if os.path.isfile(os.path.join(PANEL_DIR, "headless_velocore_loopback.conf")) and os.path.isfile(os.path.join(PANEL_DIR, "velocore.exe")):
+        return True
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    for v2_root in (
+        os.path.join(local_app, "v2rayN") if local_app else "",
+        r"C:\Program Files\v2rayN",
+        r"D:\v2rayN",
+    ):
+        if v2_root:
+            v_exe = os.path.join(v2_root, "bin", "velocore", "velocore.exe")
+            v_nodes = os.path.join(v2_root, "binConfigs", "velo-nodes.conf")
+            if os.path.isfile(v_exe) and os.path.isfile(v_nodes) and os.path.getsize(v_nodes) > 0:
+                return True
     return False
 
 
@@ -472,11 +553,10 @@ def build_workhorse_nodes(cv_dir: str, prof_info: dict):
     extra_names = []
 
     candidate_items = list(prof_info.get("other_remote_items") or [])
-    # Single-subscription friend fallback: when no VeloCore and no second subscription exist, extract clean daily nodes from primary subscription!
+    # Single-subscription friend fallback: extract strictly qualified US 1x nodes (NEVER cross-region HK/SG/JP backfill!)
     if (not candidate_items) and (not nodes) and prof_info.get("resi_item"):
         candidate_items = [prof_info["resi_item"]]
 
-    fallback_non_us_candidates = []
     for it in candidate_items:
         yp = os.path.join(cv_dir, "profiles", it["file"])
         if not os.path.isfile(yp):
@@ -486,18 +566,7 @@ def build_workhorse_nodes(cv_dir: str, prof_info: dict):
         for nm, yline in extract_inline_proxy_lines(raw):
             if nm in known_names:
                 continue
-            if BAD_MULT_RE.search(nm) or POISONED_NODE_RE.search(nm):
-                continue
-            if (not RESI_RE.search(nm)) and (not NON_US_RE.search(nm)) and US_RE.search(nm):
-                known_names.add(nm)
-                extra_names.append(nm)
-                extra_yaml_lines.append(yline)
-            elif not nodes:
-                fallback_non_us_candidates.append((nm, yline))
-
-    if (not nodes) and (not extra_names) and fallback_non_us_candidates:
-        for nm, yline in fallback_non_us_candidates:
-            if nm not in known_names:
+            if (not RESI_RE.search(nm)) and is_qualified_1x_us_proxy_name(nm):
                 known_names.add(nm)
                 extra_names.append(nm)
                 extra_yaml_lines.append(yline)
@@ -739,13 +808,88 @@ def upgrade_headless_netguard() -> bool:
     return True
 
 
+def _discover_verge_mihomo_exe() -> str:
+    if os.name != "nt":
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+            val, _ = winreg.QueryValueEx(k, "Clash Verge")
+            cv_exe = str(val or "").strip().strip('"')
+            if cv_exe:
+                cand_reg = os.path.join(os.path.dirname(cv_exe), "verge-mihomo.exe")
+                if os.path.isfile(cand_reg):
+                    return cand_reg
+    except Exception:
+        pass
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+    cands = [
+        os.path.join(prog_files, "Clash Verge", "verge-mihomo.exe"),
+        os.path.join(local_app, "Programs", "Clash Verge", "verge-mihomo.exe") if local_app else "",
+    ]
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    try:
+        ps_q = "foreach ($n in @('clash-verge','verge-mihomo')) { $p = (Get-Process -Name $n -ErrorAction SilentlyContinue | Select-Object -First 1).Path; if ($p) { Join-Path (Split-Path -Parent $p) 'verge-mihomo.exe'; break } }"
+        p_out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_q],
+            capture_output=True,
+            text=True,
+            errors="ignore",
+            creationflags=CREATE_NO_WINDOW,
+            timeout=4,
+        ).stdout.strip()
+        if p_out and os.path.isfile(p_out):
+            return p_out
+    except Exception:
+        pass
+    return ""
+
+
+def preflight_validate_mihomo_yaml(yaml_text: str, cv_dir: str) -> tuple:
+    """Validates generated clash-verge.yaml with `verge-mihomo.exe -t` when binary & geodata exist in cv_dir."""
+    mihomo_exe = _discover_verge_mihomo_exe()
+    if not mihomo_exe or not os.path.isdir(cv_dir):
+        return True, "SKIPPED_NO_BINARY"
+    has_geodata = any(
+        os.path.isfile(os.path.join(cv_dir, gf))
+        for gf in ("geosite.dat", "Country.mmdb", "geoip.metadb", "geoip.dat")
+    )
+    if not has_geodata:
+        return True, "SKIPPED_NO_GEODATA"
+    tmp_cfg = os.path.join(cv_dir, f".nenexu_stage2_preflight_{os.getpid()}.yaml")
+    try:
+        with open(tmp_cfg, "w", encoding="utf-8") as wf:
+            wf.write(yaml_text)
+        res = subprocess.run(
+            [mihomo_exe, "-d", cv_dir, "-t", "-f", tmp_cfg],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=CREATE_NO_WINDOW,
+            timeout=10,
+        )
+        combined = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+        return (res.returncode == 0), combined
+    except Exception as e:
+        return False, str(e)
+    finally:
+        try:
+            if os.path.isfile(tmp_cfg):
+                os.remove(tmp_cfg)
+        except Exception:
+            pass
+
+
 def main():
     cv_dir = resolve_cv_dir()
     if not os.path.isdir(cv_dir):
         if upgrade_headless_netguard():
             return
-        print("SKIP: Clash Verge config directory not found:", cv_dir)
-        return
+        print("ABORT: Clash Verge config directory not found:", cv_dir, file=sys.stderr)
+        raise SystemExit(2)
 
     homelab = load_json_opt(os.path.join(PANEL_DIR, "local_homelab.json"), {})
     enable_hl = bool(homelab.get("enable_cn_homelab", False))
@@ -753,14 +897,14 @@ def main():
     prof_info = parse_clash_verge_profiles(cv_dir)
     resi_item = prof_info.get("resi_item")
     if not resi_item:
-        print("SKIP: No remote subscription profile found in Clash Verge profiles.yaml yet.")
-        return
+        print("ABORT: No remote subscription profile found in Clash Verge profiles.yaml yet.", file=sys.stderr)
+        raise SystemExit(2)
 
     resi_yaml_path = os.path.join(cv_dir, "profiles", resi_item["file"])
     rt_path = os.path.join(cv_dir, "clash-verge.yaml")
     if not os.path.isfile(resi_yaml_path) or not os.path.isfile(rt_path):
-        print("SKIP: Missing profile or clash-verge.yaml:", resi_yaml_path)
-        return
+        print("ABORT: Missing profile or clash-verge.yaml:", resi_yaml_path, file=sys.stderr)
+        raise SystemExit(2)
 
     workhorse_nodes, extra_wh_names, extra_wh_yaml_lines = build_workhorse_nodes(cv_dir, prof_info)
     raw_backup_resi = load_json_opt(os.path.join(PANEL_DIR, "backup_residential_nodes.json"), [])
@@ -1163,16 +1307,46 @@ def main():
         "MATCH,US-Workhorse",
     ])
 
+    resi_raw = _read_utf8(resi_yaml_path)
+    rt_raw = _read_utf8(rt_path)
+
+    resi_pairs = deduplicate_proxy_pairs(extract_inline_proxy_lines(resi_raw))
+    dedicated_att_pairs = [
+        (nm, yl) for nm, yl in resi_pairs
+        if RESI_RE.search(nm) and (not NON_US_RE.search(nm)) and (not POISONED_NODE_RE.search(nm))
+    ]
+    us_1x_from_primary = [(nm, yl) for nm, yl in resi_pairs if is_qualified_1x_us_proxy_name(nm)]
+    att_pairs = dedicated_att_pairs or us_1x_from_primary
+    backup_resi_pairs = [(p["name"], "  - " + json.dumps(p, ensure_ascii=False)) for p in backup_resi_nodes]
+    att_names = list(dict.fromkeys([nm for nm, _ in att_pairs] + backup_resi_names))
+
+    wh_node_pairs = [(p["name"], "  - " + json.dumps(p, ensure_ascii=False)) for p in workhorse_nodes]
+    extra_wh_pairs = list(zip(extra_wh_names, extra_wh_yaml_lines))
+    wh_names = list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names))
+    if not wh_names:
+        wh_names = list(att_names)
+    if not wh_names:
+        print("ABORT: No qualified US 1x or US residential proxy nodes discovered in Clash Verge profiles; preserving existing Script.js and runtime config.", file=sys.stderr)
+        raise SystemExit(2)
+    if not att_names:
+        att_names = list(wh_names)
+
     injected_proxies = [*backup_resi_nodes, *workhorse_nodes, *extra_proxies]
-    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.4.29 (Auto-compiled for local Clash Verge profile)
+    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.5.1 (Auto-compiled for local Clash Verge profile)
 function main(config, profileName) {{
   const injectedProxies = {json.dumps(injected_proxies, ensure_ascii=False, indent=2)};
   const backupResiNames = {json.dumps(backup_resi_names, ensure_ascii=False)};
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
+  const usRegex = /美国|\\bUS\\b|United States/i;
+  const nonUsRegex = /香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\\bHK\\b|\\bSG\\b|\\bTW\\b|\\bJP\\b|\\bKR\\b/i;
+  const badMultRegex = /(?:[2-9]|\\d{{2,}})(?:\\.\\d+)?\\s*(?:x|倍)|1\\.[1-9]\\d*\\s*(?:x|倍)|高倍率|倍率/i;
+  const poisonedRegex = /1060sk|1061sk|100\\d优化|101\\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生/i;
   const origProxies = (Array.isArray(config.proxies) ? config.proxies : [])
     .filter(p => p && p.name && !p.name.startsWith("NENEXU-Residential") && !p.name.startsWith("NENEXU-Quota"));
-  const attNodes = origProxies.filter(p => resiRegex.test(p.name)).map(p => p.name);
-  const attFallbackList = Array.from(new Set([...(attNodes.length > 0 ? attNodes : origProxies.map(p => p.name)), ...backupResiNames]));
+  const attNodes = origProxies.filter(p => resiRegex.test(p.name) && !nonUsRegex.test(p.name) && !poisonedRegex.test(p.name)).map(p => p.name);
+  const us1xOrigNodes = origProxies.filter(p => usRegex.test(p.name) && !nonUsRegex.test(p.name) && !badMultRegex.test(p.name) && !poisonedRegex.test(p.name)).map(p => p.name);
+  const attFallbackList = Array.from(new Set([...(attNodes.length > 0 ? attNodes : us1xOrigNodes), ...backupResiNames]));
+  const safeAttList = attFallbackList.length > 0 ? attFallbackList : ["REJECT"];
 
   const existingNames = new Set(origProxies.map(p => p.name));
   for (const ipx of injectedProxies) {{
@@ -1209,21 +1383,21 @@ function main(config, profileName) {{
     config.dns["default-nameserver"] = ["119.29.29.29", "223.5.5.5"];
     config.dns["proxy-server-nameserver"] = ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"];
     config.dns["nameserver"] = ["119.29.29.29", "223.5.5.5", "https://doh.pub/dns-query"];
-    config.dns["nameserver-policy"] = Object.assign({{}}, config.dns["nameserver-policy"] || {{}}, {json.dumps(ns_policy, ensure_ascii=False)});
+    config.dns["nameserver-policy"] = Object.assign({{}}, config["nameserver-policy"] || config.dns["nameserver-policy"] || {{}}, {json.dumps(ns_policy, ensure_ascii=False)});
   }}
 
   const whNames = {json.dumps(list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names)), ensure_ascii=False)};
-  const safeWhNames = whNames.length > 0 ? whNames : attFallbackList;
+  const safeWhNames = whNames.length > 0 ? whNames : safeAttList;
   const primaryResiExpired = {'true' if primary_resi_expired else 'false'};
-  const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || safeWhNames.length > 0)) ? backupResiNames : attFallbackList;
+  const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || safeWhNames.length > 0)) ? backupResiNames : safeAttList;
   const museUsFallback = Array.from(new Set([...museActiveResi, "US-Workhorse-Auto"]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
-    {{ name: "ATT-Residential", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: attFallbackList }},
+    {{ name: "ATT-Residential", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: safeAttList }},
     {{ name: "Muse-US-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 120, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: museUsFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...safeWhNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: safeWhNames }},
-    {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
+    {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 120, lazy: true, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
     {{ name: "HK-Finance-Lock", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Mainland-Geo", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
@@ -1237,13 +1411,6 @@ function main(config, profileName) {{
   return config;
 }}
 """
-    prof_dir = os.path.join(cv_dir, "profiles")
-    os.makedirs(prof_dir, exist_ok=True)
-    for sc_file in prof_info.get("script_files") or ["Script.js"]:
-        open(os.path.join(prof_dir, sc_file), "w", encoding="utf-8").write(js_code)
-
-    resi_raw = open(resi_yaml_path, "r", encoding="utf-8", errors="replace").read()
-    rt_raw = open(rt_path, "r", encoding="utf-8", errors="replace").read()
 
     pipe_m = re.search(r"(?m)^external-controller-pipe:\s*(.+)$", rt_raw)
     ec_m = re.search(r"(?m)^external-controller:\s*['\"]?([0-9.:]*)['\"]?$", rt_raw)
@@ -1288,26 +1455,19 @@ function main(config, profileName) {{
     except Exception:
         pass
 
-    resi_pairs = extract_inline_proxy_lines(resi_raw)
-    att_pairs = [(nm, yl) for nm, yl in resi_pairs if RESI_RE.search(nm)] or resi_pairs
-    backup_resi_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in backup_resi_nodes]
-    att_names = list(dict.fromkeys([nm for nm, _ in att_pairs] + backup_resi_names))
-    att_lines = [yl for _, yl in att_pairs] + backup_resi_lines
-
-    wh_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in workhorse_nodes] + extra_wh_yaml_lines
-    wh_names = list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names))
-    if not wh_names:
-        wh_names = list(att_names)
-    if not wh_names:
-        print("ABORT: No valid proxy nodes discovered in Clash Verge profiles; preserving existing runtime config.")
-        return
-    if not att_names:
-        att_names = list(wh_names)
     if primary_resi_expired and (backup_resi_names or wh_names):
         muse_us_names = list(dict.fromkeys([*backup_resi_names, "US-Workhorse-Auto"]))
     else:
         muse_us_names = list(dict.fromkeys([*att_names, "US-Workhorse-Auto"]))
-    ex_px_lines = ["  - " + json.dumps(p, ensure_ascii=False) for p in extra_proxies]
+    ex_px_pairs = [(p["name"], "  - " + json.dumps(p, ensure_ascii=False)) for p in extra_proxies]
+    deduped_all_proxies = deduplicate_proxy_pairs([
+        *ex_px_pairs,
+        *att_pairs,
+        *backup_resi_pairs,
+        *wh_node_pairs,
+        *extra_wh_pairs,
+    ])
+    deduped_proxy_lines = [yl for _, yl in deduped_all_proxies]
     ex_grp_yaml = ""
     for eg in extra_groups:
         ex_grp_yaml += (
@@ -1331,7 +1491,7 @@ function main(config, profileName) {{
     rules_yaml = "\n".join(f'  - "{r}"' for r in rules_list)
     ec_line = f"external-controller: '{ec_http}'" if ec_http else "external-controller: ''"
 
-    rt_yaml = f"""# Generated by NENEXU v2.4.8 Universal 3-Lane SSOT Compiler
+    rt_yaml = f"""# Generated by NENEXU v2.5.1 Universal 3-Lane SSOT Compiler
 mode: rule
 mixed-port: {mixed_port}
 allow-lan: false
@@ -1390,7 +1550,7 @@ listeners:
   nameserver-policy:
 {ns_pol_yaml}
 proxies:
-{chr(10).join([*ex_px_lines, *att_lines, *wh_lines])}
+{chr(10).join(deduped_proxy_lines)}
 proxy-groups:
   - name: Proxy
     type: select
@@ -1425,8 +1585,8 @@ proxy-groups:
   - name: Global-Direct-First
     type: fallback
     url: https://www.youtube.com/generate_204
-    interval: 60
-    lazy: false
+    interval: 120
+    lazy: true
     proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)}
   - name: HK-Finance-Lock
     type: fallback
@@ -1464,21 +1624,31 @@ proxy-groups:
 rules:
 {rules_yaml}
 """
-    open(rt_path, "w", encoding="utf-8").write(rt_yaml)
+    pf_ok, pf_msg = preflight_validate_mihomo_yaml(rt_yaml, cv_dir)
+    if not pf_ok:
+        print(f"ABORT: Mihomo preflight validation (-t) rejected generated configuration:\n{pf_msg}", file=sys.stderr)
+        raise SystemExit(3)
+
+    prof_dir = os.path.join(cv_dir, "profiles")
+    os.makedirs(prof_dir, exist_ok=True)
+    for sc_file in prof_info.get("script_files") or ["Script.js"]:
+        _write_utf8(os.path.join(prof_dir, sc_file), js_code)
+
+    _write_utf8(rt_path, rt_yaml)
 
     # Auto-harden Clash Verge top-level config.yaml (stack: gvisor, ipv6: false) & profiles.yaml (update_interval >= 1440)
     # so fresh installs & friends never suffer Windows Public-firewall mixed-stack TUN blackholes or hourly reload churn.
     try:
         cv_cfg_path = os.path.join(cv_dir, "config.yaml")
         if os.path.isfile(cv_cfg_path):
-            c_txt = open(cv_cfg_path, "r", encoding="utf-8", errors="replace").read()
+            c_txt = _read_utf8(cv_cfg_path)
             c_new = re.sub(r"(?m)^(\s*stack:\s*)(?:mixed|system)\s*$", r"\1gvisor", c_txt, flags=re.I)
             c_new = re.sub(r"(?m)^ipv6:\s*true\s*$", "ipv6: false", c_new, flags=re.I)
             if c_new != c_txt:
-                open(cv_cfg_path, "w", encoding="utf-8").write(c_new)
+                _write_utf8(cv_cfg_path, c_new)
         cv_prof_path = os.path.join(cv_dir, "profiles.yaml")
         if os.path.isfile(cv_prof_path):
-            p_txt = open(cv_prof_path, "r", encoding="utf-8", errors="replace").read()
+            p_txt = _read_utf8(cv_prof_path)
             p_new = re.sub(
                 r"(?m)^(\s*update_interval:\s*)(\d+)\s*$",
                 lambda m: f"{m.group(1)}1440" if 0 < int(m.group(2)) < 720 else m.group(0),
@@ -1487,14 +1657,21 @@ rules:
             if primary_resi_expired:
                 p_new = re.sub(r"(?m)^(\s*allow_auto_update:\s*)true\s*$", r"\1false", p_new, flags=re.I)
             if p_new != p_txt:
-                open(cv_prof_path, "w", encoding="utf-8").write(p_new)
+                _write_utf8(cv_prof_path, p_new)
     except Exception:
         pass
 
     resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"payload": rt_yaml}).encode("utf-8"))
+    first_hdr = resp.splitlines()[0] if resp else "NO_ACTIVE_CONTROLLER"
+    print("HOT_RELOAD_RESP:", first_hdr)
+    if resp and first_hdr.startswith("HTTP/"):
+        m_st = re.search(r"^HTTP/\d+(?:\.\d+)?\s+(\d{3})\b", first_hdr)
+        if m_st and int(m_st.group(1)) not in (200, 204):
+            _write_utf8(rt_path, rt_raw)
+            print(f"ABORT: Mihomo controller rejected hot-reload ({first_hdr}); rolled back clash-verge.yaml.", file=sys.stderr)
+            raise SystemExit(4)
     mihomo_control_call("POST", "/cache/fakeip/flush", secret, ec_http)
     mihomo_control_call("POST", "/cache/dns/flush", secret, ec_http)
-    print("HOT_RELOAD_RESP:", resp.splitlines()[0] if resp else "NO_ACTIVE_CONTROLLER")
     time.sleep(0.5)
     try:
         raw_conns = mihomo_control_call("GET", "/connections", secret, ec_http)
@@ -1519,12 +1696,9 @@ rules:
     if prev_dy_choice in dy_select_proxies:
         mihomo_control_call("PUT", "/proxies/Douyin-Video", secret, ec_http, json.dumps({"name": prev_dy_choice}).encode("utf-8"))
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
-    # Immediately warm fallback groups so cold reload never leaves a 60s window on unprobed fallback index
+    # Immediately warm active non-lazy fallback groups so cold reload never leaves a 60s window on unprobed fallback index
     for fb_grp, fb_url in (
         ("US-Workhorse-Auto", "https://cp.cloudflare.com/generate_204"),
-        ("Muse-US-Auto", "https://cp.cloudflare.com/generate_204"),
-        ("ATT-Residential", "https://cp.cloudflare.com/generate_204"),
-        ("Global-Direct-First", "https://www.youtube.com/generate_204"),
         ("HK-Finance-Lock", "https://www.gstatic.com/generate_204"),
         ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),
         ("CN-UU-FastPath", "http://connect.rom.miui.com/generate_204"),

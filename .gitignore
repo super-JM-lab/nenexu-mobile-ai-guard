@@ -29,6 +29,10 @@ pc-guard/local_*.json
 pc-guard/local_*.conf
 pc-guard/us_workhorse_nodes.json
 pc-guard/pc_lane_ledger.json
+pc-guard/.last_applied_stage2_ver
+pc-guard/build-manifest.json
+*network_blackbox*.jsonl
+*.tmp
 *同步平板*.cmd
 .env
 __pycache__/

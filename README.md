@@ -4,7 +4,7 @@
 
 ## 一、v2.7.9 核心能力（LLM Council 10-Agent 终审 · 朋友共创 100% 脱敏通用版）
 
-- **电脑端 `pc-guard v2.5.0` 与移动端 `Mobile V5.11` 三层 AI 隔离闭环（同时原生兼容「仅单份普通 Clash Verge 订阅且无 VeloCore」的朋友极简装机）**：
+- **电脑端 `pc-guard v2.5.1` 与移动端 `Mobile V5.11` 三层 AI 隔离闭环（同时原生兼容「仅单份普通 Clash Verge 订阅且无 VeloCore」的朋友极简装机）**：
   - **三层 AI 风险分级与容灾解耦（`v2.7.9` 实现 Claude 宁断勿污 + Meta Muse 到期平滑容灾）**：
     - **第 1A 层 · `Claude` 严格静态住宅铁锁（`ATT-Residential` / `🇺🇸 AI 纯净住宅铁锁仓` · 宁断勿污 Fail-Closed）**：仅将严查机房/共享 IP 的 `Claude`（桌面端 `Claude.exe`/`claude.exe`、`:7898` 专窗、Android `com.anthropic.claude` 及 `claude.ai` / `anthropic.com` + `#ATT-Residential` DoH）独占绑定在纯净静态住宅节点，**物理剔除一切普通美区大流量节点回退**——一旦静态住宅到期或掉线，内核与 `:7898` 门禁双重阻断连接，绝不偷切普通共享 IP 污染付费账号；
     - **第 1B 层 · `Meta Muse` 智能美区容灾（`Muse-US-Auto` / `🎭 Muse 美区智能容灾`）**：将 `Meta Muse` 全端（网页 `muse.ai`、核心后端 `hatch-api.meta.ai`、微软商店 Windows 原生版 `Facebook.Muse` / `Muse.Root.exe` 全进程族、Android `com.facebook.aura` 及 Meta 登录授权网关 `auth.meta.com` / `accountscenter.meta.com` / `graph.meta.com` / `ai.meta.com` + `#Muse-US-Auto` DoH）放入独立容灾组——住宅有效期内优先走静态住宅，住宅到期停机后自动无感切入大流量真美区主力池继续畅玩，互不牵连；
@@ -30,7 +30,7 @@
 
 ```text
 ├── 一键安装流量管家.cmd                      # 【朋友/新电脑零命令行入口】双击自动 git pull + 部署三车道规则 + 编译桌面看板
-├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.4.16（通用脱敏内核 + 七日世界独立切服）
+├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.5.1（通用脱敏内核 + 七日世界独立切服）
 │   ├── NenexuQuotaApp.cs                   # 高分屏自适应 WPF 看板源码（三车道防漏栏 + 底栏独立七日世界双态切服按钮）
 │   ├── stage2_deploy_and_cutover.py        # 自适应三车道规则、OnceHuman-Region 与 :7898 顶层防漏编译器
 │   ├── Patrol-QuotaGuard.py                # 流量对账 + 美区 1x 智能筛选高惯性容灾 + 动态住宅出口门禁校验
@@ -39,15 +39,16 @@
 │   └── local_homelab.example.json          # 可选私人 Tailscale/NAS 内网加速钩子模板（默认关闭，不干扰朋友局域网）
 ├── config/
 │   ├── NENEXU-PC-ClashVerge-StopBleed.js   # 【电脑端通用扩展脚本】零私密信息版分流与防偷跑脚本
-│   └── NENEXU-3Lane-Template.yaml          # 【手机/平板端 V5.7】全域差旅多车道隔离配置模板（100% 脱敏公开版）
-├── vpnguard/                               # 【安卓手机/平板端】NENEXU 专线守卫 v2.3.1 源码（三页签差旅座舱）
+│   └── NENEXU-3Lane-Template.yaml          # 【手机/平板端 V5.11】全域差旅多车道隔离配置模板（100% 脱敏公开版）
+├── vpnguard/                               # 【安卓手机/平板端】NENEXU 专线守卫 v2.3.11 源码（三页签差旅座舱）
 └── scripts/
     └── auto_deploy_android.py              # 【手机/平板端】ADB 一键装机与真机跑流闭环验收脚本
 ```
 
 ## 三、朋友 / 新电脑零命令行 30 秒上手步骤
 
-1. 先在电脑上打开 **Clash Verge Rev**（支持：① 导入单份普通机场订阅直接使用，无需额外安装 `v2rayN` / `VeloCore`；或 ② 同时导入静态住宅订阅 + 日常大流量订阅 / 本机 `v2rayN` 双轨隔离）；
+0. 前置环境：Windows 10 / 11，已安装 **Python 3.10+**（仅使用 Python 标准库与系统内置 `.NET Framework 4`，零第三方 `pip` 依赖）与 **Clash Verge Rev**；
+1. 先在电脑上打开 **Clash Verge Rev**（支持：① 导入单份含美区 1x 节点的普通机场订阅直接使用，无需额外安装 `v2rayN` / `VeloCore`；或 ② 同时导入静态住宅订阅 + 日常大流量订阅 / 本机 `v2rayN` 双轨隔离）；
 2. 下载或克隆本仓库后，直接双击根目录的 **`一键安装流量管家.cmd`**；
 3. 桌面上会自动生成 **`NENEXU 200G流量管家`** 图标（支持全局快捷键 `Ctrl+Alt+Q`）并弹出看板：
    - 日常直接保持默认的 **`🤖 智能推荐美区防断联池`** 即可（0 扣 200G 住宅额度，掉线自动切下一美区 1x 节点，平时锁死不乱跳）；
@@ -63,8 +64,8 @@
    - **槽位 3（可选 · 港区/金融可信出口）**：用于加密交易所与港银 App 固定可信家宽出口（若无独立家宽可留空回退受信任港区节点）；
    - **槽位 4（可选 · 回国纯净出口）**：用于海外/港区刷网页版小红书防强制跳 `rednote.com`；
    - **槽位 5（可选 · 组网内网与 NAS）**：`local_homelab.json`（复制自 `pc-guard/local_homelab.example.json`）与移动端 `type: tailscale` AuthKey（若使用内嵌 `tsnet`，**严禁**对配置下发 `profile-update-interval` 定时热重载响应头，切换配置后必须冷重启 Clash Meta 进程防止 `magicsock` 句柄泄漏）。
-2. **移动端（Clash Meta for Android + `VPNGuard v2.3.1`）装机铁律**：
-   - 保持 `tun.mtu: 1360`、系统 `Private DNS = off`、CMFA 客户端 `HttpProxy (系统代理) = 关闭`、`绕过私有网络 = 开启`，并停用独立 Tailscale App 避免双隧道抢路由；
+2. **移动端（Clash Meta for Android + `VPNGuard v2.3.11`）装机铁律**：
+   - 保持 `tun.mtu: 1280`、系统 `Private DNS = off`、CMFA 客户端 `HttpProxy (系统代理) = 关闭`、`绕过私有网络 = 开启`，并停用独立 Tailscale App 避免双隧道抢路由；
    - 核心 `fallback` 策略组必须保持 `lazy: false` 主动探活，避免冷启动前 3 秒首跳回退 `DIRECT`；
    - 若遇到强制检测 `TRANSPORT_VPN` 标记的相机或游戏交易 App，在 CMFA 客户端 `设置 -> 网络 -> 访问控制模式 -> 黑名单模式` 中勾选对应包名并重连一次开关。
 3. **9 项冷启动必过验收清单**：
@@ -76,7 +77,7 @@
    - 本地直连探针（如 `api.bilibili.com/x/web-interface/zone`）显示当前真实本地运营商出口；
    - 酒店认证页 Rule 0 探针（`connectivitycheck.gstatic.com/generate_204` 或厂商探针）直连返回 `HTTP 204`；
    - 组网内网/NAS 接口（如有配置槽位 5）直通返回 `HTTP 200`；
-   - `VPNGuard v2.3.1` 顶部状态栏显示绿色 `V5.7 全域守护`，且无双重代理或悬浮窗未授权告警。
+   - `VPNGuard v2.3.11` 顶部状态栏显示绿色 `V5.11 全域守护`，且无双重代理或悬浮窗未授权告警。
 ## 五、Windows 端排障避坑（Microsoft Store / NCSI 地球图标 / Clash Verge TUN / Tailscale）
 
 在 `v2.4.27` 之外，实测 Windows 终端排查还容易遇到以下 4 个底层环境问题（均为本地系统配置，不含任何节点敏感信息）：

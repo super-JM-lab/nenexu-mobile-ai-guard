@@ -128,6 +128,24 @@ def main():
     subprocess.run(["taskkill", "/F", "/IM", "NENEXU流量管家.exe"], capture_output=True)
 
     print("2. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
+    ver_file = os.path.join(BASE_DIR, "VERSION")
+    pc_ver = "2.5.1"
+    if os.path.isfile(ver_file):
+        try:
+            v_txt = open(ver_file, encoding="utf-8").read().strip()
+            if v_txt:
+                pc_ver = v_txt
+        except Exception:
+            pass
+    asm_cs = os.path.join(BUILD_DIR, "_AssemblyVersionInfo.cs")
+    with open(asm_cs, "w", encoding="utf-8") as af:
+        af.write(
+            "using System.Reflection;\n"
+            '[assembly: AssemblyTitle("NENEXU QuotaGuard")]\n'
+            '[assembly: AssemblyProduct("NENEXU QuotaGuard")]\n'
+            f'[assembly: AssemblyVersion("{pc_ver}.0")]\n'
+            f'[assembly: AssemblyFileVersion("{pc_ver}.0")]\n'
+        )
     cmd = [
         csc,
         "/nologo",
@@ -147,22 +165,29 @@ def main():
         "/r:PresentationFramework.dll",
         CS_FILE,
         os.path.join(BASE_DIR, "ReleaseBusUpdater.cs"),
+        asm_cs,
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    finally:
+        try:
+            if os.path.isfile(asm_cs):
+                os.remove(asm_cs)
+        except Exception:
+            pass
     if res.returncode != 0:
         print(res.stdout)
         print(res.stderr, file=sys.stderr)
         raise SystemExit(res.returncode)
     root_exe = os.path.join(BASE_DIR, "NENEXU流量管家.exe")
-    try:
-        shutil.copy2(EXE_FILE, root_exe)
-    except Exception:
-        pass
-    print("   -> Built:", EXE_FILE, f"({os.path.getsize(EXE_FILE)} bytes)")
+    shutil.copy2(EXE_FILE, root_exe)
+    print("   -> Built:", EXE_FILE, f"({os.path.getsize(EXE_FILE)} bytes, PE v{pc_ver}.0)")
 
     if (not args.skip_stage2) and os.path.isfile(STAGE2_PY):
         print("3. Deploying 3-Lane Claude :7898 Top-Lock & US-AI Auto-Failover rules to Clash Verge...")
         subprocess.run([sys.executable, STAGE2_PY], cwd=BASE_DIR, check=True)
+        with open(os.path.join(BASE_DIR, ".last_applied_stage2_ver"), "w", encoding="utf-8") as sf:
+            sf.write(pc_ver)
 
     print("4. Collecting initial live traffic & 200G pool snapshot...")
     subprocess.run([sys.executable, PATROL_PY, "--force-quota"], check=True)
@@ -175,6 +200,7 @@ def main():
 
     print("6. Creating Desktop & Start Menu shortcuts (Ctrl+Alt+Q)...")
     ps_shortcut = f"""
+$ErrorActionPreference = 'Stop'
 $ws = New-Object -ComObject WScript.Shell
 $desk = [Environment]::GetFolderPath('Desktop')
 $smenu = [Environment]::GetFolderPath('StartMenu')
@@ -190,26 +216,28 @@ foreach ($dir in @($desk, $smenu)) {{
   }}
 }}
 """
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps_shortcut], capture_output=True)
+    r_sc = subprocess.run(["powershell", "-NoProfile", "-Command", ps_shortcut], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r_sc.returncode != 0:
+        raise SystemExit("ERROR: Failed to create desktop/start-menu shortcuts: " + (r_sc.stderr or r_sc.stdout))
 
     print("7. Registering AtLogOn + 2-min silent patrol task & HKCU Run BootGuard daemon...")
     ps_task = f"""
+$ErrorActionPreference = 'Stop'
 $act = New-ScheduledTaskAction -Execute '{runner}' -Argument '"{PATROL_PY}"' -WorkingDirectory '{BASE_DIR}'
 $trLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $trRep = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'NENEXU-QuotaLedger-Patrol' -Action $act -Trigger @($trLogon, $trRep) -Settings $settings -Force | Out-Null
 """
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps_task], capture_output=True)
+    r_tk = subprocess.run(["powershell", "-NoProfile", "-Command", ps_task], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r_tk.returncode != 0:
+        raise SystemExit("ERROR: Failed to register NENEXU-QuotaLedger-Patrol scheduled task: " + (r_tk.stderr or r_tk.stdout))
 
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
-            winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, f'"{runner}" "{PATROL_PY}" --daemon')
-            winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{EXE_FILE}"')
-        subprocess.Popen([runner, PATROL_PY, "--daemon"], cwd=BASE_DIR, creationflags=0x08000000)
-    except Exception:
-        pass
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, f'"{runner}" "{PATROL_PY}" --daemon')
+        winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{EXE_FILE}"')
+    subprocess.Popen([runner, PATROL_PY, "--daemon"], cwd=BASE_DIR, creationflags=0x08000000)
 
     if not args.no_launch:
         print("8. Launching NENEXU流量管家.exe on desktop...")
