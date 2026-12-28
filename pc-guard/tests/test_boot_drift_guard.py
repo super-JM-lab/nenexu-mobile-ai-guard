@@ -928,6 +928,116 @@ class TestBootDriftGuard(unittest.TestCase):
             self.assertFalse(tun_r["ok"])
             self.assertFalse(tun_r["healed"])
 
+    def test_round8_gpt6_edge_cases_hk01_static_js_replay_dedup_and_manual_velo_sandbox(self):
+        import json
+        import shutil
+        import subprocess
+        s2_path = os.path.join(REPO_ROOT, "pc-guard", "stage2_deploy_and_cutover.py")
+        s2_spec = importlib.util.spec_from_file_location("stage2_deploy_and_cutover_r8", s2_path)
+        s2 = importlib.util.module_from_spec(s2_spec)
+        s2_spec.loader.exec_module(s2)
+
+        # 1) HK01-Static / SG02-Static / JP03-Static MUST NOT bypass word-boundary or backfill into US-Workhorse
+        for bad_nm in ("HK01-Static", "SG02-Static", "JP03-Static", "Static-ISP-01"):
+            self.assertFalse(s2.is_qualified_us_resi_proxy_name(bad_nm), bad_nm)
+            self.assertFalse(s2.is_qualified_1x_us_proxy_name(bad_nm), bad_nm)
+        for good_nm in ("US-Static-01", "美国住宅-Static", "AT&T-Residential-01", "resip-clean-01"):
+            self.assertTrue(s2.is_qualified_us_resi_proxy_name(good_nm), good_nm)
+
+        with tempfile.TemporaryDirectory() as td_hks:
+            prof_hks = os.path.join(td_hks, "profiles")
+            os.makedirs(prof_hks, exist_ok=True)
+            with open(os.path.join(td_hks, "profiles.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("current: u_hks\nitems:\n- uid: u_hks\n  type: remote\n  name: HkStatic\n  file: hks.yaml\n")
+            with open(os.path.join(prof_hks, "hks.yaml"), "w", encoding="utf-8") as wf:
+                wf.write(
+                    "proxies:\n"
+                    "  - { name: HK01-Static, type: trojan, server: 198.51.100.61, port: 443, password: p1 }\n"
+                    "  - { name: SG02-Static, type: trojan, server: 198.51.100.62, port: 443, password: p2 }\n"
+                    "  - { name: JP03-Static, type: trojan, server: 198.51.100.63, port: 443, password: p3 }\n"
+                )
+            sent_js = "// SENTINEL_R8_JS"
+            sent_rt = "# SENTINEL_R8_RT\nmixed-port: 7897\n"
+            with open(os.path.join(prof_hks, "Script.js"), "w", encoding="utf-8") as wf:
+                wf.write(sent_js)
+            with open(os.path.join(td_hks, "clash-verge.yaml"), "w", encoding="utf-8") as wf:
+                wf.write(sent_rt)
+            with mock.patch.object(s2, "PANEL_DIR", td_hks), \
+                 mock.patch.object(s2, "resolve_cv_dir", return_value=td_hks), \
+                 mock.patch.object(s2, "_has_local_velocore_available", return_value=False), \
+                 mock.patch.object(s2, "mihomo_control_call", return_value=""):
+                with self.assertRaises(SystemExit) as ctx_hks:
+                    s2.main()
+                self.assertEqual(ctx_hks.exception.code, 2)
+            with open(os.path.join(prof_hks, "Script.js"), encoding="utf-8") as rf_j:
+                self.assertEqual(rf_j.read(), sent_js)
+            with open(os.path.join(td_hks, "clash-verge.yaml"), encoding="utf-8") as rf_y:
+                self.assertEqual(rf_y.read(), sent_rt)
+
+        # 2) Duplicate-named raw single subscription replayed through generated Script.js MUST deduplicate origProxies (0 duplicate names)
+        dup_sub = (
+            "proxies:\n"
+            "- name: US-LA-ZeroIndent-01\n"
+            "  type: trojan\n"
+            "  server: 198.51.100.11\n"
+            "  port: 443\n"
+            "  password: test-trojan-password-01\n"
+            "- name: US-LA-ZeroIndent-01\n"
+            "  type: socks5\n"
+            "  server: 198.51.100.55\n"
+            "  port: 8888\n"
+            "- { name: HK01-Static, type: socks5, server: 198.51.100.66, port: 1080 }\n"
+        )
+        with tempfile.TemporaryDirectory() as td_dup:
+            prof_dup = os.path.join(td_dup, "profiles")
+            os.makedirs(prof_dup, exist_ok=True)
+            with open(os.path.join(td_dup, "profiles.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("current: u_dup\nitems:\n- uid: u_dup\n  type: remote\n  name: DupSub\n  file: dup.yaml\n")
+            with open(os.path.join(prof_dup, "dup.yaml"), "w", encoding="utf-8") as wf:
+                wf.write(dup_sub)
+            with open(os.path.join(td_dup, "clash-verge.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("mixed-port: 7897\nsecret: s\nexternal-controller: ''\n")
+            with mock.patch.object(s2, "PANEL_DIR", td_dup), \
+                 mock.patch.object(s2, "resolve_cv_dir", return_value=td_dup), \
+                 mock.patch.object(s2, "_has_local_velocore_available", return_value=False), \
+                 mock.patch.object(s2, "mihomo_control_call", return_value=""), \
+                 mock.patch("os.name", "posix"):
+                s2.main()
+            node_bin = shutil.which("node")
+            if node_bin:
+                js_p = os.path.join(prof_dup, "Script.js")
+                runner = (
+                    "const fs=require('fs'); eval(fs.readFileSync(process.argv[1],'utf8'));"
+                    "const out=main({proxies:[{name:'US-LA-ZeroIndent-01',type:'trojan',server:'198.51.100.11',port:443,password:'p'},"
+                    "{name:'US-LA-ZeroIndent-01',type:'socks5',server:'198.51.100.55',port:8888},"
+                    "{name:'HK01-Static',type:'socks5',server:'198.51.100.66',port:1080}]},'friend');"
+                    "console.log(JSON.stringify({names:out.proxies.map(p=>p.name),att:out['proxy-groups'].find(g=>g.name==='ATT-Residential').proxies}));"
+                )
+                r_n = subprocess.run([node_bin, "-e", runner, js_p], capture_output=True, text=True, encoding="utf-8", timeout=8)
+                self.assertEqual(r_n.returncode, 0, r_n.stderr)
+                j_out = json.loads(r_n.stdout.strip())
+                self.assertEqual(j_out["names"].count("US-LA-ZeroIndent-01"), 1)
+                self.assertNotIn("HK01-Static", j_out["att"])
+
+        # 3) Strict ASN checks (reject AS54113 Fastly & RFC6996 private AS64512) + Zero-TOCTOU manual velo:: switch
+        self.assertFalse(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "AS54113 Fastly, Inc.", reject_datacenter=True))
+        self.assertFalse(self.mod.is_clean_us_ai_exit("203.0.113.38", "US", "AS64512 Private ASN", reject_datacenter=True))
+        live_velo_calls = []
+        sw_cfg = {"bad_geo_nodes": [], "node_ipinfo_cache": {}}
+        fake_info = {"daily_group": "US-Workhorse", "nodes": [{"id": "velo::美国测试", "name": "美国测试", "via": "loopback-velocore", "proto": "MASQUE"}]}
+        with mock.patch.object(self.mod, "list_daily_nodes", return_value=fake_info), \
+             mock.patch.object(self.mod, "load_local_cfg", return_value=sw_cfg), \
+             mock.patch.object(self.mod, "save_local_cfg"), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value={"preferred_us_region": "California"}), \
+             mock.patch.object(self.mod, "get_expected_resi_ips", return_value=set()), \
+             mock.patch.object(self.mod, "set_velocore_proxy", side_effect=lambda n, api_port=30813: (live_velo_calls.append((n, api_port)) or True)), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.99", "US", "LAX|California|AS16509 Amazon.com, Inc.")), \
+             mock.patch("os.path.isdir", return_value=True):
+            sw_res = self.mod._switch_daily_node_locked("velo::美国测试")
+            self.assertFalse(sw_res["ok"])
+            self.assertEqual(live_velo_calls, [])
+            self.assertIn("美国测试", sw_cfg["bad_geo_nodes"])
+
 
 if __name__ == "__main__":
     unittest.main()

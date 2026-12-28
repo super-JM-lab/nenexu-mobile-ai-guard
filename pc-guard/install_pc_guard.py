@@ -129,7 +129,7 @@ def main():
 
     print("2. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
     ver_file = os.path.join(BASE_DIR, "VERSION")
-    pc_ver = "2.5.1"
+    pc_ver = "2.5.3"
     if os.path.isfile(ver_file):
         try:
             v_txt = open(ver_file, encoding="utf-8").read().strip()

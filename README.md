@@ -4,7 +4,7 @@
 
 ## 一、v2.7.9 核心能力（LLM Council 10-Agent 终审 · 朋友共创 100% 脱敏通用版）
 
-- **电脑端 `pc-guard v2.5.1` 与移动端 `Mobile V5.11` 三层 AI 隔离闭环（同时原生兼容「仅单份普通 Clash Verge 订阅且无 VeloCore」的朋友极简装机）**：
+- **电脑端 `pc-guard v2.5.3` 与移动端 `Mobile V5.11` 三层 AI 隔离闭环（同时原生兼容「仅单份普通 Clash Verge 订阅且无 VeloCore」的朋友极简装机）**：
   - **三层 AI 风险分级与容灾解耦（`v2.7.9` 实现 Claude 宁断勿污 + Meta Muse 到期平滑容灾）**：
     - **第 1A 层 · `Claude` 严格静态住宅铁锁（`ATT-Residential` / `🇺🇸 AI 纯净住宅铁锁仓` · 宁断勿污 Fail-Closed）**：仅将严查机房/共享 IP 的 `Claude`（桌面端 `Claude.exe`/`claude.exe`、`:7898` 专窗、Android `com.anthropic.claude` 及 `claude.ai` / `anthropic.com` + `#ATT-Residential` DoH）独占绑定在纯净静态住宅节点，**物理剔除一切普通美区大流量节点回退**——一旦静态住宅到期或掉线，内核与 `:7898` 门禁双重阻断连接，绝不偷切普通共享 IP 污染付费账号；
     - **第 1B 层 · `Meta Muse` 智能美区容灾（`Muse-US-Auto` / `🎭 Muse 美区智能容灾`）**：将 `Meta Muse` 全端（网页 `muse.ai`、核心后端 `hatch-api.meta.ai`、微软商店 Windows 原生版 `Facebook.Muse` / `Muse.Root.exe` 全进程族、Android `com.facebook.aura` 及 Meta 登录授权网关 `auth.meta.com` / `accountscenter.meta.com` / `graph.meta.com` / `ai.meta.com` + `#Muse-US-Auto` DoH）放入独立容灾组——住宅有效期内优先走静态住宅，住宅到期停机后自动无感切入大流量真美区主力池继续畅玩，互不牵连；
@@ -30,7 +30,7 @@
 
 ```text
 ├── 一键安装流量管家.cmd                      # 【朋友/新电脑零命令行入口】双击自动 git pull + 部署三车道规则 + 编译桌面看板
-├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.5.1（通用脱敏内核 + 七日世界独立切服）
+├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.5.3（通用脱敏内核 + 七日世界独立切服）
 │   ├── NenexuQuotaApp.cs                   # 高分屏自适应 WPF 看板源码（三车道防漏栏 + 底栏独立七日世界双态切服按钮）
 │   ├── stage2_deploy_and_cutover.py        # 自适应三车道规则、OnceHuman-Region 与 :7898 顶层防漏编译器
 │   ├── Patrol-QuotaGuard.py                # 流量对账 + 美区 1x 智能筛选高惯性容灾 + 动态住宅出口门禁校验

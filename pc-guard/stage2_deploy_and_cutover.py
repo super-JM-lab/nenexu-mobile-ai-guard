@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.5.1 Universal Cleanroom Edition)
+NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (v2.5.3 Universal Cleanroom Edition)
 - Zero hardcoded Windows usernames, profile UIDs, personal airport passwords, or private homelab IPs.
 - Auto-discovers `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\profiles.yaml` residential & daily profiles, plus headless `NetGuard` mihomo config.yaml.
 - Supports optional gitignored `us_workhorse_nodes.json` / `local_workhorse_nodes.json` and `local_homelab.json`.
@@ -23,10 +23,27 @@ PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
 LH = "127." + "0.0.1"
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 RESI_RE = re.compile(r"(resip|vimovox|att|at&t|住宅|static|200g)", re.I)
+US_RESI_BRAND_RE = re.compile(r"(resip|vimovox|(?<![A-Za-z])att(?![A-Za-z])|at&t)", re.I)
 BAD_MULT_RE = re.compile(r"((?:[2-9]|\d{2,})(?:\.\d+)?\s*(?:x|倍)|1\.[1-9]\d*\s*(?:x|倍)|高倍率|倍率)", re.I)
-NON_US_RE = re.compile(r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\bHK\b|\bSG\b|\bTW\b|\bJP\b|\bKR\b)", re.I)
-US_RE = re.compile(r"(美国|\bUS\b|United States)", re.I)
+NON_US_RE = re.compile(
+    r"(香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|"
+    r"(?<![A-Za-z])(?:HK|HKG|SG|SGP|TW|TWN|JP|JPN|KR|KOR|UK|GBR|DE|DEU|FR|FRA|CA|CAN|AU|AUS|RU|RUS|IN|IND|MY|MYS|TR|TUR)(?![A-Za-z]))",
+    re.I,
+)
+US_RE = re.compile(r"(美国|美西|美东|洛杉矶|圣何塞|西雅图|硅谷|达拉斯|芝加哥|纽约|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])|United\s+States)", re.I)
 POISONED_NODE_RE = re.compile(r"(1060sk|1061sk|100\d优化|101\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生)", re.I)
+
+
+def is_qualified_us_resi_proxy_name(nm: str) -> bool:
+    s = str(nm or "").strip()
+    return bool(
+        s
+        and RESI_RE.search(s)
+        and (US_RE.search(s) or US_RESI_BRAND_RE.search(s))
+        and (not NON_US_RE.search(s))
+        and (not BAD_MULT_RE.search(s))
+        and (not POISONED_NODE_RE.search(s))
+    )
 
 
 def is_qualified_1x_us_proxy_name(nm: str) -> bool:
@@ -1313,7 +1330,7 @@ def main():
     resi_pairs = deduplicate_proxy_pairs(extract_inline_proxy_lines(resi_raw))
     dedicated_att_pairs = [
         (nm, yl) for nm, yl in resi_pairs
-        if RESI_RE.search(nm) and (not NON_US_RE.search(nm)) and (not POISONED_NODE_RE.search(nm))
+        if is_qualified_us_resi_proxy_name(nm)
     ]
     us_1x_from_primary = [(nm, yl) for nm, yl in resi_pairs if is_qualified_1x_us_proxy_name(nm)]
     att_pairs = dedicated_att_pairs or us_1x_from_primary
@@ -1332,18 +1349,25 @@ def main():
         att_names = list(wh_names)
 
     injected_proxies = [*backup_resi_nodes, *workhorse_nodes, *extra_proxies]
-    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.5.1 (Auto-compiled for local Clash Verge profile)
+    js_code = f"""// NENEXU 3-Lane Local Runtime Script v2.5.3 (Auto-compiled for local Clash Verge profile)
 function main(config, profileName) {{
   const injectedProxies = {json.dumps(injected_proxies, ensure_ascii=False, indent=2)};
   const backupResiNames = {json.dumps(backup_resi_names, ensure_ascii=False)};
   const resiRegex = /resip|住宅|att|at&t|isp|static|vimovox|200g/i;
-  const usRegex = /美国|\\bUS\\b|United States/i;
-  const nonUsRegex = /香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|\\bHK\\b|\\bSG\\b|\\bTW\\b|\\bJP\\b|\\bKR\\b/i;
+  const usResiBrandRegex = /resip|vimovox|(?<![A-Za-z])att(?![A-Za-z])|at&t/i;
+  const usRegex = /美国|美西|美东|洛杉矶|圣何塞|西雅图|硅谷|达拉斯|芝加哥|纽约|(?<![A-Za-z])(?:US|USA)(?![A-Za-z])|United\\s+States/i;
+  const nonUsRegex = /香港|台湾|新加坡|日本|韩国|英国|德国|土耳其|印度|马来|亚洲|俄罗斯|法国|加拿大|澳大利亚|(?<![A-Za-z])(?:HK|HKG|SG|SGP|TW|TWN|JP|JPN|KR|KOR|UK|GBR|DE|DEU|FR|FRA|CA|CAN|AU|AUS|RU|RUS|IN|IND|MY|MYS|TR|TUR)(?![A-Za-z])/i;
   const badMultRegex = /(?:[2-9]|\\d{{2,}})(?:\\.\\d+)?\\s*(?:x|倍)|1\\.[1-9]\\d*\\s*(?:x|倍)|高倍率|倍率/i;
   const poisonedRegex = /1060sk|1061sk|100\\d优化|101\\d优化|1020优化|1070原生|1071原生|1072原生|1075原生|1078原生|1079原生|1080原生|1081原生/i;
+  const seenOrigNames = new Set();
   const origProxies = (Array.isArray(config.proxies) ? config.proxies : [])
-    .filter(p => p && p.name && !p.name.startsWith("NENEXU-Residential") && !p.name.startsWith("NENEXU-Quota"));
-  const attNodes = origProxies.filter(p => resiRegex.test(p.name) && !nonUsRegex.test(p.name) && !poisonedRegex.test(p.name)).map(p => p.name);
+    .filter(p => {{
+      if (!p || !p.name || p.name.startsWith("NENEXU-Residential") || p.name.startsWith("NENEXU-Quota")) return false;
+      if (seenOrigNames.has(p.name)) return false;
+      seenOrigNames.add(p.name);
+      return true;
+    }});
+  const attNodes = origProxies.filter(p => resiRegex.test(p.name) && (usRegex.test(p.name) || usResiBrandRegex.test(p.name)) && !nonUsRegex.test(p.name) && !badMultRegex.test(p.name) && !poisonedRegex.test(p.name)).map(p => p.name);
   const us1xOrigNodes = origProxies.filter(p => usRegex.test(p.name) && !nonUsRegex.test(p.name) && !badMultRegex.test(p.name) && !poisonedRegex.test(p.name)).map(p => p.name);
   const attFallbackList = Array.from(new Set([...(attNodes.length > 0 ? attNodes : us1xOrigNodes), ...backupResiNames]));
   const safeAttList = attFallbackList.length > 0 ? attFallbackList : ["REJECT"];
@@ -1491,7 +1515,7 @@ function main(config, profileName) {{
     rules_yaml = "\n".join(f'  - "{r}"' for r in rules_list)
     ec_line = f"external-controller: '{ec_http}'" if ec_http else "external-controller: ''"
 
-    rt_yaml = f"""# Generated by NENEXU v2.5.1 Universal 3-Lane SSOT Compiler
+    rt_yaml = f"""# Generated by NENEXU v2.5.3 Universal 3-Lane SSOT Compiler
 mode: rule
 mixed-port: {mixed_port}
 allow-lan: false
@@ -1664,9 +1688,9 @@ rules:
     resp = mihomo_control_call("PUT", "/configs?force=true", secret, ec_http, json.dumps({"payload": rt_yaml}).encode("utf-8"))
     first_hdr = resp.splitlines()[0] if resp else "NO_ACTIVE_CONTROLLER"
     print("HOT_RELOAD_RESP:", first_hdr)
-    if resp and first_hdr.startswith("HTTP/"):
+    if resp:
         m_st = re.search(r"^HTTP/\d+(?:\.\d+)?\s+(\d{3})\b", first_hdr)
-        if m_st and int(m_st.group(1)) not in (200, 204):
+        if (not m_st) or (int(m_st.group(1)) not in (200, 204)):
             _write_utf8(rt_path, rt_raw)
             print(f"ABORT: Mihomo controller rejected hot-reload ({first_hdr}); rolled back clash-verge.yaml.", file=sys.stderr)
             raise SystemExit(4)
@@ -1757,7 +1781,10 @@ rules:
             subprocess.run(["ipconfig", "/flushdns"], capture_output=True, creationflags=0x08000000, timeout=5)
         except Exception:
             pass
-    print("STAGE2_V2410_UNIVERSAL_RELOAD_OK")
+    if resp:
+        print("STAGE2_V253_UNIVERSAL_RELOAD_OK")
+    else:
+        print("STAGE2_V253_OFFLINE_COMPILE_OK")
 
 
 if __name__ == "__main__":

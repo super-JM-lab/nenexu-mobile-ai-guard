@@ -90,7 +90,7 @@ namespace NenexuWpfDashboard
         private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnNetLog, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.5.1");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.5.3");
         private static string lastAckExpiryUid = "";
         private static bool expiryPopupShowing = false;
         private static bool isBusy = false;
@@ -110,7 +110,7 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 200G 流量管家 v2.5.1 · 全链防漏与断连自愈版 (Ctrl+Alt+Q)'
+        Title='NENEXU 200G 流量管家 v2.5.3 · 全链防漏与断连自愈版 (Ctrl+Alt+Q)'
         Width='1100' Height='805' MinWidth='960' MinHeight='650'
         WindowStartupLocation='CenterScreen'
         Background='#0F172A' Foreground='#F8FAFC'
