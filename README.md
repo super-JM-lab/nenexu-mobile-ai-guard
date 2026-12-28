@@ -1,22 +1,23 @@
-# 🛡️ NENEXU Mobile & PC AI Guard (电脑端 `pc-guard v2.5.4` · 移动端 `Mobile V5.11` / `VPNGuard v2.3.11`)
+# 🛡️ NENEXU Mobile & PC AI Guard (电脑端 `pc-guard v2.5.5` · 移动端 `Mobile V5.12` / `VPNGuard v2.3.11`)
 
-专为 **多设备 / 朋友独立接入防连坐** 安全使用 **Claude / Meta Muse / ChatGPT / Codex / Gemini (AI Ultra) / Antigravity / Cursor / Windsurf / Grok / Perplexity 及全部 `*.ai`** 打造的三车道防封号、零 DNS/WebRTC 泄露与分应用流量对账套件（100% Python 标准库 + 系统内置 `.NET Framework 4`，零第三方依赖，公开仓零私网 IP / 零凭据）。
+专为 **多设备 / 朋友独立接入防连坐** 安全使用 **Claude / Meta Muse / ChatGPT / Codex / Gemini (AI Ultra) / Antigravity / Cursor / Windsurf / Grok / Perplexity 及全部 `*.ai`** 打造的三车道防封号、零 DNS/WebRTC 泄露、全球验证码/国际邮件秒收与分应用流量对账套件（100% Python 标准库 + 系统内置 `.NET Framework 4`，零第三方依赖，公开仓零私网 IP / 零凭据）。
 
 ## 一、核心架构与三层 AI 风险隔离
 
 - **第 1A 层 · `Claude` 静态住宅铁锁（`ATT-Residential` / `:7898` 专窗 · 宁断勿污 Fail-Closed）**：`Claude.exe`、`claude.exe`、`:7898` 专窗、Android `com.anthropic.claude` 及 `claude.ai / anthropic.com` 置顶锁定纯净静态住宅节点，物理剔除共享大流量回退；住宅到期或离线时双重阻断，零污染账号。
-- **第 1B 层 · `Meta Muse` 智能美区容灾（`Muse-US-Auto`）**：`muse.ai`、`hatch-api.meta.ai`、`Facebook.Muse / Muse.Root.exe`、Android `com.facebook.aura` 及 Meta 授权网关优先走住宅，住宅停机后无感切入真美区主力池。
+- **第 1B 层 · `Meta Muse` 智能美区容灾（`Muse-US-Auto`）**：`muse.ai`、`hatch-api.meta.ai`、`Facebook.Muse / Muse.Root.exe`、Android `com.facebook.aura`、Meta 授权网关及 PC 端微软辅邮验证页（防跨地双 IP Cookie 分裂）优先走住宅，住宅停机后无感切入真美区主力池。
 - **第 2 层 · 日常全量 AI 算力池（`US-Workhorse` + `:30819` 零泄漏隔离探针沙箱）**：承接 `Gemini.exe`、`ChatGPT`、90+ 主流 AI 与 `*.ai`；采用 `ipinfo -> ipwho -> ipapi` 三源 ASN 兜底（已知纯净锚点遇瞬时超时免误杀），候选切换与解锁一律先在 `127.0.0.1:30819/:30823` 隔离沙箱验真后再原子提交生产口，拦截 57+ 家云机房与保留假 ASN。
-- **国内与港陆差旅无感直通**：
-  - **`Global-Direct-First`（`lazy: true, interval: 120`）**：YouTube 4K 及静态模型权重/大包 CDN 在香港与海外走本地千兆直连（0 耗代理流量），入内地无感切换代理；
-  - **国内全场景直连与解耦**：置顶放行酒店 Wi-Fi 认证页（Rule 0）、微信 4.0、飞书、企微、千牛、豆包输入法、百度网盘、Steam 等；内置 `CN-Mainland-Geo`（内地政务/电子税务局/网页小红书防跳 `rednote.com`）、`HK-Finance-Lock`（港银/交易所/LIBVIO）及底栏独立《七日世界》/抖音双态切线按钮；
+- **国内、香港与全球差旅全场景无感直通（`v2.5.5 / Mobile V5.12`）**：
+  - **`Global-Direct-First`（`youtube.com/generate_204` GFW 感知探针）**：YouTube 4K、`github.com`、Docker/npm、Canva/Figma/Notion、Nikon 相机固件、游戏攻略维基及移动端 **Google FCM (`mtalk.google.com:5228`) / RCS 推送、Outlook / Gmail / iCloud / Proton 国际邮件 IMAP/SMTP** 在香港与海外走本地千兆直连（0ms 零绕路、0 耗代理流量），回内地自动无感切入纯净海外节点防卡信；
+  - **`HK-Finance-Lock`（港区网银/政务/求职/生活锁）**：全量 `*.hk`（排除 `jd.hk` / `google.com.hk`）、汇丰/中银香港/恒生/ZA/Mox、富途/长桥、币安/OKX、JobsDB/HKSTP/HKTVmall/OpenRice 等在港走本地原生家宽，离港自动回港防异地风控；
+  - **国内全场景直连与解耦**：置顶放行酒店 Wi-Fi 认证页（Rule 0）、163/126/QQ/腾讯企业邮、PingPong/法大大/e签宝、微信 4.0、飞书、企微、千牛/生意参谋、WPS/金山文档、荣耀互联、Steam 等；内置 `CN-Mainland-Geo`（内地政务/电子税务局/网页小红书防跳 `rednote.com`）及底栏独立《七日世界》/抖音双态切线按钮；
   - **Windows `gVisor` TUN 自愈与写前二进制门禁**：自动固化 `stack: gvisor` 与 `ipv6: false`，所有生成的 Clash Verge 配置在写盘前强制通过 `verge-mihomo.exe -t` 校验（失败零污染中止）。
 
 ## 二、仓库目录结构
 
 ```text
 ├── 一键安装流量管家.cmd                      # 【零命令行入口】双击自动 git pull + 编译三车道规则 + 生成桌面看板
-├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.5.4
+├── pc-guard/                               # 【Windows 电脑端】原生 WPF 流量管家 v2.5.5
 │   ├── ai_exit_policy.py                   # 出口 ASN/地区准入、公网 IP 校验与版本号唯一真源 (SSOT)
 │   ├── lint_architecture_gates.py          # pre-commit 架构硬门禁（禁重复正则、禁过期版本号、禁绕过 30819 沙箱）
 │   ├── stage2_deploy_and_cutover.py        # 自适应三车道编译器（无损多行 YAML 提取 + Script.js 保序去重 + Mihomo -t 预检）
@@ -25,7 +26,7 @@
 │   ├── serve_standby_18989_relay.py        # 可选低功耗 Windows 二级弹性热备 (:18989) 零硬编码源码
 │   └── install_pc_guard.py                 # 一键编译 EXE、创建桌面快捷方式与注册后台静默巡检任务
 ├── config/
-│   └── NENEXU-3Lane-Template.yaml          # 【手机/平板端 V5.11】全域差旅多车道隔离配置模板（MTU 1280 防分片）
+│   └── NENEXU-3Lane-Template.yaml          # 【手机/平板端 V5.12】全域差旅多车道隔离配置模板（MTU 1280 防分片）
 ├── nas-dual-gateway/                       # 【可选 NAS 双舱网关】主备 TrueNAS 按用户分舱与源 IP 白名单隔离守护
 ├── vpnguard/                               # 【Android 端】NENEXU 专线守卫 v2.3.11 源码（三页签差旅座舱）
 └── scripts/auto_deploy_android.py          # 【Android 端】ADB 一键装机与真机跑流验收脚本

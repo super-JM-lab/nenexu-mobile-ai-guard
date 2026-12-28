@@ -27,7 +27,7 @@ def read_ssot_version(base_dir: str = "") -> str:
                     return v
             except Exception:
                 pass
-    return "2.5.4"
+    return "0.0.0"
 
 
 SSOT_VERSION = read_ssot_version()

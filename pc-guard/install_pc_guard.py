@@ -18,6 +18,10 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+from ai_exit_policy import read_ssot_version  # noqa: E402
+
 BUILD_DIR = os.path.join(BASE_DIR, "build")
 CFG_FILE = os.path.join(BASE_DIR, "local_config.json")
 CS_FILE = os.path.join(BASE_DIR, "NenexuQuotaApp.cs")
@@ -98,7 +102,8 @@ def main():
     cfg = {}
     if os.path.isfile(CFG_FILE):
         try:
-            cfg = json.load(open(CFG_FILE, encoding="utf-8"))
+            with open(CFG_FILE, encoding="utf-8") as cf:
+                cfg = json.load(cf)
         except Exception:
             cfg = {}
     if args.quota_url.strip():
@@ -128,15 +133,7 @@ def main():
     subprocess.run(["taskkill", "/F", "/IM", "NENEXU流量管家.exe"], capture_output=True)
 
     print("2. Compiling native WPF desktop app (NENEXU流量管家.exe)...")
-    ver_file = os.path.join(BASE_DIR, "VERSION")
-    pc_ver = "2.5.4"
-    if os.path.isfile(ver_file):
-        try:
-            v_txt = open(ver_file, encoding="utf-8").read().strip()
-            if v_txt:
-                pc_ver = v_txt
-        except Exception:
-            pass
+    pc_ver = read_ssot_version(BASE_DIR)
     asm_cs = os.path.join(BUILD_DIR, "_AssemblyVersionInfo.cs")
     with open(asm_cs, "w", encoding="utf-8") as af:
         af.write(
@@ -183,7 +180,7 @@ def main():
     shutil.copy2(EXE_FILE, root_exe)
     print("   -> Built:", EXE_FILE, f"({os.path.getsize(EXE_FILE)} bytes, PE v{pc_ver}.0)")
 
-    if (not args.skip_stage2) and os.path.isfile(STAGE2_PY):
+    if (not args.skip-stage2 if hasattr(args, "skip-stage2") else (not args.skip_stage2)) and os.path.isfile(STAGE2_PY):
         print("3. Deploying 3-Lane Claude :7898 Top-Lock & US-AI Auto-Failover rules to Clash Verge...")
         subprocess.run([sys.executable, STAGE2_PY], cwd=BASE_DIR, check=True)
         with open(os.path.join(BASE_DIR, ".last_applied_stage2_ver"), "w", encoding="utf-8") as sf:

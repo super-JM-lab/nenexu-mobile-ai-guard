@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-set "QG_VER=2.5.4"
+set "QG_VER=0.0.0"
 if exist "VERSION" set /p QG_VER=<VERSION
 title NENEXU 200G 流量管家 v%QG_VER% 一键安装与升级向导
 echo ======================================================================

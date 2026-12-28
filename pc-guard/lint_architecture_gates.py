@@ -13,7 +13,7 @@ REPO_ROOT = os.path.abspath(os.path.join(PC_GUARD_DIR, ".."))
 FORBIDDEN_DUPLICATE_REGEX_ASSIGN_RE = re.compile(
     r"^\s*(?:DATACENTER_PROXY_ASN_RE|BAD_PROXY_ASN_RE|_BAD_WORKHORSE_ASN_RE|NON_US_RE|EYEBALL_ISP_RE|RESI_RE|US_RESI_BRAND_RE)\s*=\s*re\.compile\b"
 )
-STALE_PC_VER_RE = re.compile(r"\bv?2\.(?:4\.\d+|5\.[0-3])\b", re.I)
+STALE_PC_VER_RE = re.compile(r"\bv?2\.(?:4\.\d+|5\.\d+)\b", re.I)
 
 
 def _read_utf8(path: str) -> str:

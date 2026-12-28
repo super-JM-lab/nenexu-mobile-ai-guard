@@ -90,7 +90,7 @@ namespace NenexuWpfDashboard
         private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnNetLog, btnRepair;
         private static TextBlock txtTitle;
         private static DesktopReleaseBusUpdater otaUpdater;
-        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "2.5.4");
+        private static readonly string AppVersion = DesktopReleaseBusUpdater.ReadVersionFile(PanelDir, "0.0.0");
         private static string lastAckExpiryUid = "";
         private static bool expiryPopupShowing = false;
         private static bool isBusy = false;

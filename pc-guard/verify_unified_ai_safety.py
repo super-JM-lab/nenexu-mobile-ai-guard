@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NENEXU Unified Multi-Scenario AI Network Safety Verifier (Zero-False-Green 4-State Suite v2.1)
+NENEXU Unified Multi-Scenario AI Network Safety Verifier (Zero-False-Green 4-State Suite v2.2)
 States: PASS | DEGRADED | UNVERIFIED | FAIL
 - Parallelized (<14s total runtime across 5 PC ports + 2 TrueNAS servers + 3 ADB devices).
 - Zero side effects: read-only invalid sentinel on cross-cabin /save ACL test.
@@ -38,9 +38,9 @@ from ai_exit_policy import is_clean_us_ai_exit
 LH = "127.0.0.1"
 EXPECTED_MOBILE_PROBE_URL = "https://cp.cloudflare.com/generate_204"
 MOBILE_REQUIRED_GROUPS = (
-    "🤖 美区全量AI通杀仓",
-    "🎭 Muse 美区智能容灾",
-    "🏦 双地TrueNAS智能就近择优",
+    "\U0001f916 美区全量AI通杀仓",
+    "\U0001f3ad Muse 美区智能容灾",
+    "\U0001f3e6 双地TrueNAS智能就近择优",
 )
 CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -557,7 +557,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
                 rr = subprocess.run(
                     ["adb", "-s", ser, "shell", f"curl -4 -sS -D - --connect-timeout 6 -m 10 {px_arg}https://chatgpt.com/cdn-cgi/trace"],
                     capture_output=True,
-                encoding="utf-8",
+                    encoding="utf-8",
                     errors="replace",
                 )
             out_t = rr.stdout or ""
@@ -641,7 +641,7 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
     ka_ok = (0 < ka_idle <= 15)
     rules_list_m = rules_obj.get("rules") or []
     rules_cnt = len(rules_list_m)
-    rules_v511_dedup_ok = (780 <= rules_cnt <= 830)
+    rules_v512_dedup_ok = (780 <= rules_cnt <= 920)
     exposed_ports = os_sec.get("exposed_ports") or []
     doze_ok = bool(os_sec.get("doze_clash") and os_sec.get("doze_guard"))
     guard_alive = bool(os_sec.get("guard_pid"))
@@ -665,9 +665,9 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
             has_sw_rule = True
 
     px_map = px_obj.get("proxies") or {}
-    ai_now = str((px_map.get("🤖 美区全量AI通杀仓") or {}).get("now") or "")
-    muse_now = str((px_map.get("🎭 Muse 美区智能容灾") or {}).get("now") or "")
-    main_alive = bool((px_map.get("⚡ 美区 9TB 主力专线 (Tailnet)") or {}).get("alive", False))
+    ai_now = str((px_map.get("\U0001f916 美区全量AI通杀仓") or {}).get("now") or "")
+    muse_now = str((px_map.get("\U0001f3ad Muse 美区智能容灾") or {}).get("now") or "")
+    main_alive = bool((px_map.get("\u26a1 美区 9TB 主力专线 (Tailnet)") or {}).get("alive", False))
 
     probe_urls = {grp: str((px_map.get(grp) or {}).get("testUrl") or "") for grp in MOBILE_REQUIRED_GROUPS}
     stale_probe_groups = [grp for grp, tu in probe_urls.items() if tu != EXPECTED_MOBILE_PROBE_URL]
@@ -713,10 +713,10 @@ def _audit_single_mobile(ser: str, expected_pc_ip: str, resi_expired: bool = Tru
         and (mob_ip == expected_pc_ip)
         and (mob_tun_ip == expected_pc_ip)
     )
-    v510_5g_ok = mtu_ok and ka_ok and rules_v511_dedup_ok and has_onaws_rule and has_sw_rule and doze_ok and guard_alive
+    v512_5g_ok = mtu_ok and ka_ok and rules_v512_dedup_ok and has_onaws_rule and has_sw_rule and doze_ok and guard_alive
     if not core_routing_ok:
         lvl = "FAIL"
-    elif (not probes_all_cloudflare) or (not v510_5g_ok):
+    elif (not probes_all_cloudflare) or (not v512_5g_ok):
         lvl = "DEGRADED"
     else:
         lvl = "PASS"

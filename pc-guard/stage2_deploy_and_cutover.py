@@ -4,7 +4,7 @@ NENEXU PC 3-Lane SSOT Compiler & Live Hot-Reload Engine (Universal Cleanroom Edi
 - Zero hardcoded Windows usernames, profile UIDs, personal airport passwords, or private homelab IPs.
 - Auto-discovers `%APPDATA%\\io.github.clash-verge-rev.clash-verge-rev\\profiles.yaml` residential & daily profiles, plus headless `NetGuard` mihomo config.yaml.
 - Supports optional gitignored `us_workhorse_nodes.json` / `local_workhorse_nodes.json` and `local_homelab.json`.
-- Locks `:7898` (Claude) at top priority above all domestic rules, decouples Mainland-GeoIP signaling (`xiaohongshu.com` / `xhslink.com` -> `CN-Mainland-Geo` fail-closed without `HK_DIRECT` fallback) from high-bandwidth domestic CDNs (`xhscdn.com` / `douyin.com` / `taobao.com` -> `CN-Domestic`), and removes unsafe global 200G residential hijack.
+- Locks `:7898` (Claude) at top priority above all domestic rules, decouples Mainland-GeoIP signaling (`xiaohongshu.com` / `xhslink.com` -> `CN-Mainland-Geo` fail-closed without `HK_DIRECT` fallback) from high-bandwidth domestic CDNs (`xhscdn.com` / `douyin.com` / `taobao.com` -> `CN-Domestic`), locks HK banking/gov/life (`*.hk` -> `HK-Finance-Lock`), and routes developer/SaaS/camera/gaming bookmarks (`github.com` / `canva.com` / `nikonimglib.com`) via GFW-aware `Global-Direct-First`.
 """
 import ctypes
 import ipaddress
@@ -48,6 +48,7 @@ def _write_utf8(path: str, text: str) -> None:
     with open(path, "w", encoding="utf-8") as wf:
         wf.write(text)
 
+
 DEFAULT_TUN_EXCLUDES = [
     "100.64.0.0/10",
     "192.168.0.0/16",
@@ -85,10 +86,12 @@ PC_CORE_AI_DNS_DOMAINS = (
     "generativelanguage.googleapis.com", "proactivebackend-pa.googleapis.com",
     "signaler-pa.googleapis.com", "robin-pa.googleapis.com", "robinfrontend-pa.googleapis.com",
     "clients6.google.com", "alkalimakersuite-pa.googleapis.com", "gemini-pa.googleapis.com",
-    "googleapis.com", "google.com", "gstatic.com", "googleusercontent.com",
+    "googleapis.com", "google.com", "google.com.hk", "gstatic.com", "googleusercontent.com",
     "accounts.google.com", "oauth2.googleapis.com", "ogs.google.com",
     "x.ai", "grok.com", "perplexity.ai", "pplx.ai",
-    "cursor.com", "cursor.sh", "cursorapi.com", "windsurf.com", "codeium.com", "ai",
+    "cursor.com", "cursor.sh", "cursorapi.com", "windsurf.com", "codeium.com",
+    "githubcopilot.com", "copilot-proxy.githubusercontent.com",
+    "notion.so", "notion.site", "ai",
 )
 
 MAINLAND_GEO_DOMAINS = (
@@ -132,6 +135,48 @@ MAINLAND_GEO_PROCS = (
     "ChinaportClient.exe",
 )
 
+HK_FINANCE_LOCK_DOMAINS = (
+    # Hong Kong Banking, Virtual Banks, e-Wallets, Brokerages, Crypto, Gov (*.hk / gov.hk), Jobs & Local Life
+    # Placed AFTER CN_DOMESTIC_EXTRA_DOMAINS (jd.hk) and explicit google.com.hk -> US-Workhorse guard
+    "hsbc.com.hk",
+    "hsbc.com",
+    "payme.hsbc",
+    "bochk.com",
+    "hangseng.com",
+    "sc.com",
+    "dbs.com",
+    "za.group",
+    "welab.bank",
+    "mox.com",
+    "livi.com",
+    "airstarbank.com",
+    "fusionbank.com",
+    "alipayhk.com",
+    "octopuscards.com",
+    "binance.com",
+    "bnbstatic.com",
+    "okx.com",
+    "okex.com",
+    "coinmarketcap.com",
+    "futunn.com",
+    "futuhk.com",
+    "longbridge.hk",
+    "longportapp.com",
+    "jobsdb.com",
+    "hkstp.org",
+    "hkslash.com",
+    "hktvmall.com",
+    "openrice.com",
+    "28hse.com",
+    "lihkg.com",
+    "hk01.com",
+    "scmp.com",
+    "ifabu.vip",
+    "libfabu.com",
+    "gov.hk",
+    "hk",
+)
+
 YOUTUBE_GLOBAL_DOMAINS = (
     "youtube.com",
     "googlevideo.com",
@@ -165,10 +210,59 @@ YOUTUBE_GLOBAL_DOMAINS = (
     "light.gg",
     "diablo.trade",
     "diablobuilds.com",
+    "d2core.com",
+    "d2gunsmith.com",
+    "bungie.net",
     "poe.ninja",
     "pathofexile.com",
     "battle.net",
     "blizzard.com",
+    # Developer, Cloud, Design, Camera/Optics & Overseas Social Bookmarks
+    # (Probed via youtube.com/generate_204: 1000Mbps HK fiber direct in HK/Overseas -> 3x faster GitHub/Canva, auto-failovers to HK Home / US inside Mainland)
+    "github.com",
+    "githubusercontent.com",
+    "githubassets.com",
+    "npmjs.com",
+    "git-scm.com",
+    "docker.com",
+    "docker.io",
+    "ghcr.io",
+    "quay.io",
+    "cloudflare.com",
+    "dynadot.com",
+    "vercel.com",
+    "vercel.app",
+    "nodeseek.com",
+    "v2ex.com",
+    "stackoverflow.com",
+    "ollama.com",
+    "chat.qwen.ai",
+    "canva.com",
+    "figma.com",
+    "nikonimglib.com",
+    "nikon.com",
+    "nikonpc.com",
+    "photo-toolbox.com",
+    "photosynthesis.co.nz",
+    "lenstip.com",
+    "petapixel.com",
+    "photographylife.com",
+    "wikipedia.org",
+    "wikimedia.org",
+    "investopedia.com",
+    "linkedin.com",
+    "meetup.com",
+    "f6s.com",
+    "carousell.sg",
+    "speedtest.net",
+    "whatsapp.com",
+    "whatsapp.net",
+    "wa.me",
+    "telegram.org",
+    "t.me",
+    "discord.com",
+    "discordapp.com",
+    "discordapp.net",
 )
 
 DOUYIN_VIDEO_DOMAINS = (
@@ -184,13 +278,15 @@ DOUYIN_VIDEO_PROCS = (
 )
 
 CN_DOMESTIC_EXTRA_DOMAINS = (
-    # Domestic E-Commerce & Qianniu Seller Ecosystem (prevents WebView2 child frames from leaking to US IP)
+    # Domestic E-Commerce, Cross-Border Settlement, E-Contract & Qianniu Seller Ecosystem (prevents WebView2 child frames from leaking to US IP)
     "taobao.com", "tmall.com", "alicdn.com", "alibaba.com", "1688.com",
     "aliyun.com", "aliyuncs.com", "alibabacloud.com", "mmstat.com", "tbcache.com",
     "alipay.com", "alipayobjects.com", "dingtalk.com",
     "jd.com", "360buyimg.com", "jd.hk", "pinduoduo.com", "yangkeduo.com",
-    # Domestic Office, Social & Shared ByteDance Non-Douyin CDNs (Douyin itself routes via dedicated Douyin-Video lane)
+    "pingpongx.com", "esign.cn", "fadada.com",
+    # Domestic Office, University, Social & Shared ByteDance Non-Douyin CDNs (Douyin itself routes via dedicated Douyin-Video lane)
     "feishu.cn", "feishu.net", "larksuite.com", "larkoffice.com",
+    "kdocs.cn", "wps.cn", "wps.com", "jnu.edu.cn", "pkmer.cn", "baicizhan.com",
     "zijieapi.com", "amemv.com", "bdurl.net", "snssdk.com", "pstatp.com", "searchpstatp.com",
     "byteimg.com", "bytedance.com", "bytegecko.com", "bytegoofy.com", "bytescm.com", "bytetos.com",
     "bytecdntp.com", "bytedcdn.com", "byted-static.com", "byteeffecttos.com",
@@ -202,13 +298,15 @@ CN_DOMESTIC_EXTRA_DOMAINS = (
     "ixigua.com", "bdxiguastatic.com", "bdxiguaimg.com",
     "volccdn.com", "volcimagex.com", "ndcpp.com", "feelgood.cn", "jianying.com",
     "xhscdn.com", "kuaishou.com", "yximgs.com",
-    "qq.com", "gtimg.com", "myqcloud.com", "qpic.cn", "weibo.com", "zhihu.com", "baidu.com", "bdstatic.com",
-    # Domestic Chinese LLM Platforms using .com (zero 250ms US detour)
+    "qq.com", "foxmail.com", "gtimg.com", "myqcloud.com", "qpic.cn", "weibo.com", "zhihu.com", "baidu.com", "bdstatic.com",
+    # Domestic Chinese LLM & Creator Platforms (zero 250ms US detour)
     "deepseek.com", "kimi.com", "doubao.com", "volces.com", "volcengine.com",
     "tongyi.com", "qianwen.com", "minimaxi.com", "hailuoai.com", "baichuan-ai.com", "stepfun.com",
-    # Domestic Game Trading Platforms & Official Mainland Game Portals using .com/.net (prevents US-IP connection drop & account-trading fraud risk control)
-    "163.com", "126.net", "netease.com",
+    "coze.cn", "trae.cn", "bochaai.com", "xiaomimimo.com", "vidu.com",
+    # Domestic Email, Game Trading Platforms & Official Mainland Game Portals using .com/.net (prevents US-IP connection drop & account-trading fraud risk control)
+    "163.com", "126.com", "126.net", "yeah.net", "netease.com",
     "pxb7.com", "pzds.com", "dd373.com", "5173.com", "7881.com", "huanhaoba.com", "jiaoyimao.com",
+    "cunxin.com", "diufeng.cn", "mengmianren.com", "cehaoma.com",
     "xd.com", "mihoyo.com", "miyoushe.com", "gamersky.com", "3dmgame.com", "ali213.net", "ngabbs.com",
 )
 
@@ -216,8 +314,8 @@ CN_DOMESTIC_EXTRA_PROCS = (
     # Qianniu Seller Workbench & Alibaba Guard Suite
     "AliWorkbench.exe", "AliRender.exe", "AliApp.exe", "Qianniu.exe",
     "AlibabaProtect.exe", "AlibabaProtectCon.exe", "AliProtectUpdate.exe",
-    # Domestic Office, IM, Media, Input & Cloud Drives (Douyin procs route via DOUYIN_VIDEO_PROCS)
-    "Feishu.exe", "Lark.exe", "DingTalk.exe",
+    # Domestic Office, IM, Media, Input, Hardware Peripherals & Cloud Drives (Douyin procs route via DOUYIN_VIDEO_PROCS)
+    "Feishu.exe", "Lark.exe", "DingTalk.exe", "wps.exe", "wpscloudsvr.exe",
     "Doubao.exe", "ImeService.exe", "jimeng-novel.exe", "JianyingPro.exe",
     "qianwen.exe", "yuanbao.exe", "stepfun-desktop.exe", "WXRead.exe",
     "BaiduNetdisk.exe", "BaiduNetdiskHost.exe", "baidunetdiskhost.exe", "BaiduNetdiskUnite.exe", "YunDetectService.exe",
@@ -227,7 +325,8 @@ CN_DOMESTIC_EXTRA_PROCS = (
     "wetype_renderer.exe", "wetype_server.exe", "wetype_update.exe",
     "QQ.exe", "TIM.exe", "cloudmusic.exe",
     "quark.exe", "quark_swap_util.exe", "Thunder.exe",
-    "HnOfficeCenterTray.exe", "HnCloudService.exe",
+    "HnOfficeCenterTray.exe", "HnCloudService.exe", "HonorConnect.exe", "MagicRingService.exe",
+    "Godox.exe",
 )
 
 HTTPDNS_BLOCK_RULES = (
@@ -938,7 +1037,7 @@ def main():
     cn_dom_proxies = ["DIRECT"]
     cn_geo_proxies = ["DIRECT"]
     global_direct_proxies = ["DIRECT"]
-    hk_fin_proxies = ["DIRECT"]
+    hk_fin_proxies = ["DIRECT", "US-Workhorse-Auto"]
     has_hk_home = False
     uu_target = "CN-Domestic"
     uu_proxies = ["DIRECT"]
@@ -1030,6 +1129,15 @@ def main():
         "+.msftncsi.com": ["119.29.29.29", "223.5.5.5"],
         "geosite:cn,private": ["119.29.29.29", "223.5.5.5"],
     }
+    if has_hk_home:
+        for d in (*HK_FINANCE_LOCK_DOMAINS, "libvio.host", "libvio.app", "libvio.to", "libvio.pw", "libviobd.com", "libviohd.com", "libviofabu.com", "libvio.link", "libvio.fun", "libvio.pro", "libvio.vip", "libvio.cloud", "libvio.cc", "libvio.me"):
+            ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#HK-Finance-Lock", "https://8.8.8.8/dns-query#HK-Finance-Lock"]
+    for d in YOUTUBE_GLOBAL_DOMAINS:
+        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
+    for d in ("cdn.midjourney.com", "cdn1.suno.ai", "cdn2.suno.ai", "cdn-lfs.hf.co", "cdn-lfs-us-1.hf.co", "cas-bridge.xethub.hf.co", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com", "pypi.org", "pythonhosted.org", "npmjs.org", "xboxlive.com"):
+        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
+    # More specific AI/Search/Domestic overrides placed AFTER broad +.hk / +.githubusercontent.com
+    ns_policy["+.jd.hk"] = ["119.29.29.29", "223.5.5.5"]
     for d in (*PROBE_ECHO_DOMAINS, *PC_CORE_AI_DNS_DOMAINS):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
     for d in ("claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com"):
@@ -1038,16 +1146,9 @@ def main():
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
     for d in ("fbcdn.net", "fbsbx.com", "cdninstagram.com", "outlook.office.com", "outlook.office365.com", "substrate.office.com", "storeedge.microsoft.com", "mp.microsoft.com", "s-microsoft.com"):
         ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#US-Workhorse", "https://8.8.8.8/dns-query#US-Workhorse"]
-    for d in ("cdn.midjourney.com", "cdn1.suno.ai", "cdn2.suno.ai", "cdn-lfs.hf.co", "cdn-lfs-us-1.hf.co", "cas-bridge.xethub.hf.co", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com", "pypi.org", "pythonhosted.org", "npmjs.org", "xboxlive.com"):
-        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
     ns_policy["ai.meta.com"] = ["https://1.1.1.1/dns-query#Muse-US-Auto", "https://8.8.8.8/dns-query#Muse-US-Auto"]
-    for d in YOUTUBE_GLOBAL_DOMAINS:
-        ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#Global-Direct-First", "https://8.8.8.8/dns-query#Global-Direct-First"]
-    if has_hk_home:
-        for d in ("binance.com", "bnbstatic.com", "okx.com", "okex.com", "futunn.com", "longbridge.hk", "longportapp.com", "libvio.host", "libvio.app", "libvio.to", "libvio.pw", "libviobd.com", "libviohd.com", "libviofabu.com", "libvio.link", "libvio.fun", "libvio.pro", "libvio.vip", "libvio.cloud", "libvio.cc", "libvio.me", "ifabu.vip", "libfabu.com"):
-            ns_policy[f"+.{d}"] = ["https://1.1.1.1/dns-query#HK-Finance-Lock", "https://8.8.8.8/dns-query#HK-Finance-Lock"]
     if enable_hl:
-        for dom in ("+.163.com", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
+        for dom in ("+.163.com", "+.126.com", "+.yeah.net", "+.netease.com", "+.netease.im", "+.126.net", "+.laiqukankan.com"):
             ns_policy[dom] = ["https://223.5.5.5/dns-query#CN-Domestic"]
         if has_cn_pure:
             for dom in MAINLAND_GEO_DOMAINS:
@@ -1212,6 +1313,7 @@ def main():
         "DOMAIN-SUFFIX,shortwave.facebook.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,rupload.facebook.com,Muse-US-Auto",
         "DOMAIN,ai.meta.com,Muse-US-Auto",
+        # Keep Microsoft Live / Outlook personal recovery webmail on Muse-US-Auto on PC to prevent HK+US dual-IP cookie splits on 9-seat Matrix
         "DOMAIN-SUFFIX,login.live.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,account.live.com,Muse-US-Auto",
         "DOMAIN-SUFFIX,fpt.live.com,Muse-US-Auto",
@@ -1240,8 +1342,14 @@ def main():
         "DOMAIN-SUFFIX,storeedge.microsoft.com,US-Workhorse",
         "DOMAIN-SUFFIX,mp.microsoft.com,US-Workhorse",
         "DOMAIN-SUFFIX,s-microsoft.com,US-Workhorse",
+        # Keep Google .hk search, GitHub Copilot AI & Notion AI pinned to US-Workhorse ABOVE broad *.hk & Global-Direct-First
+        "DOMAIN-SUFFIX,google.com.hk,US-Workhorse",
+        "DOMAIN-SUFFIX,githubcopilot.com,US-Workhorse",
+        "DOMAIN-SUFFIX,copilot-proxy.githubusercontent.com,US-Workhorse",
+        "DOMAIN-SUFFIX,notion.so,US-Workhorse",
+        "DOMAIN-SUFFIX,notion.site,US-Workhorse",
         # P1 Bulk-CDN Offload: divert large static model weights, package tarballs & media blobs to Global-Direct-First
-        # (1000Mbps HK local fiber direct -> US fallback) so PC background batches never saturate single :30808 MASQUE QUIC tunnel!
+        # (1000Mbps HK local fiber direct -> HK Home / US fallback) so PC background batches never saturate single :30808 MASQUE QUIC tunnel!
         "DOMAIN,cdn.midjourney.com,Global-Direct-First",
         "DOMAIN,cdn1.suno.ai,Global-Direct-First",
         "DOMAIN,cdn2.suno.ai,Global-Direct-First",
@@ -1252,17 +1360,9 @@ def main():
         "DOMAIN,release-assets.githubusercontent.com,Global-Direct-First",
         "DOMAIN,codeload.github.com,Global-Direct-First",
         "DOMAIN-SUFFIX,xboxlive.com,Global-Direct-First",
-        "DOMAIN-SUFFIX,binance.com,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,bnbstatic.com,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,okx.com,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,okex.com,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,futunn.com,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,longbridge.hk,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,longportapp.com,HK-Finance-Lock",
+        # Hong Kong Banking, Gov (*.hk), Brokerages, Crypto, Jobs & Lifestyle -> HK-Finance-Lock
+        *[f"DOMAIN-SUFFIX,{d},HK-Finance-Lock" for d in HK_FINANCE_LOCK_DOMAINS],
         "DOMAIN-KEYWORD,libvio,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,ifabu.vip,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,libfabu.com,HK-Finance-Lock",
-        "DOMAIN-SUFFIX,lihkg.com,DIRECT",
         "GEOSITE,cn,CN-Domestic",
         "GEOIP,CN,CN-Domestic,no-resolve",
         *[f"DOMAIN-SUFFIX,{d},Global-Direct-First" for d in YOUTUBE_GLOBAL_DOMAINS],
@@ -1293,8 +1393,6 @@ def main():
         "DOMAIN-SUFFIX,googleapis.com,US-Workhorse",
         "DOMAIN-SUFFIX,gstatic.com,US-Workhorse",
         "DOMAIN-SUFFIX,googleusercontent.com,US-Workhorse",
-        "DOMAIN-SUFFIX,github.com,US-Workhorse",
-        "DOMAIN-SUFFIX,githubusercontent.com,US-Workhorse",
         "DOMAIN-SUFFIX,npmjs.org,Global-Direct-First",
         "DOMAIN-SUFFIX,pypi.org,Global-Direct-First",
         "DOMAIN-SUFFIX,pythonhosted.org,Global-Direct-First",
@@ -1400,7 +1498,7 @@ function main(config, profileName) {{
     {{ name: "Muse-US-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 120, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: museUsFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...safeWhNames] }},
     {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: safeWhNames }},
-    {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 120, lazy: true, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
+    {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 90, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
     {{ name: "HK-Finance-Lock", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Mainland-Geo", type: "fallback", url: "http://connect.rom.miui.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(cn_geo_proxies, ensure_ascii=False)} }},
@@ -1588,8 +1686,8 @@ proxy-groups:
   - name: Global-Direct-First
     type: fallback
     url: https://www.youtube.com/generate_204
-    interval: 120
-    lazy: true
+    interval: 90
+    lazy: false
     proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)}
   - name: HK-Finance-Lock
     type: fallback
@@ -1702,6 +1800,7 @@ rules:
     # Immediately warm active non-lazy fallback groups so cold reload never leaves a 60s window on unprobed fallback index
     for fb_grp, fb_url in (
         ("US-Workhorse-Auto", "https://cp.cloudflare.com/generate_204"),
+        ("Global-Direct-First", "https://www.youtube.com/generate_204"),
         ("HK-Finance-Lock", "https://www.gstatic.com/generate_204"),
         ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),
         ("CN-UU-FastPath", "http://connect.rom.miui.com/generate_204"),
