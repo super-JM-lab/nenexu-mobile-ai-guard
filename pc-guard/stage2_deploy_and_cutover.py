@@ -263,6 +263,9 @@ YOUTUBE_GLOBAL_DOMAINS = (
     "discord.com",
     "discordapp.com",
     "discordapp.net",
+    # Orca AI coding workbench cloud relay / mobile push / auth (0ms HK direct, auto-failover in Mainland)
+    "orca.dev",
+    "onorca.dev",
 )
 
 DOUYIN_VIDEO_DOMAINS = (
@@ -867,7 +870,7 @@ def upgrade_headless_netguard() -> bool:
     for p_cn in CN_DOMESTIC_EXTRA_PROCS:
         if f"PROCESS-NAME,{p_cn}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_cn},{dom_target}"')
-    for p_us in ("Antigravity.exe", "language_server.exe", "language_server_windows_x64.exe", "Gemini.exe", "GeminiAppLauncher.exe", "GeminiConnector.exe", "GeminiCrashpadHandler.exe", "ChatGPT.exe", "Codex.exe", "codex.exe", "opencode.exe", "openclaw.exe", "amp.exe", "omp.exe", "Cursor.exe", "Windsurf.exe"):
+    for p_us in ("Antigravity.exe", "agy.exe", "language_server.exe", "language_server_windows_x64.exe", "Gemini.exe", "GeminiAppLauncher.exe", "GeminiConnector.exe", "GeminiCrashpadHandler.exe", "ChatGPT.exe", "Codex.exe", "codex.exe", "opencode.exe", "openclaw.exe", "amp.exe", "omp.exe", "Cursor.exe", "Windsurf.exe"):
         if f"PROCESS-NAME,{p_us}," not in txt:
             inject_rules.append(f'  - "PROCESS-NAME,{p_us},US-Workhorse"')
     muse_target = "Muse-US-Auto" if "name: Muse-US-Auto" in txt else "US-Workhorse"
@@ -1278,6 +1281,7 @@ def main():
         "DOMAIN,crashlyticsreports-pa.googleapis.com,REJECT",
         *HTTPDNS_BLOCK_RULES,
         "PROCESS-NAME,Antigravity.exe,US-Workhorse",
+        "PROCESS-NAME,agy.exe,US-Workhorse",
         "PROCESS-NAME,language_server.exe,US-Workhorse",
         "PROCESS-NAME,language_server_windows_x64.exe,US-Workhorse",
         "PROCESS-NAME,Gemini.exe,US-Workhorse",

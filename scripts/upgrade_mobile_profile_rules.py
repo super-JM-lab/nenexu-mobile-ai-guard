@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """
-NENEXU Mobile Profile Rule Upgrader (SSOT V5.12)
+NENEXU Mobile Profile Rule Upgrader (SSOT V5.13)
 Idempotently upgrades config/NENEXU-3Lane-Template.yaml and local device-specific
-Clash Meta profiles (e.g. mobile-sync/NENEXU-{PAD,M8P,GT7P}-Mobile.yaml) to V5.12:
+Clash Meta profiles (e.g. mobile-sync/NENEXU-{PAD,M8P,GT7P}-Mobile.yaml) to V5.13:
+- Tailscale *.ts.net MagicDNS suffix -> Tailscale Direct Lane (placed before 100.64.0.0/10 portal fallback)
+- Orca Mobile cloud relay / push / login (orca.dev, onorca.dev) -> Global Daily Lane (0ms HK direct, auto-proxy in Mainland)
 - Google FCM (mtalk.google.com:5228) & Google RCS push -> Global Daily Lane (0ms direct in HK, auto-proxy in Mainland)
 - International Email Apps & IMAP/SMTP (Outlook, Gmail, iCloud, Proton, Thunderbird/K-9) -> Global Daily Lane
 - Full *.hk & HK banking/gov/brokerage/jobs/life web lock -> HK Finance Lock (with jd.hk & google.com.hk placed above)
@@ -20,6 +22,7 @@ DEFAULT_TEMPLATE = os.path.join(REPO_ROOT, "config", "NENEXU-3Lane-Template.yaml
 LANE_GLOBAL = "\U0001f30f 全球日常出海仓"
 LANE_HK = "\U0001fa99 加密与港区铁锁仓"
 LANE_DOMESTIC = "\U0001f3e0 本地与国内直连仓"
+LANE_TAILSCALE = "\U0001f517 Tailscale 内网直通仓"
 GRP_GLOBAL_AUTO = "\u26a1 港陆全球智能无感切换"
 
 NS_ADDITIONS = [
@@ -40,6 +43,8 @@ NS_ADDITIONS = [
     ('"+.mail.me.com"', f'["https://1.1.1.1/dns-query#{LANE_GLOBAL}"]'),
     ('"+.proton.me"', f'["https://1.1.1.1/dns-query#{LANE_GLOBAL}"]'),
     ('"+.protonmail.com"', f'["https://1.1.1.1/dns-query#{LANE_GLOBAL}"]'),
+    ('"+.orca.dev"', f'["https://1.1.1.1/dns-query#{LANE_GLOBAL}", "https://8.8.8.8/dns-query#{LANE_GLOBAL}"]'),
+    ('"+.onorca.dev"', f'["https://1.1.1.1/dns-query#{LANE_GLOBAL}", "https://8.8.8.8/dns-query#{LANE_GLOBAL}"]'),
     ('"+.google.com.hk"', f'["https://1.1.1.1/dns-query#{LANE_GLOBAL}", "https://8.8.8.8/dns-query#{LANE_GLOBAL}"]'),
     ('"+.hsbc.com"', f'["https://1.1.1.1/dns-query#{LANE_HK}"]'),
     ('"+.payme.hsbc"', f'["https://1.1.1.1/dns-query#{LANE_HK}"]'),
@@ -108,7 +113,13 @@ HK_WEB_RULES = [
     f"DOMAIN-SUFFIX,hk,{LANE_HK}",
 ]
 
+TAILSCALE_DOMAIN_RULES = [
+    f"DOMAIN-SUFFIX,ts.net,{LANE_TAILSCALE}",
+]
+
 FCM_AND_INTL_MAIL_RULES = [
+    f"DOMAIN-SUFFIX,orca.dev,{LANE_GLOBAL}",
+    f"DOMAIN-SUFFIX,onorca.dev,{LANE_GLOBAL}",
     f"DOMAIN-SUFFIX,mtalk.google.com,{LANE_GLOBAL}",
     f"DOMAIN-KEYWORD,mtalk.google,{LANE_GLOBAL}",
     f"DOMAIN,fcm.googleapis.com,{LANE_GLOBAL}",
@@ -152,8 +163,8 @@ def upgrade_yaml_text(raw: str) -> tuple:
     newline = "\r\n" if "\r\n" in raw else "\n"
     txt = raw.replace("\r\n", "\n")
 
-    # 1) Header version bump V5.8 / V5.10 / V5.11 -> V5.12
-    txt = re.sub(r"V5\.(?:8|9|10|11)\b", "V5.12", txt)
+    # 1) Header version bump V5.8..V5.12 -> V5.13
+    txt = re.sub(r"V5\.(?:8|9|10|11|12)\b", "V5.13", txt)
 
     # 2) Pre-warm GFW-aware & HK-aware fallback groups (lazy: false)
     for grp_nm in (GRP_GLOBAL_AUTO, LANE_HK):
@@ -192,6 +203,11 @@ def upgrade_yaml_text(raw: str) -> tuple:
             blk = "\n".join([*[f'  - "{r}"' for r in new_rules], anchor_ln])
             return body.replace(anchor_ln, blk, 1)
 
+        rules_body = _inject_before(
+            rules_body,
+            "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+            TAILSCALE_DOMAIN_RULES,
+        )
         rules_body = _inject_after(
             rules_body,
             f"PROCESS-NAME,com.nenexu.map,{LANE_DOMESTIC}",
@@ -249,7 +265,7 @@ def upgrade_yaml_text(raw: str) -> tuple:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Upgrade NENEXU Mobile Clash Meta YAML profile(s) to V5.12.")
+    ap = argparse.ArgumentParser(description="Upgrade NENEXU Mobile Clash Meta YAML profile(s) to V5.13.")
     ap.add_argument("--target", action="append", help="Target YAML file path (repeatable; defaults to config/NENEXU-3Lane-Template.yaml)")
     args = ap.parse_args()
     targets = args.target or [DEFAULT_TEMPLATE]
@@ -264,9 +280,9 @@ def main() -> int:
         if updated != orig:
             with open(ap_p, "w", encoding="utf-8", newline="") as wf:
                 wf.write(updated)
-            print(f"[UPGRADED] {ap_p} -> V5.12 (rules={r_cnt})")
+            print(f"[UPGRADED] {ap_p} -> V5.13 (rules={r_cnt})")
         else:
-            print(f"[ALREADY_V512] {ap_p} (rules={r_cnt})")
+            print(f"[ALREADY_V513] {ap_p} (rules={r_cnt})")
     return 0
 
 

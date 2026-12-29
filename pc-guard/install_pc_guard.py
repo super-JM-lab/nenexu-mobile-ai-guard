@@ -217,7 +217,7 @@ foreach ($dir in @($desk, $smenu)) {{
     if r_sc.returncode != 0:
         raise SystemExit("ERROR: Failed to create desktop/start-menu shortcuts: " + (r_sc.stderr or r_sc.stdout))
 
-    print("7. Registering AtLogOn + 2-min silent patrol task & HKCU Run BootGuard daemon...")
+    print("7. Registering AtLogOn fast BootGuard daemon + 2-min silent patrol task & HKCU Run backup...")
     ps_task = f"""
 $ErrorActionPreference = 'Stop'
 $act = New-ScheduledTaskAction -Execute '{runner}' -Argument '"{PATROL_PY}"' -WorkingDirectory '{BASE_DIR}'
@@ -225,6 +225,10 @@ $trLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $trRep = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'NENEXU-QuotaLedger-Patrol' -Action $act -Trigger @($trLogon, $trRep) -Settings $settings -Force | Out-Null
+
+$actDaemon = New-ScheduledTaskAction -Execute '{runner}' -Argument '"{PATROL_PY}" --daemon' -WorkingDirectory '{BASE_DIR}'
+$trDaemonLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+Register-ScheduledTask -TaskName 'NENEXU-BootGuard-Daemon' -Action $actDaemon -Trigger @($trDaemonLogon) -Settings $settings -Force | Out-Null
 """
     r_tk = subprocess.run(["powershell", "-NoProfile", "-Command", ps_task], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r_tk.returncode != 0:

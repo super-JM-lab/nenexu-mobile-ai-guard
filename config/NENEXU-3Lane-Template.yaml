@@ -1,8 +1,8 @@
 # ==============================================================================
-# NENEXU Mobile AI Guard · V5.12 全机 450+ App 丝滑极速终局版 (Public Sanitized Template)
+# NENEXU Mobile AI Guard · V5.13 全机 450+ App 丝滑极速终局版 (Public Sanitized Template)
 # ------------------------------------------------------------------------------
 # 适用全场景：香港本地 / 双卡秒切(内地卡↔香港卡) / 内地 Wi-Fi / 东南亚漫游 / 美国出差
-# V5.12 核心升级：
+# V5.13 核心升级：
 #   - 小红书原生 App 本地 0 延迟直连（评论区秒开）+ 网页/短链自动容灾
 #   - 港银/券商/LIBVIO/日常出海在港 0ms 直连 + 回内地 1s 自动切香港家宽；国内银行/相机图传直连防风控
 #   - 三层 AI 隔离：Claude 严格焊死静态住宅（宁断勿污，绝不切普通 IP）；Meta Muse 优先住宅、过期自动切美区主力池；其余 90+ AI 走美区主力池
@@ -366,6 +366,8 @@ dns:
     "+.28hse.com": ["https://1.1.1.1/dns-query#🪙 加密与港区铁锁仓"]
     "+.gov.hk": ["https://1.1.1.1/dns-query#🪙 加密与港区铁锁仓"]
     "+.hk": ["https://1.1.1.1/dns-query#🪙 加密与港区铁锁仓"]
+    "+.orca.dev": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
+    "+.onorca.dev": ["https://1.1.1.1/dns-query#🌏 全球日常出海仓", "https://8.8.8.8/dns-query#🌏 全球日常出海仓"]
   nameserver:
     - https://223.5.5.5/dns-query
     - https://doh.pub/dns-query
@@ -560,6 +562,7 @@ rules:
   - "IP-CIDR,100.64.0.20/32,🔗 Tailscale 内网直通仓,no-resolve"
 
   # 2.6 【酒店/机场/高铁 CGNAT (100.64.0.0/10) 认证网关兜底直连（置于精确 /32 Tailscale 节点之后，零冲突放行公共 Wi-Fi Portal）】
+  - "DOMAIN-SUFFIX,ts.net,🔗 Tailscale 内网直通仓"
   - "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"
 
   # 2.7 【国内版权影音与海外一键回国仓（日常 0ms 直连，飞欧美日韩可一键切广州纯净出口）】
@@ -961,6 +964,8 @@ rules:
   - "DOMAIN-SUFFIX,mail.me.com,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,proton.me,🌏 全球日常出海仓"
   - "DOMAIN-SUFFIX,protonmail.com,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,orca.dev,🌏 全球日常出海仓"
+  - "DOMAIN-SUFFIX,onorca.dev,🌏 全球日常出海仓"
   - "DOMAIN,cdn.midjourney.com,🌏 全球日常出海仓"
   - "DOMAIN,cdn1.suno.ai,🌏 全球日常出海仓"
   - "DOMAIN,cdn2.suno.ai,🌏 全球日常出海仓"

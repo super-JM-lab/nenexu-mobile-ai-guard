@@ -4011,12 +4011,17 @@ def run_background_daemon():
     _DAEMON_MUTEX_HANDLE = k32.CreateMutexW(None, False, "Local\\NENEXU_BootGuard_Daemon_v2")
     if ctypes.get_last_error() == 183:
         return
-    # Ensure mobile :18989 bridge & local VeloCore are checked early at logon (even on battery)
+    # Ensure Clash Verge, mobile :18989 bridge & local VeloCore warm up in parallel right at logon (even on battery)
     _ensure_mobile_sync_bridge_alive()
-    for _ in range(15):
+    try:
+        ensure_clash_verge_running(wait_sec=0.0)
+    except Exception:
+        pass
+    threading.Thread(target=ensure_velocore_headless, kwargs={"force_restart": False}, daemon=True).start()
+    for _ in range(30):
         if query_mihomo_pipe("/proxies"):
             break
-        time.sleep(2.0)
+        time.sleep(0.5)
     tick = 0
     while True:
         # Auto-hot-reload daemon process whenever Patrol-QuotaGuard.py is updated on disk (zero stale in-memory code)

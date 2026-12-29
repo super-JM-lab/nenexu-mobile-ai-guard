@@ -119,6 +119,34 @@ class TestRound9SsotAndArchitectureLint(unittest.TestCase):
         self.assertLess(tpl.index("DOMAIN-SUFFIX,jd.hk,"), tpl.index("DOMAIN-SUFFIX,hk,"))
         self.assertLess(tpl.index("DOMAIN-SUFFIX,google.com.hk,"), tpl.index("DOMAIN-SUFFIX,hk,"))
 
+    def test_v256_orca_adaptation_ts_net_mobile_and_fast_boot(self):
+        for d_orca in ("orca.dev", "onorca.dev"):
+            self.assertIn(d_orca, stage2.YOUTUBE_GLOBAL_DOMAINS)
+        with open(os.path.join(PC_GUARD_DIR, "stage2_deploy_and_cutover.py"), encoding="utf-8") as rf:
+            s2_src = rf.read()
+        self.assertIn('"PROCESS-NAME,agy.exe,US-Workhorse"', s2_src)
+        # Ensure Orca.exe is never forced above ATT-Residential (so Claude remains Fail-Closed)
+        self.assertNotIn('"PROCESS-NAME,Orca.exe,US-Workhorse"', s2_src)
+
+        tpl_p = os.path.join(REPO_ROOT, "config", "NENEXU-3Lane-Template.yaml")
+        with open(tpl_p, encoding="utf-8") as rf:
+            tpl = rf.read()
+        for must_have in (
+            "DOMAIN-SUFFIX,ts.net,\U0001f517 Tailscale \u5185\u7f51\u76f4\u901a\u4ed3",
+            "DOMAIN-SUFFIX,orca.dev,",
+            "DOMAIN-SUFFIX,onorca.dev,",
+        ):
+            self.assertIn(must_have, tpl)
+        self.assertLess(
+            tpl.index("DOMAIN-SUFFIX,ts.net,"),
+            tpl.index("IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"),
+            "*.ts.net must precede 100.64.0.0/10 portal fallback",
+        )
+
+        with open(os.path.join(PC_GUARD_DIR, "install_pc_guard.py"), encoding="utf-8") as rf:
+            inst_src = rf.read()
+        self.assertIn("NENEXU-BootGuard-Daemon", inst_src)
+
     def test_architecture_lint_gates_zero_violations(self):
         self.assertEqual(lint_architecture_gates.run_all_lint_gates(), [])
 
