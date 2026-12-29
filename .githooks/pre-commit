@@ -3,6 +3,22 @@
 # Activated via: git config core.hooksPath .githooks
 set -e
 
+echo "[pre-commit] 0/2 Worktree-First main/master anti-collision guard..."
+if [ "${NENEXU_ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+  _br=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+  _gd=$(git rev-parse --git-dir 2>/dev/null || echo ".git")
+  if [ "$_br" = "main" ] || [ "$_br" = "master" ]; then
+    if git rev-parse --verify HEAD >/dev/null 2>&1 \
+       && [ ! -e "$_gd/MERGE_HEAD" ] \
+       && [ ! -e "$_gd/CHERRY_PICK_HEAD" ] \
+       && [ ! -e "$_gd/REVERT_HEAD" ]; then
+      echo "[NENEXU Git 硬门禁拦截] Worktree-First 防撞围栏：禁止直接在 \`$_br\` 分支提交开发改动！" >&2
+      echo "  -> 请 AI 自动起短分支名切到独立 worktree 分支开发后再串行合入（仅串行合入/发版允许 NENEXU_ALLOW_MAIN_COMMIT=1；禁 --no-verify）。" >&2
+      exit 1
+    fi
+  fi
+fi
+
 if command -v py >/dev/null 2>&1; then
   PY_CMD="py -3.12"
 elif command -v python3 >/dev/null 2>&1; then
