@@ -2175,6 +2175,9 @@ def ensure_mihomo_3lane_guard():
         wh_auto_all = (px_map.get("US-Workhorse-Auto") or {}).get("all") or []
         if not any(str(x).startswith(("Tier2-Standby-Relay", "Tier3-Cabin-")) for x in wh_auto_all):
             groups_ok = False
+        elif homelab.get("prefer_standby_relay_primary") and homelab.get("standby_relay_endpoints"):
+            if not (wh_auto_all and str(wh_auto_all[0]).startswith("Tier2-Standby-Relay")):
+                groups_ok = False
 
     if groups_ok and rules_ok and tun_on and strict_route_ok and not has_legacy_hijack:
         return True

@@ -147,6 +147,13 @@ class TestRound9SsotAndArchitectureLint(unittest.TestCase):
             inst_src = rf.read()
         self.assertIn("NENEXU-BootGuard-Daemon", inst_src)
 
+    def test_us_workhorse_fast_gstatic_probe_and_standby_primary_order(self):
+        with open(os.path.join(PC_GUARD_DIR, "stage2_deploy_and_cutover.py"), encoding="utf-8") as rf:
+            s2_src = rf.read()
+        self.assertIn('url: "https://www.gstatic.com/generate_204", interval: 30, timeout: 3500, "max-failed-times": 2', s2_src)
+        self.assertIn("url: https://www.gstatic.com/generate_204\n    interval: 30\n    timeout: 3500\n    max-failed-times: 2", s2_src)
+        self.assertIn("prefer_standby_relay_primary", s2_src)
+
     def test_architecture_lint_gates_zero_violations(self):
         self.assertEqual(lint_architecture_gates.run_all_lint_gates(), [])
 

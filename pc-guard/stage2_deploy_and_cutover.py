@@ -1423,7 +1423,13 @@ def main():
 
     wh_node_pairs = [(p["name"], "  - " + json.dumps(p, ensure_ascii=False)) for p in workhorse_nodes]
     extra_wh_pairs = list(zip(extra_wh_names, extra_wh_yaml_lines))
-    wh_names = list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names))
+    prefer_standby_primary = bool(enable_hl and homelab.get("prefer_standby_relay_primary", False))
+    if prefer_standby_primary and standby_relay_names:
+        t2_relay_names = [n for n in standby_relay_names if n.startswith("Tier2-Standby-Relay")]
+        other_relay_names = [n for n in standby_relay_names if not n.startswith("Tier2-Standby-Relay")]
+        wh_names = list(dict.fromkeys(t2_relay_names + [p["name"] for p in workhorse_nodes] + extra_wh_names + other_relay_names))
+    else:
+        wh_names = list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names))
     if not wh_names:
         wh_names = list(att_names)
     if not wh_names:
@@ -1491,7 +1497,7 @@ function main(config, profileName) {{
     config.dns["nameserver-policy"] = Object.assign({{}}, config["nameserver-policy"] || config.dns["nameserver-policy"] || {{}}, {json.dumps(ns_policy, ensure_ascii=False)});
   }}
 
-  const whNames = {json.dumps(list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names)), ensure_ascii=False)};
+  const whNames = {json.dumps(wh_names, ensure_ascii=False)};
   const safeWhNames = whNames.length > 0 ? whNames : safeAttList;
   const primaryResiExpired = {'true' if primary_resi_expired else 'false'};
   const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || safeWhNames.length > 0)) ? backupResiNames : safeAttList;
@@ -1501,7 +1507,7 @@ function main(config, profileName) {{
     {{ name: "ATT-Residential", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: safeAttList }},
     {{ name: "Muse-US-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 120, timeout: 8000, "max-failed-times": 3, lazy: true, proxies: museUsFallback }},
     {{ name: "US-Workhorse", type: "select", proxies: ["US-Workhorse-Auto", ...safeWhNames] }},
-    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://cp.cloudflare.com/generate_204", interval: 90, timeout: 8000, "max-failed-times": 3, lazy: false, proxies: safeWhNames }},
+    {{ name: "US-Workhorse-Auto", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 30, timeout: 3500, "max-failed-times": 2, lazy: false, proxies: safeWhNames }},
     {{ name: "Global-Direct-First", type: "fallback", url: "https://www.youtube.com/generate_204", interval: 90, lazy: false, proxies: {json.dumps(global_direct_proxies, ensure_ascii=False)} }},
     {{ name: "HK-Finance-Lock", type: "fallback", url: "https://www.gstatic.com/generate_204", interval: 60, lazy: false, proxies: {json.dumps(hk_fin_proxies, ensure_ascii=False)} }},
     {{ name: "CN-Domestic", type: "select", proxies: {json.dumps(cn_dom_proxies, ensure_ascii=False)} }},
@@ -1681,10 +1687,10 @@ proxy-groups:
     proxies: {json.dumps(["US-Workhorse-Auto", *wh_names], ensure_ascii=False)}
   - name: US-Workhorse-Auto
     type: fallback
-    url: https://cp.cloudflare.com/generate_204
-    interval: 90
-    timeout: 8000
-    max-failed-times: 3
+    url: https://www.gstatic.com/generate_204
+    interval: 30
+    timeout: 3500
+    max-failed-times: 2
     lazy: false
     proxies: {json.dumps(wh_names, ensure_ascii=False)}
   - name: Global-Direct-First
