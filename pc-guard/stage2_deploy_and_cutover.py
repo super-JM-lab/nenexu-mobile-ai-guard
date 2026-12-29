@@ -1417,12 +1417,16 @@ def main():
         if is_qualified_us_resi_proxy_name(nm)
     ]
     us_1x_from_primary = [(nm, yl) for nm, yl in resi_pairs if is_qualified_1x_us_proxy_name(nm)]
-    att_pairs = dedicated_att_pairs or us_1x_from_primary
+    # P0 Fail-Closed (DEC-MAG-022): ATT-Residential (Claude vault) MUST ONLY contain verified US residential nodes.
+    # Never backfill ordinary 1x US nodes or US-Workhorse nodes into ATT-Residential; fall back strictly to ["REJECT"].
+    att_pairs = list(dedicated_att_pairs)
     backup_resi_pairs = [(p["name"], "  - " + json.dumps(p, ensure_ascii=False)) for p in backup_resi_nodes]
-    att_names = list(dict.fromkeys([nm for nm, _ in att_pairs] + backup_resi_names))
+    real_att_names = list(dict.fromkeys([nm for nm, _ in att_pairs] + backup_resi_names))
+    att_names = list(real_att_names) if real_att_names else ["REJECT"]
 
     wh_node_pairs = [(p["name"], "  - " + json.dumps(p, ensure_ascii=False)) for p in workhorse_nodes]
     extra_wh_pairs = list(zip(extra_wh_names, extra_wh_yaml_lines))
+    primary_1x_names = [nm for nm, _ in us_1x_from_primary]
     prefer_standby_primary = bool(enable_hl and homelab.get("prefer_standby_relay_primary", False))
     if prefer_standby_primary and standby_relay_names:
         t2_relay_names = [n for n in standby_relay_names if n.startswith("Tier2-Standby-Relay")]
@@ -1431,12 +1435,10 @@ def main():
     else:
         wh_names = list(dict.fromkeys([p["name"] for p in workhorse_nodes] + extra_wh_names + standby_relay_names))
     if not wh_names:
-        wh_names = list(att_names)
+        wh_names = list(dict.fromkeys(real_att_names + primary_1x_names))
     if not wh_names:
         print("ABORT: No qualified US 1x or US residential proxy nodes discovered in Clash Verge profiles; preserving existing Script.js and runtime config.", file=sys.stderr)
         raise SystemExit(2)
-    if not att_names:
-        att_names = list(wh_names)
 
     ssot_ver = read_ssot_version(PANEL_DIR)
     js_regex_decl = export_js_regex_declarations("  ")
@@ -1456,7 +1458,7 @@ function main(config, profileName) {{
     }});
   const attNodes = origProxies.filter(p => resiRegex.test(p.name) && (usRegex.test(p.name) || usResiBrandRegex.test(p.name)) && !nonUsRegex.test(p.name) && !badMultRegex.test(p.name) && !poisonedRegex.test(p.name)).map(p => p.name);
   const us1xOrigNodes = origProxies.filter(p => usRegex.test(p.name) && !nonUsRegex.test(p.name) && !badMultRegex.test(p.name) && !poisonedRegex.test(p.name)).map(p => p.name);
-  const attFallbackList = Array.from(new Set([...(attNodes.length > 0 ? attNodes : us1xOrigNodes), ...backupResiNames]));
+  const attFallbackList = Array.from(new Set([...attNodes, ...backupResiNames]));
   const safeAttList = attFallbackList.length > 0 ? attFallbackList : ["REJECT"];
 
   const existingNames = new Set(origProxies.map(p => p.name));
@@ -1498,9 +1500,10 @@ function main(config, profileName) {{
   }}
 
   const whNames = {json.dumps(wh_names, ensure_ascii=False)};
-  const safeWhNames = whNames.length > 0 ? whNames : safeAttList;
+  const safeWhNames = whNames.length > 0 ? whNames : (us1xOrigNodes.length > 0 ? us1xOrigNodes : safeAttList);
   const primaryResiExpired = {'true' if primary_resi_expired else 'false'};
-  const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || safeWhNames.length > 0)) ? backupResiNames : safeAttList;
+  const realAttList = attFallbackList;
+  const museActiveResi = (primaryResiExpired && (backupResiNames.length > 0 || safeWhNames.length > 0)) ? backupResiNames : realAttList;
   const museUsFallback = Array.from(new Set([...museActiveResi, "US-Workhorse-Auto"]));
   config["proxy-groups"] = [
     {{ name: "Proxy", type: "select", proxies: ["US-Workhorse", "ATT-Residential", "DIRECT"] }},
@@ -1569,11 +1572,12 @@ function main(config, profileName) {{
     if primary_resi_expired and (backup_resi_names or wh_names):
         muse_us_names = list(dict.fromkeys([*backup_resi_names, "US-Workhorse-Auto"]))
     else:
-        muse_us_names = list(dict.fromkeys([*att_names, "US-Workhorse-Auto"]))
+        muse_us_names = list(dict.fromkeys([*real_att_names, "US-Workhorse-Auto"]))
     ex_px_pairs = [(p["name"], "  - " + json.dumps(p, ensure_ascii=False)) for p in extra_proxies]
     deduped_all_proxies = deduplicate_proxy_pairs([
         *ex_px_pairs,
         *att_pairs,
+        *us_1x_from_primary,
         *backup_resi_pairs,
         *wh_node_pairs,
         *extra_wh_pairs,
@@ -1809,7 +1813,7 @@ rules:
     mihomo_control_call("PUT", "/proxies/US-Workhorse", secret, ec_http, json.dumps({"name": "US-Workhorse-Auto"}).encode("utf-8"))
     # Immediately warm active non-lazy fallback groups so cold reload never leaves a 60s window on unprobed fallback index
     for fb_grp, fb_url in (
-        ("US-Workhorse-Auto", "https://cp.cloudflare.com/generate_204"),
+        ("US-Workhorse-Auto", "https://www.gstatic.com/generate_204"),
         ("Global-Direct-First", "https://www.youtube.com/generate_204"),
         ("HK-Finance-Lock", "https://www.gstatic.com/generate_204"),
         ("CN-Mainland-Geo", "http://connect.rom.miui.com/generate_204"),

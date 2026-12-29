@@ -152,7 +152,91 @@ class TestRound9SsotAndArchitectureLint(unittest.TestCase):
             s2_src = rf.read()
         self.assertIn('url: "https://www.gstatic.com/generate_204", interval: 30, timeout: 3500, "max-failed-times": 2', s2_src)
         self.assertIn("url: https://www.gstatic.com/generate_204\n    interval: 30\n    timeout: 3500\n    max-failed-times: 2", s2_src)
+        self.assertIn('("US-Workhorse-Auto", "https://www.gstatic.com/generate_204")', s2_src)
         self.assertIn("prefer_standby_relay_primary", s2_src)
+
+    def test_round10_p0_01_claude_att_residential_strict_reject_without_resi_nodes(self):
+        """P0-01: When 0 qualified US residential nodes exist, ATT-Residential MUST be ['REJECT'] in BOTH YAML and JS replay."""
+        import shutil, subprocess
+        sub_txt = (
+            "proxies:\n"
+            "  - { name: US-LA-Ordinary-01, type: trojan, server: 198.51.100.11, port: 443, password: p1 }\n"
+            "  - { name: US-SJ-Ordinary-02, type: trojan, server: 198.51.100.12, port: 443, password: p2 }\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            prof_d = os.path.join(td, "profiles")
+            os.makedirs(prof_d, exist_ok=True)
+            with open(os.path.join(td, "profiles.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("current: u1\nitems:\n- uid: u1\n  type: remote\n  name: OrdinarySub\n  file: sub.yaml\n")
+            with open(os.path.join(prof_d, "sub.yaml"), "w", encoding="utf-8") as wf:
+                wf.write(sub_txt)
+            with open(os.path.join(td, "clash-verge.yaml"), "w", encoding="utf-8") as wf:
+                wf.write("mixed-port: 7897\nsecret: s\nexternal-controller: ''\n")
+            with open(os.path.join(td, "local_config.json"), "w", encoding="utf-8") as wf:
+                json.dump({"strict_residential_only": True}, wf)
+            with mock.patch.object(stage2, "PANEL_DIR", td), \
+                 mock.patch.object(stage2, "resolve_cv_dir", return_value=td), \
+                 mock.patch.object(stage2, "_has_local_velocore_available", return_value=False), \
+                 mock.patch.object(stage2, "mihomo_control_call", return_value=""), \
+                 mock.patch("os.name", "posix"):
+                stage2.main()
+            with open(os.path.join(td, "clash-verge.yaml"), encoding="utf-8") as rf_rt:
+                gen_rt = rf_rt.read()
+            att_blk = gen_rt.split("name: ATT-Residential", 1)[1].split("name: Muse-US-Auto", 1)[0]
+            self.assertIn('proxies: ["REJECT"]', att_blk)
+            self.assertNotIn("US-LA-Ordinary-01", att_blk)
+            wh_blk = gen_rt.split("name: US-Workhorse-Auto", 1)[1].split("name: Global-Direct-First", 1)[0]
+            self.assertIn("US-LA-Ordinary-01", wh_blk)
+            node_bin = shutil.which("node")
+            if node_bin:
+                js_p = os.path.join(prof_d, "Script.js")
+                runner = (
+                    "const fs=require('fs'); eval(fs.readFileSync(process.argv[1],'utf8'));"
+                    "const out=main({proxies:[{name:'US-LA-Ordinary-01',type:'trojan',server:'198.51.100.11',port:443,password:'p1'}]},'sub');"
+                    "console.log(JSON.stringify({att:out['proxy-groups'].find(g=>g.name==='ATT-Residential').proxies,"
+                    "wh:out['proxy-groups'].find(g=>g.name==='US-Workhorse-Auto').proxies}));"
+                )
+                r = subprocess.run([node_bin, "-e", runner, js_p], capture_output=True, text=True, encoding="utf-8", timeout=8)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                jo = json.loads(r.stdout.strip())
+                self.assertEqual(jo["att"], ["REJECT"])
+                self.assertIn("US-LA-Ordinary-01", jo["wh"])
+
+    def test_round10_p0_02_locked_soft_redial_never_unlocks_on_timeout_or_bad_asn(self):
+        """P0-02: When currently_locked=True (GLOBAL=REJECT), heal_velocore_same_node_quic MUST use :30819 sandbox and never unlock :30813 on timeout/dirty ASN."""
+        class _FakeIsoTimeout:
+            ready = True
+            mock_passthrough = False
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def probe_node(self, node, strict_google_ai=True):
+                return ("", "", "")
+
+        with mock.patch.object(self.patrol, "_IsolatedVelocoreProbe", _FakeIsoTimeout), \
+             mock.patch.object(self.patrol, "set_velocore_proxy") as m_set, \
+             mock.patch.object(self.patrol, "enforce_velocore_fail_closed", return_value=True) as m_fc:
+            res = self.patrol.heal_velocore_same_node_quic(
+                "美国1083原生优化-清", expected_ip="203.0.113.38", allow_hard_respawn=True, require_eyeball=True, currently_locked=True
+            )
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["stage"], "locked_iso_failed")
+            self.assertEqual(m_set.call_count, 0)
+            self.assertEqual(m_fc.call_count, 1)
+
+    def test_round10_p1_cold_start_reject_and_double_kill_critical_alert(self):
+        """P1: Cold-start headless config writes FINAL,REJECT + GLOBAL=REJECT first; double-kill failure logs CRITICAL blackbox event."""
+        with open(os.path.join(PC_GUARD_DIR, "Patrol-QuotaGuard.py"), encoding="utf-8") as rf:
+            p_src = rf.read()
+        self.assertIn("GLOBAL = select, REJECT, proxy, DIRECT", p_src)
+        self.assertIn("[Rule]\\nFINAL,REJECT\\n\\n", p_src)
+        with mock.patch.object(self.patrol, "set_velocore_global_mode", return_value=False), \
+             mock.patch.object(self.patrol, "_terminate_velocore_on_ports") as m_kill, \
+             mock.patch.object(self.patrol, "_are_local_ports_closed", return_value=False), \
+             mock.patch.object(self.patrol, "append_network_blackbox_event") as m_bb:
+            ok = self.patrol.enforce_velocore_fail_closed()
+            self.assertFalse(ok)
+            self.assertEqual(m_kill.call_count, 2)
+            self.assertTrue(any(c.args[0] == "VELOCORE_FAIL_CLOSED_KILL_FAILED" and c.args[1] == "CRITICAL" for c in m_bb.call_args_list))
 
     def test_architecture_lint_gates_zero_violations(self):
         self.assertEqual(lint_architecture_gates.run_all_lint_gates(), [])

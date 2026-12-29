@@ -831,8 +831,11 @@ class TestBootDriftGuard(unittest.TestCase):
 
             with open(os.path.join(td_cv, "clash-verge.yaml"), encoding="utf-8") as rf_gen:
                 gen_rt = rf_gen.read()
-            # Zero duplicate proxy definitions & zero cross-region HK backfill!
-            self.assertEqual(gen_rt.count("US-LA-ZeroIndent-01"), 5)  # 1 in proxies + 4 proxy-groups (ATT-Residential, Muse-US-Auto, US-Workhorse, US-Workhorse-Auto)
+            # Zero duplicate proxy definitions, zero cross-region HK backfill, and ATT-Residential strictly Fail-Closed ["REJECT"]!
+            self.assertEqual(gen_rt.count("US-LA-ZeroIndent-01"), 3)  # 1 in proxies + 2 proxy-groups (US-Workhorse, US-Workhorse-Auto); ATT-Residential stays ["REJECT"]
+            self.assertIn('name: ATT-Residential', gen_rt)
+            att_block = gen_rt.split("name: ATT-Residential", 1)[1].split("name: Muse-US-Auto", 1)[0]
+            self.assertIn('proxies: ["REJECT"]', att_block)
             px_section = gen_rt.split("proxies:\n", 1)[1].split("\nproxy-groups:\n", 1)[0]
             self.assertEqual(px_section.count("name: US-LA-ZeroIndent-01"), 1)
             self.assertNotIn("香港-HK-1x", gen_rt)

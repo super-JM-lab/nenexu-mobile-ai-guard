@@ -876,7 +876,8 @@ def ensure_velocore_headless(force_restart: bool = False, pin_node: str = "", _b
     raw_conf = re.sub(r"(?m)^api-listen\s*=.*$", f"api-listen = {LH}:30813", raw_conf)
     raw_conf = re.sub(r"(?m)^dns-server\s*=.*$", "dns-server = 223.5.5.5, 119.29.29.29", raw_conf)
     raw_conf = re.sub(r"(?m)^mode\s*=.*$", "mode = global", raw_conf)
-    raw_conf = re.sub(r"(?ms)^\[Rule\].*?(?=^\[|\Z)", "[Rule]\nFINAL,proxy\n\n", raw_conf)
+    raw_conf = re.sub(r"(?m)^GLOBAL\s*=\s*select\s*,.*$", "GLOBAL = select, REJECT, proxy, DIRECT", raw_conf)
+    raw_conf = re.sub(r"(?ms)^\[Rule\].*?(?=^\[|\Z)", "[Rule]\nFINAL,REJECT\n\n", raw_conf)
     raw_conf = re.sub(r"(?ms)(\[Tun\][^\[]*?enable\s*=\s*)true", r"\1false", raw_conf)
     open(headless_conf, "w", encoding="utf-8").write(raw_conf)
     try:
@@ -1229,6 +1230,14 @@ def enforce_velocore_fail_closed() -> bool:
     _terminate_velocore_on_ports((30808, 30813))
     if not _are_local_ports_closed((30808, 30813)):
         _terminate_velocore_on_ports((30808, 30813))
+        if not _are_local_ports_closed((30808, 30813)):
+            append_network_blackbox_event(
+                "VELOCORE_FAIL_CLOSED_KILL_FAILED",
+                "CRITICAL",
+                "VeloCore Fail-Closed 二次强杀后 :30808/:30813 端口仍未关闭，请立即人工核查残留进程",
+                pre_state={"ports": [30808, 30813]},
+                post_state={"ports_closed": False},
+            )
     return False
 
 
@@ -2419,8 +2428,10 @@ def reconcile_selector_with_live_core(
     return True
 
 
-def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_hard_respawn: bool = True, require_eyeball: bool = False, expected_org: str = "") -> dict:
+def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_hard_respawn: bool = True, require_eyeball: bool = False, expected_org: str = "", currently_locked: bool = False) -> dict:
     """Refreshes a stalled MASQUE/QUIC h3 tunnel on the EXACT SAME node WITHOUT chopping active connections.
+    Stage 0 (Zero-TOCTOU REJECT guard): when `currently_locked=True` (production GLOBAL=REJECT), NEVER unlocks live :30813
+    before an isolated :30819 sandbox verification affirmatively passes clean US + region + eyeball checks.
     Stage 1 (non-destructive, 120s unconditional soft cooldown): re-asserts proxy(node_name) with GLOBAL=proxy (0ms REJECT, 0ms DIRECT, 0 DELETE /connections).
     Stage 2 (exact backoff 120s -> 300s -> 600s): respawns headless velocore.exe ONLY on confirmed total tunnel death.
     Decouples toxic geo/datacenter drift (locks GLOBAL=REJECT) from benign same-ISP clean US IP rotation (keeps PC daily web alive while preserving Muse anchor)."""
@@ -2428,6 +2439,45 @@ def heal_velocore_same_node_quic(node_name: str, expected_ip: str = "", allow_ha
     if not node_name:
         return {"ok": False, "stage": "no_node", "delay_ms": 99999, "ip_verified": False}
     now_h = time.time()
+
+    if currently_locked:
+        # Strict Zero-TOCTOU Fail-Closed: NEVER unlock production GLOBAL=REJECT prior to isolated :30819 verification!
+        pref_reg_lk = str(load_homelab_cfg().get("preferred_us_region") or ("California" if require_eyeball else "")).strip()
+        iso_ok = False
+        lk_ip, lk_loc, lk_reg, lk_org = "", "", "", ""
+        try:
+            with _IsolatedVelocoreProbe() as iso_lk:
+                if iso_lk.ready and (not getattr(iso_lk, "mock_passthrough", False)):
+                    lk_ip, lk_loc, lk_meta = iso_lk.probe_node(node_name, strict_google_ai=True)
+                    lk_parts = (str(lk_meta or "").split("|") + ["", "", ""])
+                    lk_reg = lk_parts[1].strip()
+                    lk_org = lk_parts[2].strip()
+                    lk_reg_ok = (not pref_reg_lk) or (bool(lk_reg) and lk_reg.lower() == pref_reg_lk.lower())
+                    if lk_ip and is_clean_us_ai_exit(lk_ip, lk_loc, lk_org, reject_datacenter=require_eyeball) and lk_reg_ok:
+                        iso_ok = bool(set_velocore_proxy(node_name))
+        except Exception:
+            iso_ok = False
+        if not iso_ok:
+            enforce_velocore_fail_closed()
+            return {
+                "ok": False,
+                "stage": "locked_iso_failed",
+                "delay_ms": 99999,
+                "ip_verified": False,
+                "live_ip": lk_ip,
+                "confirmed_drift": bool(lk_ip),
+                "same_isp_rotation": False,
+            }
+        ip_same_lk = bool(not expected_ip or lk_ip == expected_ip)
+        return {
+            "ok": True,
+            "stage": "locked_iso_verified",
+            "delay_ms": 200,
+            "ip_verified": ip_same_lk,
+            "live_ip": lk_ip,
+            "confirmed_drift": False,
+            "same_isp_rotation": bool(expected_ip and lk_ip != expected_ip),
+        }
 
     def _verify_post_heal(ms_val: int, stage_lbl: str) -> dict:
         global _HARD_RESPAWN_STREAK
@@ -2752,12 +2802,15 @@ def _guard_us_pool_high_inertia_locked() -> str:
                         allow_hard_respawn=(fail_streak >= 2),
                         require_eyeball=has_muse_vault,
                         expected_org=cached_org,
+                        currently_locked=(velo_global_now == "REJECT"),
                     )
                     if heal_res.get("ok"):
                         cfg["fail_streak"] = 0
                         cfg["last_health_check_ts"] = now_ts
                         save_local_cfg(cfg)
                         return velo_now
+                    if velo_global_now == "REJECT":
+                        enforce_velocore_fail_closed()
                     fail_streak += 1
                     cfg["fail_streak"] = fail_streak
                     cfg["last_health_check_ts"] = now_ts
