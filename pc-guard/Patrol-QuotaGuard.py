@@ -1407,55 +1407,88 @@ def probe_daily_real_exit(strict_google_ai: bool = True, proxy_port_override: in
         try:
             if attempt > 0:
                 time.sleep(0.5)
-            req = urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"})
-            raw = op.open(req, timeout=4.5).read().decode("utf-8", errors="replace")
-            kv = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
-            ip = kv.get("ip", "").strip()
-            loc = kv.get("loc", "").strip().upper()
-            colo = kv.get("colo", "").strip()
-            if not ip:
-                continue
+            ip = ""
+            loc = ""
+            colo = ""
             org = ""
             region = ""
+            # When probing Clash mixed proxy (:7897, proxy_port_override==0), ipinfo.io is explicitly routed
+            # through US-Workhorse whereas www.cloudflare.com follows Global-Direct-First (DIRECT).
+            # Query ipinfo.io first on :7897 so ip/loc/region/org come from the same US-Workhorse tunnel.
+            if int(proxy_port_override or 0) == 0:
+                try:
+                    info_raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=3.8).read().decode("utf-8", errors="replace")
+                    info_j = json.loads(info_raw)
+                    ip = str(info_j.get("ip") or "").strip()
+                    loc = str(info_j.get("country") or "").strip().upper()
+                    region = str(info_j.get("region") or "").strip()
+                    org = str(info_j.get("org") or "").strip()
+                except Exception:
+                    pass
+            if not ip:
+                req = urllib.request.Request("https://www.cloudflare.com/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"})
+                raw = op.open(req, timeout=4.5).read().decode("utf-8", errors="replace")
+                kv = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+                ip = kv.get("ip", "").strip()
+                loc = kv.get("loc", "").strip().upper()
+                colo = kv.get("colo", "").strip()
+            if not ip:
+                continue
             if strict_google_ai:
                 if any(ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES):
                     return ip, "CN_POISONED", colo
                 try:
-                    c_ipinfo = ""
-                    try:
-                        info_raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
-                        info_j = json.loads(info_raw)
-                        org = str(info_j.get("org") or "").strip()
-                        region = str(info_j.get("region") or "").strip()
-                        c_ipinfo = str(info_j.get("country") or loc).upper()
-                    except Exception:
-                        pass
+                    c_ipinfo = loc
+                    if not org:
+                        try:
+                            info_raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
+                            info_j = json.loads(info_raw)
+                            j_ip = str(info_j.get("ip") or "").strip()
+                            if j_ip:
+                                ip = j_ip
+                            org = str(info_j.get("org") or "").strip()
+                            region = str(info_j.get("region") or "").strip()
+                            c_ipinfo = str(info_j.get("country") or loc).upper()
+                            if c_ipinfo:
+                                loc = c_ipinfo
+                        except Exception:
+                            pass
                     if not org:
                         try:
                             w_raw = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
                             w_j = json.loads(w_raw)
+                            w_ip = str(w_j.get("ip") or "").strip()
+                            if w_ip and int(proxy_port_override or 0) == 0:
+                                ip = w_ip
                             w_conn = w_j.get("connection") or {}
                             w_asn = f"AS{w_conn.get('asn')} " if w_conn.get("asn") else ""
                             org = f"{w_asn}{w_conn.get('org') or w_conn.get('isp') or ''}".strip()
                             region = region or str(w_j.get("region") or "").strip()
-                            c_ipinfo = c_ipinfo or str(w_j.get("country_code") or loc).upper()
+                            c_ipinfo = str(w_j.get("country_code") or c_ipinfo or loc).upper()
+                            if c_ipinfo:
+                                loc = c_ipinfo
                         except Exception:
                             pass
                     if not org:
                         try:
                             a_raw = op.open(urllib.request.Request("https://ipapi.co/json/", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
                             a_j = json.loads(a_raw)
+                            a_ip = str(a_j.get("ip") or "").strip()
+                            if a_ip and int(proxy_port_override or 0) == 0:
+                                ip = a_ip
                             a_asn = str(a_j.get("asn") or "").strip()
                             a_org = str(a_j.get("org") or "").strip()
                             org = f"{a_asn} {a_org}".strip() if (a_asn and not a_org.upper().startswith(a_asn.upper())) else (a_org or a_asn)
                             region = region or str(a_j.get("region") or "").strip()
-                            c_ipinfo = c_ipinfo or str(a_j.get("country_code") or loc).upper()
+                            c_ipinfo = str(a_j.get("country_code") or c_ipinfo or loc).upper()
+                            if c_ipinfo:
+                                loc = c_ipinfo
                         except Exception:
                             pass
                     if (c_ipinfo and c_ipinfo != "US") or (org and BAD_AI_ASN_RE.search(org)):
                         return ip, "CN_POISONED", colo
                     if region or org:
-                        colo = f"{colo}|{region}|{org}" if colo else f"{region}|{org}"
+                        colo = f"{colo}|{region}|{org}" if colo else f"US|{region}|{org}"
                 except Exception:
                     pass
                 # Use a non-redirecting probe on https://www.google.com/ first so HK-redirected ("送港") US IPs
@@ -1661,6 +1694,17 @@ def list_daily_nodes(force_probe: bool = False):
     px_map = m_data.get("proxies") or {}
     daily_group = "US-Workhorse" if "US-Workhorse" in px_map else ""
     mihomo_now = (px_map.get(daily_group) or {}).get("now", "") if daily_group else ""
+    wh_auto_now = (px_map.get("US-Workhorse-Auto") or {}).get("now", "")
+    standby_active = bool(
+        mihomo_now == "US-Workhorse-Auto"
+        and wh_auto_now.startswith(("Tier2-Standby-Relay", "Tier3-Cabin-"))
+    )
+    if wh_auto_now.startswith("Tier2-Standby-Relay"):
+        standby_label = "备机热备主线 (Tier2)"
+    elif wh_auto_now.startswith("Tier3-Cabin-"):
+        standby_label = "NAS 隔离舱热备 (Tier3)"
+    else:
+        standby_label = ""
     cn_dom_grp = px_map.get("CN-Domestic") or {}
     cn_dom_now = cn_dom_grp.get("now", "DIRECT")
     cn_dom_all = cn_dom_grp.get("all") or []
@@ -1680,7 +1724,7 @@ def list_daily_nodes(force_probe: bool = False):
             "name": "🤖 智能推荐美区防断联池",
             "proto": f"Top-6容灾+{reserve_cnt}热备",
             "via": "smart-us-pool",
-            "display": f"🤖 智能推荐美区防断联池  [默认锁死不乱跳 · {reserve_cnt}个美区1x热备自动容灾]",
+            "display": f"🤖 智能推荐美区防断联池  ({reserve_cnt}热备 · 防断联容灾)",
         }
     ]
 
@@ -1740,20 +1784,26 @@ def list_daily_nodes(force_probe: bool = False):
 
     if saved_mode == "auto" and (mihomo_now in ("US-Workhorse-Auto", "US-VeloCore-Bridge") or backend == "mihomo"):
         active_id = AUTO_POOL_ID
-        cur_us = velo_now if velo_now else "美区原生池"
-        active_name = f"🤖 智能防断联池 (当前承载: {cur_us})"
+        if standby_active:
+            active_name = f"智能防断联池 · {standby_label}"
+        else:
+            cur_us = velo_now if velo_now else "美区原生池"
+            active_name = f"智能防断联池 · {cur_us}"
     elif mihomo_now and mihomo_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
         active_id = f"mihomo::{mihomo_now}"
         active_name = mihomo_now
     else:
         active_id = f"velo::{velo_now}" if velo_now else AUTO_POOL_ID
-        active_name = velo_now or "🤖 智能推荐美区防断联池"
+        active_name = velo_now or "智能推荐美区防断联池"
 
     return {
         "backend": backend,
         "daily_group": daily_group,
         "bridge_name": "US-VeloCore-Bridge",
         "mihomo_now": mihomo_now,
+        "wh_auto_now": wh_auto_now,
+        "standby_active": standby_active,
+        "standby_label": standby_label,
         "velo_now": velo_now,
         "cn_domestic_now": cn_dom_now,
         "reserve_count": reserve_cnt,
@@ -3290,9 +3340,9 @@ def _recompute_expiry_tier(qcache: dict, now_ts: float) -> dict:
             banner = ""
 
     today_hk = hk_now_str("%Y-%m-%d")
-    if tier in ("24h", "expired"):
+    if tier == "24h":
         alert_uid = f"{exp}:{tier}:{today_hk}"
-    elif tier in ("7d", "3d"):
+    elif tier in ("7d", "3d", "expired"):
         alert_uid = f"{exp}:{tier}"
     else:
         alert_uid = ""
@@ -3488,31 +3538,69 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         pass
 
     lcfg = load_local_cfg()
+    nodes_info = list_daily_nodes(force_probe=check_ports)
+    wh_auto_now = nodes_info.get("wh_auto_now") or ""
+    standby_active = bool(nodes_info.get("standby_active", False))
+    standby_label = nodes_info.get("standby_label") or ""
+    mihomo_direct_now = nodes_info.get("mihomo_now") or ""
+    active_route_key = wh_auto_now if standby_active else (mihomo_direct_now or "US-Workhorse-Auto")
+
     expected_ips = sorted(get_expected_resi_ips())
     default_7898 = expected_ips[0] if expected_ips else "--"
     port7898_ip = qcache.get("p7898_ip") or default_7898
-    port7897_ip = lcfg.get("selected_daily_exit_ip") or qcache.get("p7897_ip") or "--"
-    port7897_loc = lcfg.get("selected_daily_loc") or "US"
 
-    if check_ports or ((not fast_ui_only) and (port7897_ip in ("--", "") or port7898_ip in ("--", "", "UNREACHABLE"))):
+    local_backup_ip = lcfg.get("selected_daily_exit_ip") or ""
+    local_backup_node = nodes_info.get("velo_now") or lcfg.get("selected_daily_name") or ""
+
+    if standby_active:
+        cached_via_ok = (qcache.get("p7897_via") == active_route_key) and bool(qcache.get("p7897_ip"))
+        port7897_ip = qcache.get("p7897_ip") if cached_via_ok else (qcache.get("p7897_ip") or local_backup_ip or "--")
+        port7897_loc = qcache.get("p7897_loc") or "US"
+        port7897_region = qcache.get("p7897_region") or ""
+        port7897_org = qcache.get("p7897_org") or ""
+        need_live_probe = bool(check_ports or ((not fast_ui_only) and (not cached_via_ok or port7897_ip in ("--", "", "UNREACHABLE"))))
+    else:
+        port7897_ip = local_backup_ip or qcache.get("p7897_ip") or "--"
+        port7897_loc = lcfg.get("selected_daily_loc") or qcache.get("p7897_loc") or "US"
+        port7897_region = lcfg.get("selected_daily_region") or qcache.get("p7897_region") or ""
+        port7897_org = lcfg.get("selected_daily_org") or qcache.get("p7897_org") or ""
+        need_live_probe = bool(check_ports or ((not fast_ui_only) and (port7897_ip in ("--", "") or port7898_ip in ("--", "", "UNREACHABLE"))))
+
+    if need_live_probe:
         v98 = verify_7898_endpoint()
         port7898_ip = v98.get("ip") or "UNREACHABLE"
         try:
-            eip, loc, _ = probe_daily_real_exit()
+            eip, loc, meta = probe_daily_real_exit()
             if eip:
                 port7897_ip = eip
-                port7897_loc = loc
-                lcfg["selected_daily_exit_ip"] = eip
-                lcfg["selected_daily_loc"] = loc
-                save_local_cfg(lcfg)
+                port7897_loc = loc or "US"
+                m_parts = (str(meta or "").split("|") + ["", "", ""])
+                if len(m_parts) >= 3 and m_parts[1].strip():
+                    port7897_region = m_parts[1].strip()
+                    port7897_org = m_parts[2].strip()
+                elif len(m_parts) >= 2 and m_parts[0].strip() and not m_parts[0].strip().isupper():
+                    port7897_region = m_parts[0].strip()
+                    port7897_org = m_parts[1].strip()
+                if not standby_active:
+                    lcfg["selected_daily_exit_ip"] = eip
+                    lcfg["selected_daily_loc"] = port7897_loc
+                    if port7897_region:
+                        lcfg["selected_daily_region"] = port7897_region
+                    if port7897_org:
+                        lcfg["selected_daily_org"] = port7897_org
+                    save_local_cfg(lcfg)
+                    local_backup_ip = eip
         except Exception:
             port7897_ip = "UNREACHABLE"
         qcache["p7898_ip"] = port7898_ip
         qcache["p7897_ip"] = port7897_ip
+        qcache["p7897_loc"] = port7897_loc
+        qcache["p7897_region"] = port7897_region
+        qcache["p7897_org"] = port7897_org
+        qcache["p7897_via"] = active_route_key
         state["quota_cache"] = qcache
         save_json_file(LEDGER_FILE, state)
 
-    nodes_info = list_daily_nodes(force_probe=check_ports)
     homelab = load_homelab_cfg()
     enable_hl = bool(homelab.get("enable_cn_homelab", False))
     cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
@@ -3524,29 +3612,45 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
             else homelab.get("cn_direct_exit_label", "本地宽带直连 + 内网专线")
         )
     else:
-        cn_label = "本地宽带直连 (国内与局域网 · 0扣200G)"
+        cn_label = "本地宽带直连 (国内与局域网)"
+
+    if qcache.get("is_expired"):
+        if port7898_ip not in ("UNREACHABLE", "--", "") and port7898_ip not in expected_ips:
+            residential_active = True
+            claude_badge = f"{port7898_ip} (备用静态住宅已接管 · :7898 宁断勿污)"
+        else:
+            residential_active = False
+            port7898_ip = "UNREACHABLE"
+            claude_badge = "已停用 · :7898 宁断勿污（续费后自动恢复）"
+    else:
+        residential_active = True
+        claude_badge = f"{port7898_ip} (美国静态住宅 · :7898 顶层焊死)"
+
+    loc_part = f"{port7897_loc} · {port7897_region}" if port7897_region else port7897_loc
+    if standby_active:
+        primary_carrier = standby_label
+        daily_badge = f"{port7897_ip} ({loc_part} · {standby_label})"
+    elif mihomo_direct_now and mihomo_direct_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge", "DIRECT"):
+        primary_carrier = mihomo_direct_now
+        daily_badge = f"{port7897_ip} ({loc_part} · {mihomo_direct_now})"
+    else:
+        primary_carrier = local_backup_node or "美区原生池"
+        daily_badge = f"{port7897_ip} ({loc_part} · {primary_carrier})"
 
     snap["quota"] = qcache
+    snap["residential_active"] = residential_active
+    snap["standby_active"] = standby_active
+    snap["standby_label"] = standby_label
+    snap["primary_carrier"] = primary_carrier
+    snap["local_backup_node"] = local_backup_node
+    snap["local_backup_ip"] = local_backup_ip
     snap["sys_proxy"] = sys_proxy
     snap["sys_proxy_ok"] = (sys_proxy == f"{LH}:{mixed_port}")
     snap["port7898_ip"] = port7898_ip
     snap["port7897_ip"] = port7897_ip
-    mihomo_direct_now = nodes_info.get("mihomo_now") or ""
-    if mihomo_direct_now and mihomo_direct_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge", "DIRECT"):
-        daily_badge = f"{port7897_ip} ({port7897_loc} · {mihomo_direct_now} · TCP直通)"
-    else:
-        daily_badge = f"{port7897_ip} ({port7897_loc} · {nodes_info.get('velo_now') or '美区池'} · {nodes_info.get('reserve_count', 0)}热备)"
-
-    if qcache.get("is_expired"):
-        if port7898_ip not in ("UNREACHABLE", "--", "") and port7898_ip not in expected_ips:
-            claude_badge = f"{port7898_ip} (备用静态住宅已无感接管 · :7898 宁断勿污)"
-        else:
-            port7898_ip = "UNREACHABLE"
-            claude_badge = "已到期熔断保护 (宁断勿污 · 待续费或接入备用住宅包)"
-    else:
-        claude_badge = f"{port7898_ip} (美国静态住宅 · :7898 顶层焊死)"
-
-    snap["port7898_ip"] = port7898_ip
+    snap["port7897_loc"] = port7897_loc
+    snap["port7897_region"] = port7897_region
+    snap["port7897_org"] = port7897_org
     snap["lane_badges"] = {
         "claude": claude_badge,
         "daily": daily_badge,
@@ -3557,9 +3661,10 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
     snap["daily_selector"] = {
         "active_id": nodes_info["active_id"],
         "active_name": nodes_info["active_name"],
-        "active_proto": f"Top-6容灾+{nodes_info.get('reserve_count', 0)}热备" if nodes_info["active_id"] == AUTO_POOL_ID else lcfg.get("selected_daily_proto", "MASQUE"),
+        "active_proto": "双机热备" if standby_active else (f"Top-6容灾+{nodes_info.get('reserve_count', 0)}热备" if nodes_info["active_id"] == AUTO_POOL_ID else lcfg.get("selected_daily_proto", "MASQUE")),
         "exit_ip": port7897_ip,
         "exit_loc": port7897_loc,
+        "exit_region": port7897_region,
         "reserve_count": nodes_info.get("reserve_count", 0),
         "nodes": nodes_info["nodes"],
     }
@@ -3804,7 +3909,7 @@ def install_windows_autostart():
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
         winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, daemon_cmd)
         if os.path.isfile(panel_exe):
-            winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{panel_exe}"')
+            winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{panel_exe}" --minimized')
         if cv_exe and os.path.isfile(cv_exe):
             winreg.SetValueEx(k, "Clash Verge", 0, winreg.REG_SZ, f'"{cv_exe}"')
 

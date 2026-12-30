@@ -155,6 +155,7 @@ def main():
         "/r:System.dll",
         "/r:System.Core.dll",
         "/r:System.Drawing.dll",
+        "/r:System.Windows.Forms.dll",
         "/r:System.Web.Extensions.dll",
         "/r:System.Xaml.dll",
         "/r:WindowsBase.dll",
@@ -237,7 +238,7 @@ Register-ScheduledTask -TaskName 'NENEXU-BootGuard-Daemon' -Action $actDaemon -T
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
         winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, f'"{runner}" "{PATROL_PY}" --daemon')
-        winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{EXE_FILE}"')
+        winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{EXE_FILE}" --minimized')
     subprocess.Popen([runner, PATROL_PY, "--daemon"], cwd=BASE_DIR, creationflags=0x08000000)
 
     if not args.no_launch:
