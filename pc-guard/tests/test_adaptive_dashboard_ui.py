@@ -235,6 +235,84 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
             with mock.patch("os.path.isdir", return_value=True):
                 self.assertFalse(ai_exit_policy.should_reject_datacenter(panel_dir=td))
 
+    def test_guard_pause_toggle_skips_active_overrides(self):
+        import importlib.util
+        pq_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Patrol-QuotaGuard.py")
+        spec = importlib.util.spec_from_file_location("pq_v259_pause", pq_path)
+        pq = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pq)
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = os.path.join(td, "local_config.json")
+            bb_path = os.path.join(td, "network_blackbox.jsonl")
+            with mock.patch.object(pq, "LOCAL_CFG_FILE", cfg_path), \
+                 mock.patch.object(pq, "BLACKBOX_LOG_FILE", bb_path):
+                self.assertFalse(pq.is_guard_paused())
+                res_p = pq.set_guard_paused(True)
+                self.assertTrue(res_p["ok"] and res_p["guard_paused"])
+                self.assertTrue(pq.is_guard_paused())
+                res_r = pq.set_guard_paused(False)
+                self.assertTrue(res_r["ok"] and not res_r["guard_paused"])
+                self.assertFalse(pq.is_guard_paused())
+
+    def test_probe_ai_exit_admission_us_401_vs_hk_403(self):
+        import io
+        import urllib.error
+        import importlib.util
+        pq_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Patrol-QuotaGuard.py")
+        spec = importlib.util.spec_from_file_location("pq_v259_probe", pq_path)
+        pq = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pq)
+
+        class _FakeResp:
+            def __init__(self, status, body_bytes):
+                self.status = status
+                self._body = body_bytes
+            def read(self, n=-1):
+                return self._body[:n] if n > 0 else self._body
+
+        class _FakeOpenerUs:
+            def open(self, req, timeout=4.0):
+                u = req.full_url
+                if "preferences" in u:
+                    return _FakeResp(200, b'{"MgUcDb":"US"}')
+                if "api.openai.com" in u:
+                    raise urllib.error.HTTPError(u, 401, "Unauthorized", {}, io.BytesIO(b'{"error":{"message":"Missing bearer"}}'))
+                if "chatgpt.com" in u:
+                    raise urllib.error.HTTPError(u, 401, "Unauthorized", {}, io.BytesIO(b'{"detail":"Unauthorized"}'))
+                return _FakeResp(200, b"ok")
+
+        class _FakeOpenerHk:
+            def open(self, req, timeout=4.0):
+                u = req.full_url
+                if "preferences" in u:
+                    return _FakeResp(200, b'{"MgUcDb":"HK"}')
+                if "api.openai.com" in u:
+                    raise urllib.error.HTTPError(u, 403, "Forbidden", {}, io.BytesIO(b'{"error":{"code":"unsupported_country_region_territory"}}'))
+                return _FakeResp(200, b"ok")
+
+        with mock.patch("urllib.request.build_opener", return_value=_FakeOpenerUs()):
+            r_us = pq.probe_ai_exit_admission(proxy_port=7897)
+            self.assertTrue(r_us["google_ok"])
+            self.assertEqual(r_us["google_gl"], "US")
+            self.assertTrue(r_us["codex_ok"])
+
+        with mock.patch("urllib.request.build_opener", return_value=_FakeOpenerHk()):
+            r_hk = pq.probe_ai_exit_admission(proxy_port=7897)
+            self.assertFalse(r_hk["google_ok"])
+            self.assertEqual(r_hk["google_gl"], "HK")
+            self.assertFalse(r_hk["codex_ok"])
+
+    def test_v259_ui_has_24_full_slots_pause_and_stop_daemon(self):
+        cs_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "NenexuQuotaApp.cs")
+        with open(cs_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("int slots = 24;", src)
+        self.assertIn('Background = BrushHex("#1E293B")', src)
+        self.assertIn("BtnPauseGuard", src)
+        self.assertIn("--stop-daemon", src)
+        self.assertIn("TxtAiAdmission", src)
+
 
 if __name__ == "__main__":
     unittest.main()

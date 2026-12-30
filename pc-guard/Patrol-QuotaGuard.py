@@ -464,6 +464,130 @@ def load_json_file(path, default):
     return default
 
 
+def is_guard_paused(cfg: dict = None) -> bool:
+    c = cfg if isinstance(cfg, dict) else load_local_cfg()
+    return bool(c.get("guard_paused", False))
+
+
+def set_guard_paused(paused: bool) -> dict:
+    cfg = load_local_cfg()
+    prev = bool(cfg.get("guard_paused", False))
+    target = bool(paused)
+    cfg["guard_paused"] = target
+    cfg["guard_paused_at"] = hk_now_str("%Y-%m-%d %H:%M:%S") if target else ""
+    save_local_cfg(cfg)
+    if prev != target:
+        append_network_blackbox_event(
+            "GUARD_PAUSED" if target else "GUARD_RESUMED",
+            "WARN" if target else "HEALED",
+            "用户已手动暂停后台接管（释放 Clash 策略组与系统代理，允许自由切线/开全局）"
+            if target
+            else "用户已恢复后台 12 秒巡检与自动防漏守护",
+            pre_state={"guard_paused": prev},
+            post_state={"guard_paused": target},
+        )
+    return {"ok": True, "guard_paused": target}
+
+
+def probe_ai_exit_admission(proxy_port: int = 0) -> dict:
+    """Fast unauthenticated A/B-verified probe for mainstream AI endpoints (Google/AGY real region
+    via MgUcDb + OpenAI/Codex 401-admitted vs 403-blocked). Never requires user credentials."""
+    port = int(proxy_port) if int(proxy_port or 0) > 0 else read_mihomo_controller_info()[2]
+    px = urllib.request.ProxyHandler({"http": f"http://{LH}:{port}", "https": f"http://{LH}:{port}"})
+    op = urllib.request.build_opener(px)
+    out = {
+        "google_gl": "",
+        "google_ok": False,
+        "google_label": "检测中",
+        "codex_ok": False,
+        "codex_code": 0,
+        "codex_label": "检测中",
+        "checked_at": hk_now_str("%H:%M:%S"),
+        "checked_ts": round(time.time(), 2),
+    }
+
+    def _chk_google():
+        try:
+            class _NoRedir(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, req, fp, code, msg, headers, newurl):
+                    return None
+            op_nr = urllib.request.build_opener(px, _NoRedir())
+            try:
+                op_nr.open(urllib.request.Request("https://www.google.com/", headers={"User-Agent": CHROME_PROBE_UA}), timeout=4.0)
+            except urllib.error.HTTPError as he:
+                nr_loc = str(he.headers.get("Location") or "").lower()
+                if any(tok in nr_loc for tok in ("google.com.hk", "pref=hkredirect", "google.cn")):
+                    out["google_gl"] = "HK"
+                    out["google_ok"] = False
+                    out["google_label"] = "送港拦截"
+                    return
+            p_resp = op.open(
+                urllib.request.Request("https://www.google.com/preferences?hl=zh-TW", headers={"User-Agent": CHROME_PROBE_UA}),
+                timeout=4.5,
+            )
+            gl = extract_google_real_gl(p_resp.read(280000).decode("utf-8", errors="replace"))
+            out["google_gl"] = gl or "US"
+            out["google_ok"] = (out["google_gl"] == "US")
+            out["google_label"] = "US 放行" if out["google_ok"] else f"地区 {out['google_gl']}"
+        except Exception:
+            out["google_gl"] = ""
+            out["google_ok"] = False
+            out["google_label"] = "超时"
+
+    def _chk_codex():
+        try:
+            req = urllib.request.Request("https://api.openai.com/v1/models", headers={"User-Agent": CHROME_PROBE_UA})
+            try:
+                resp = op.open(req, timeout=4.5)
+                code = int(getattr(resp, "status", 200) or 200)
+                body = ""
+            except urllib.error.HTTPError as he:
+                code = int(getattr(he, "code", 0) or 0)
+                try:
+                    body = he.read(300).decode("utf-8", errors="replace").lower()
+                except Exception:
+                    body = ""
+            out["codex_code"] = code
+            if code in (200, 401):
+                # Also verify ChatGPT web/Codex backend is not blocked by Cloudflare shield
+                try:
+                    c_req = urllib.request.Request(
+                        "https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27",
+                        headers={"User-Agent": CHROME_PROBE_UA},
+                    )
+                    try:
+                        c_resp = op.open(c_req, timeout=4.0)
+                        c_code = int(getattr(c_resp, "status", 200) or 200)
+                    except urllib.error.HTTPError as che:
+                        c_code = int(getattr(che, "code", 0) or 0)
+                    if c_code == 403:
+                        out["codex_ok"] = False
+                        out["codex_code"] = 403
+                        out["codex_label"] = "CF/地区拦截"
+                        return
+                except Exception:
+                    pass
+                out["codex_ok"] = True
+                out["codex_label"] = "放行"
+            elif code == 403:
+                out["codex_ok"] = False
+                out["codex_label"] = "地区不支持" if "unsupported_country" in body else "403拦截"
+            else:
+                out["codex_ok"] = False
+                out["codex_label"] = f"HTTP {code}" if code else "异常"
+        except Exception:
+            out["codex_ok"] = False
+            out["codex_label"] = "超时"
+
+    t1 = threading.Thread(target=_chk_google, daemon=True)
+    t2 = threading.Thread(target=_chk_codex, daemon=True)
+    t1.start()
+    t2.start()
+    t1.join(5.2)
+    t2.join(5.2)
+    return out
+
+
 def save_json_file(path, obj):
     fw_tok = _acquire_file_write_mutex(2500)
     try:
@@ -3465,7 +3589,8 @@ def _update_ledger_snapshot_impl(fast_ui_only: bool = False):
         for old_k in sorted(daily.keys())[:-14]:
             daily.pop(old_k, None)
 
-    if not fast_ui_only:
+    guard_paused_now = is_guard_paused()
+    if (not fast_ui_only) and (not guard_paused_now):
         ensure_clash_verge_running(wait_sec=4.0)
         if _tcp_port_open(LH, read_mihomo_controller_info()[2], timeout=0.25):
             ensure_sysproxy_7897()
@@ -3491,7 +3616,8 @@ def _update_ledger_snapshot_impl(fast_ui_only: bool = False):
         state["updated_at"] = hk_now_str("%Y-%m-%d %H:%M:%S")
         save_json_file(LEDGER_FILE, state)
     else:
-        ensure_clash_verge_running(wait_sec=0.0)
+        if not guard_paused_now:
+            ensure_clash_verge_running(wait_sec=0.0)
         active_daily = state.get("velocore_us_node") or load_local_cfg().get("selected_daily_name", "美区智能池")
         if isinstance(state.get("quota_cache"), dict) and state["quota_cache"].get("ok"):
             _recompute_expiry_tier(state["quota_cache"], time.time())
@@ -3865,8 +3991,21 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         qcache["p7897_region"] = port7897_region
         qcache["p7897_org"] = port7897_org
         qcache["p7897_via"] = active_route_key
+        try:
+            qcache["ai_admission"] = probe_ai_exit_admission(mixed_port)
+        except Exception:
+            pass
         state["quota_cache"] = qcache
         save_json_file(LEDGER_FILE, state)
+    else:
+        ai_adm = qcache.get("ai_admission") if isinstance(qcache.get("ai_admission"), dict) else {}
+        if (not fast_ui_only) and (now_ts - float(ai_adm.get("checked_ts") or 0.0) > 180.0):
+            try:
+                qcache["ai_admission"] = probe_ai_exit_admission(mixed_port)
+                state["quota_cache"] = qcache
+                save_json_file(LEDGER_FILE, state)
+            except Exception:
+                pass
 
     homelab = load_homelab_cfg()
     enable_hl = bool(homelab.get("enable_cn_homelab", False))
@@ -3905,6 +4044,8 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         daily_badge = f"{port7897_ip} ({loc_part} · {primary_carrier})"
 
     snap["quota"] = qcache
+    snap["guard_paused"] = is_guard_paused(lcfg)
+    snap["ai_admission"] = qcache.get("ai_admission") if isinstance(qcache.get("ai_admission"), dict) else {}
     snap["residential_active"] = residential_active
     snap["standby_active"] = standby_active
     snap["standby_label"] = standby_label
@@ -4190,6 +4331,32 @@ def install_windows_autostart():
     return {"ok": True, "daemon_cmd": daemon_cmd, "panel_exe": panel_exe if os.path.isfile(panel_exe) else ""}
 
 
+def stop_background_daemon(stop_velocore: bool = True) -> dict:
+    """Cleanly stops background Patrol-QuotaGuard daemon and optionally loopback VeloCore (:30808)
+    so user can manually control Clash Verge / TUN / Global mode without any background override."""
+    my_pid = os.getpid()
+    killed = 0
+    if os.name == "nt":
+        try:
+            ps_kill = (
+                f"Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne {my_pid} "
+                f"-and ($_.Name -like 'python*') -and ($_.CommandLine -like '*Patrol-QuotaGuard.py*--daemon*') }} "
+                f"| ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }}"
+            )
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", ps_kill],
+                text=True,
+                errors="ignore",
+                creationflags=CREATE_NO_WINDOW,
+                timeout=6,
+            )
+            killed = len([ln for ln in out.splitlines() if ln.strip().isdigit()])
+        except Exception:
+            pass
+    velo_killed = _terminate_velocore_on_ports((30808, 30813)) if stop_velocore else 0
+    return {"ok": True, "killed_daemons": killed, "killed_velocore": velo_killed}
+
+
 def restart_background_daemon():
     py_dir = os.path.dirname(sys.executable)
     pythonw = os.path.join(py_dir, "pythonw.exe")
@@ -4446,16 +4613,17 @@ def run_background_daemon():
     if ctypes.get_last_error() == 183:
         return
     # Ensure Clash Verge, mobile :18989 bridge & local VeloCore warm up in parallel right at logon (even on battery)
-    _ensure_mobile_sync_bridge_alive()
-    try:
-        ensure_clash_verge_running(wait_sec=0.0)
-    except Exception:
-        pass
-    threading.Thread(target=ensure_velocore_headless, kwargs={"force_restart": False}, daemon=True).start()
-    for _ in range(30):
-        if query_mihomo_pipe("/proxies"):
-            break
-        time.sleep(0.5)
+    if not is_guard_paused():
+        _ensure_mobile_sync_bridge_alive()
+        try:
+            ensure_clash_verge_running(wait_sec=0.0)
+        except Exception:
+            pass
+        threading.Thread(target=ensure_velocore_headless, kwargs={"force_restart": False}, daemon=True).start()
+        for _ in range(30):
+            if query_mihomo_pipe("/proxies"):
+                break
+            time.sleep(0.5)
     tick = 0
     while True:
         # Auto-hot-reload daemon process whenever Patrol-QuotaGuard.py is updated on disk (zero stale in-memory code)
@@ -4473,16 +4641,17 @@ def run_background_daemon():
                 os._exit(0)
         except Exception:
             pass
-        if tick % 3 == 0:
+        paused_now = is_guard_paused()
+        if (not paused_now) and (tick % 3 == 0):
             _ensure_mobile_sync_bridge_alive()
         if tick % 2 == 0:
             try:
-                probe_and_record_stability(force=False)
+                probe_and_record_stability(force=(tick == 0))
             except Exception:
                 pass
         tick += 1
         try:
-            update_ledger_snapshot()
+            update_ledger_snapshot(fast_ui_only=paused_now)
         except Exception:
             pass
         time.sleep(12.0)
@@ -4493,6 +4662,14 @@ if __name__ == "__main__":
         print(json.dumps(install_windows_autostart(), ensure_ascii=False))
     elif "--restart-daemon" in sys.argv:
         print(json.dumps(restart_background_daemon(), ensure_ascii=False))
+    elif "--stop-daemon" in sys.argv:
+        print(json.dumps(stop_background_daemon(stop_velocore=("--keep-velocore" not in sys.argv)), ensure_ascii=False))
+    elif "--pause-guard" in sys.argv:
+        print(json.dumps(set_guard_paused(True), ensure_ascii=False))
+    elif "--resume-guard" in sys.argv:
+        print(json.dumps(set_guard_paused(False), ensure_ascii=False))
+    elif "--probe-ai" in sys.argv:
+        print(json.dumps(probe_ai_exit_admission(), ensure_ascii=False))
     elif "--verify-7898" in sys.argv:
         print(json.dumps(verify_7898_endpoint(), ensure_ascii=False))
     elif "--heal-tun" in sys.argv:

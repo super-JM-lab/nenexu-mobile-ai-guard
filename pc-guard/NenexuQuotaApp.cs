@@ -101,7 +101,7 @@ namespace NenexuWpfDashboard
         private static TextBlock txtLaneClaude, txtLaneDaily, txtLaneDomestic;
 
         private static Border cardKpi1, cardKpi2, cardKpi3;
-        private static TextBlock txtKpi1Title, txtKpi1Val, txtKpi1Sub;
+        private static TextBlock txtKpi1Title, txtKpi1Val, txtKpi1Sub, txtAiAdmission;
         private static TextBlock txtKpi2Title, txtKpi2Val, txtKpi2Sub;
         private static TextBlock txtKpi3Title, txtKpi3Val, txtKpi3Sub;
         private static ProgressBar barPool;
@@ -133,12 +133,13 @@ namespace NenexuWpfDashboard
 
         private static ComboBox cmbDailyNodes;
         private static StackPanel listDaily, listProcs;
-        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnNetLog, btnRepair;
+        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnPauseGuard, btnNetLog, btnRepair;
 
         private static DesktopReleaseBusUpdater otaUpdater;
         private static DispatcherTimer refreshTimer, otaTimer, liveSpeedTimer;
         private static WinForms.NotifyIcon trayIcon;
         private static WinForms.ContextMenuStrip trayMenu;
+        private static WinForms.ToolStripMenuItem trayPauseItem;
         private static Drawing.Icon trayNativeIcon;
         private static Mutex singleInstanceMutex;
         private static EventWaitHandle wakeEvent;
@@ -146,6 +147,8 @@ namespace NenexuWpfDashboard
         private static bool allowRealClose = false;
         private static bool shownTrayHintOnce = false;
         private static bool lastResidentialActive = false;
+        private static bool guardPaused = false;
+        private static bool isTogglingPause = false;
 
         private static string lastAckExpiryUid = "";
         private static bool expiryPopupShowing = false;
@@ -432,7 +435,14 @@ namespace NenexuWpfDashboard
 
             <Border Name='CardKpi1' Grid.Column='0' Background='#111A2E' BorderBrush='#0284C7' BorderThickness='1.2' CornerRadius='10' Padding='16,13'>
                 <StackPanel>
-                    <TextBlock Name='TxtKpi1Title' Text='当前美区统一出口' FontSize='12' Foreground='#94A3B8' TextTrimming='CharacterEllipsis'/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width='*'/>
+                            <ColumnDefinition Width='Auto'/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Name='TxtKpi1Title' Grid.Column='0' Text='当前美区统一出口' FontSize='12' Foreground='#94A3B8' TextTrimming='CharacterEllipsis'/>
+                        <TextBlock Name='TxtAiAdmission' Grid.Column='1' Text='' FontSize='11' FontWeight='SemiBold' Foreground='#6EE7B7' Margin='8,0,0,0' VerticalAlignment='Center'/>
+                    </Grid>
                     <TextBlock Name='TxtKpi1Val' Text='--' FontSize='24' FontWeight='Bold' Foreground='#38BDF8' Margin='0,5,0,4' TextTrimming='CharacterEllipsis'/>
                     <TextBlock Name='TxtKpi1Sub' Text='正在读取热备主线与本机备线...' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
@@ -518,17 +528,17 @@ namespace NenexuWpfDashboard
                         <TextBlock Name='TxtStabMetrics' Grid.Column='1' Text='延迟 -- · 抖动 -- · P95 --' FontSize='11.5' Foreground='#CBD5E1'
                                    HorizontalAlignment='Right' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
                     </Grid>
-                    <Border Grid.Row='1' Background='#080E1C' BorderBrush='#1A2740' BorderThickness='1' CornerRadius='6' Padding='6,3'>
+                    <Border Grid.Row='1' Background='#080E1C' BorderBrush='#1A2740' BorderThickness='1' CornerRadius='6' Padding='8,4'>
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width='1.05*'/>
-                                <ColumnDefinition Width='10'/>
-                                <ColumnDefinition Width='1*'/>
+                                <ColumnDefinition Width='*'/>
+                                <ColumnDefinition Width='12'/>
+                                <ColumnDefinition Width='Auto'/>
                             </Grid.ColumnDefinitions>
                             <Canvas Name='RttCanvas' Grid.Column='0' ClipToBounds='True'/>
-                            <TextBlock Name='TxtStabSub' Grid.Column='2' Text='每 24s 自动探活 · 丢包与飙升自动写黑匣子'
+                            <TextBlock Name='TxtStabSub' Grid.Column='2' Text='每 24s 自动探活&#x0a;异常自动写日志'
                                        FontSize='11' Foreground='#94A3B8' VerticalAlignment='Center' HorizontalAlignment='Right'
-                                       TextWrapping='Wrap' TextAlignment='Right'/>
+                                       TextAlignment='Right'/>
                         </Grid>
                     </Border>
                 </Grid>
@@ -637,6 +647,8 @@ namespace NenexuWpfDashboard
                             BorderBrush='#059669' Foreground='#6EE7B7'/>
                     <Button Name='BtnClaudeCli' Style='{StaticResource GhostBtn}' Content='Claude 终端' Margin='0,0,8,0' Visibility='Collapsed'
                             BorderBrush='#2563EB' Foreground='#93C5FD'/>
+                    <Button Name='BtnPauseGuard' Style='{StaticResource GhostBtn}' Content='⏸ 暂停接管' Margin='0,0,8,0'
+                            ToolTip='暂停后台自动锁定策略组与系统代理，方便手动在 Clash 中切线或开全局'/>
                     <Button Name='BtnNetLog' Style='{StaticResource GhostBtn}' Content='📜 断连日志' Margin='0,0,8,0'
                             ToolTip='查看断网前快照、锁 IP 记录、恢复后自检及全链路自愈黑匣子日志'/>
                     <Button Name='BtnRepair' Style='{StaticResource RoundedBtn}' Content='🛠️ 一键自检修复' Padding='13,7' FontSize='12'
@@ -793,37 +805,55 @@ namespace NenexuWpfDashboard
         {
             if (rttCanvas == null) return;
             rttCanvas.Children.Clear();
-            if (lastRttBars == null || lastRttBars.Count == 0) return;
             double w = rttCanvas.ActualWidth;
             double h = rttCanvas.ActualHeight;
-            if (w < 20 || h < 10) return;
+            if (w < 24 || h < 12) return;
 
-            int slots = 30;
-            double gap = 2.0;
-            double barW = Math.Max(2.5, (w - gap * (slots - 1)) / slots);
-            int count = Math.Min(slots, lastRttBars.Count);
+            int slots = 24;
+            double gap = 3.0;
+            double barW = Math.Max(3.0, (w - gap * (slots - 1)) / slots);
+            int count = (lastRttBars != null) ? Math.Min(slots, lastRttBars.Count) : 0;
             int startSlot = slots - count;
+            double maxBarH = Math.Max(10.0, h - 6.0);
 
-            for (int i = 0; i < count; i++)
+            for (int slot = 0; slot < slots; slot++)
             {
-                var item = lastRttBars[lastRttBars.Count - count + i] as Dictionary<string, object>;
+                if (slot < startSlot)
+                {
+                    double ph = Math.Max(6.0, maxBarH * 0.52);
+                    Border emptyBar = new Border
+                    {
+                        Width = barW,
+                        Height = ph,
+                        CornerRadius = new CornerRadius(2.0),
+                        Background = BrushHex("#1E293B"),
+                        ToolTip = "等待后续 24s 自动探活采样"
+                    };
+                    Canvas.SetLeft(emptyBar, slot * (barW + gap));
+                    Canvas.SetTop(emptyBar, (h - ph) / 2.0);
+                    rttCanvas.Children.Add(emptyBar);
+                    continue;
+                }
+
+                int idx = lastRttBars.Count - count + (slot - startSlot);
+                var item = lastRttBars[idx] as Dictionary<string, object>;
                 if (item == null) continue;
                 bool ok = GetBool(item, "ok", true);
                 double rtt = GetDbl(item, "rtt", 0);
-                double frac = ok ? Math.Max(0.18, Math.Min(1.0, rtt / 2000.0)) : 1.0;
-                double bh = Math.Max(4.0, frac * (h - 4.0));
+                double frac = !ok ? 1.0 : (rtt >= 1800 ? 1.0 : (rtt >= 900 ? 0.90 : 0.78));
+                double bh = Math.Max(10.0, frac * maxBarH);
 
                 string hex = !ok ? "#EF4444" : (rtt >= 1800 ? "#EF4444" : (rtt >= 900 ? "#F59E0B" : "#10B981"));
                 Border bar = new Border
                 {
                     Width = barW,
                     Height = bh,
-                    CornerRadius = new CornerRadius(1.5),
+                    CornerRadius = new CornerRadius(2.0),
                     Background = BrushHex(hex),
                     ToolTip = ok ? string.Format("探活正常 · {0} ms", (int)rtt) : "探活超时/丢包"
                 };
-                Canvas.SetLeft(bar, (startSlot + i) * (barW + gap));
-                Canvas.SetTop(bar, h - bh - 2.0);
+                Canvas.SetLeft(bar, slot * (barW + gap));
+                Canvas.SetTop(bar, (h - bh) / 2.0);
                 rttCanvas.Children.Add(bar);
             }
         }
@@ -927,7 +957,8 @@ namespace NenexuWpfDashboard
             if (txtStabSub != null)
             {
                 string stStr = FmtDuration(streakSec);
-                txtStabSub.Text = string.Format("连续稳定 {0}\n24h 自愈 {1} 次 · 异常自动写日志", stStr, heals24);
+                txtStabSub.Text = string.Format("连续稳定 {0}\n24h 自愈 {1} 次", stStr, heals24);
+                txtStabSub.ToolTip = string.Format("近 {0} 次采样 · 连续稳定 {1}\n24h 异常抖动 {2} 次 · 自动自愈 {3} 次（丢包或延迟飙升自动写黑匣子日志）", cnt, stStr, spikes24, heals24);
             }
 
             lastRttBars = st.ContainsKey("recent_bars") ? (st["recent_bars"] as ArrayList) : null;
@@ -1535,7 +1566,37 @@ namespace NenexuWpfDashboard
                 btnNetLog.Content = bbCount > 0 ? string.Format("📜 断连日志 ({0})", bbCount) : "📜 断连与修复日志";
             }
 
-            if (sysOk)
+            var aiAdm = (d.ContainsKey("ai_admission") && d["ai_admission"] is Dictionary<string, object>)
+                ? (Dictionary<string, object>)d["ai_admission"] : null;
+            if (txtAiAdmission != null)
+            {
+                if (aiAdm != null && aiAdm.ContainsKey("google_label"))
+                {
+                    bool gOk = GetBool(aiAdm, "google_ok", false);
+                    bool cOk = GetBool(aiAdm, "codex_ok", false);
+                    string gGl = GetStr(aiAdm, "google_gl", "");
+                    string gLbl = gOk ? "US ✓" : (string.IsNullOrEmpty(gGl) ? GetStr(aiAdm, "google_label", "待测") : gGl + " ✕");
+                    string cLbl = cOk ? "✓" : (GetStr(aiAdm, "codex_label", "拦截") + " ✕");
+                    txtAiAdmission.Text = string.Format("AGY/Google {0} · Codex {1}", gLbl, cLbl);
+                    txtAiAdmission.Foreground = (gOk && cOk) ? BrushHex("#6EE7B7") : ((!gOk && !cOk) ? BrushHex("#FCA5A5") : BrushHex("#FBBF24"));
+                    txtAiAdmission.ToolTip = string.Format("主流 AI 出口准入实测 ({0})\nGoogle/AGY 真实归属区：{1}\nCodex/OpenAI 接口状态：{2}",
+                        GetStr(aiAdm, "checked_at", "--"), GetStr(aiAdm, "google_label", "--"), GetStr(aiAdm, "codex_label", "--"));
+                }
+                else
+                {
+                    txtAiAdmission.Text = "";
+                }
+            }
+
+            guardPaused = GetBool(d, "guard_paused", false);
+            ApplyPauseGuardUi(guardPaused);
+
+            if (guardPaused)
+            {
+                txtFooterStatus.Text = "⏸ 已暂停后台接管 · 现在可自由在 Clash 手动切线 / 开全局（点击「▶ 恢复守护」重新接管）";
+                txtFooterStatus.Foreground = BrushHex("#FBBF24");
+            }
+            else if (sysOk)
             {
                 txtFooterStatus.Text = resiActive
                     ? string.Format("7898 住宅: {0}  ·  7897 美区: {1}  ·  黑匣子自愈守护中  ·  Ctrl+Alt+Q 随时唤醒", p7898, p7897)
@@ -1799,6 +1860,60 @@ namespace NenexuWpfDashboard
             dlg.ShowDialog();
         }
 
+        private static void ApplyPauseGuardUi(bool paused)
+        {
+            if (btnPauseGuard != null)
+            {
+                if (paused)
+                {
+                    btnPauseGuard.Content = "▶ 恢复守护";
+                    btnPauseGuard.Foreground = BrushHex("#FCD34D");
+                    btnPauseGuard.BorderBrush = BrushHex("#F59E0B");
+                    btnPauseGuard.ToolTip = "当前已暂停后台接管，点击恢复自动锁 IP 与防漏巡检";
+                }
+                else
+                {
+                    btnPauseGuard.Content = "⏸ 暂停接管";
+                    btnPauseGuard.Foreground = BrushHex("#CBD5E1");
+                    btnPauseGuard.BorderBrush = BrushHex("#334155");
+                    btnPauseGuard.ToolTip = "暂停后台自动锁定策略组与系统代理，方便手动在 Clash 中切线或开全局";
+                }
+            }
+            if (trayPauseItem != null)
+            {
+                trayPauseItem.Text = paused ? "▶ 恢复后台守护" : "⏸ 暂停后台接管 (允许手动切线)";
+            }
+        }
+
+        private static void TogglePauseGuard()
+        {
+            if (isTogglingPause) return;
+            isTogglingPause = true;
+            bool nextPaused = !guardPaused;
+            if (btnPauseGuard != null) btnPauseGuard.IsEnabled = false;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Dictionary<string, object> res = null;
+                try
+                {
+                    res = RunPythonJson(nextPaused ? "--pause-guard" : "--resume-guard", 8000);
+                }
+                catch { }
+                if (win == null || shuttingDown) { isTogglingPause = false; return; }
+                win.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    isTogglingPause = false;
+                    if (btnPauseGuard != null) btnPauseGuard.IsEnabled = true;
+                    if (res != null && GetBool(res, "ok", false))
+                    {
+                        guardPaused = GetBool(res, "guard_paused", nextPaused);
+                        ApplyPauseGuardUi(guardPaused);
+                    }
+                    TriggerRefresh(!guardPaused);
+                }));
+            });
+        }
+
         private static void SetupTrayIcon(string icoPath)
         {
             try
@@ -1821,8 +1936,14 @@ namespace NenexuWpfDashboard
                     if (win != null) win.Dispatcher.BeginInvoke(new Action(delegate { OpenNetworkBlackboxModal(); }));
                 };
 
-                var itemExit = new WinForms.ToolStripMenuItem("彻底退出托盘");
-                itemExit.Click += (s, e) =>
+                trayPauseItem = new WinForms.ToolStripMenuItem("暂停后台接管 (允许手动切线)");
+                trayPauseItem.Click += (s, e) =>
+                {
+                    if (win != null) win.Dispatcher.BeginInvoke(new Action(delegate { TogglePauseGuard(); }));
+                };
+
+                var itemExitUi = new WinForms.ToolStripMenuItem("仅关闭面板 (后台继续守护)");
+                itemExitUi.Click += (s, e) =>
                 {
                     if (win != null)
                     {
@@ -1834,11 +1955,36 @@ namespace NenexuWpfDashboard
                     }
                 };
 
+                var itemStopAll = new WinForms.ToolStripMenuItem("彻底停止守护并退出");
+                itemStopAll.Click += (s, e) =>
+                {
+                    if (win != null)
+                    {
+                        win.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            ThreadPool.QueueUserWorkItem(_ =>
+                            {
+                                try { RunPythonJson("--stop-daemon", 8000); } catch { }
+                                if (win != null)
+                                {
+                                    win.Dispatcher.BeginInvoke(new Action(delegate
+                                    {
+                                        allowRealClose = true;
+                                        win.Close();
+                                    }));
+                                }
+                            });
+                        }));
+                    }
+                };
+
                 trayMenu.Items.Add(itemOpen);
                 trayMenu.Items.Add(itemRefresh);
                 trayMenu.Items.Add(itemLogs);
+                trayMenu.Items.Add(trayPauseItem);
                 trayMenu.Items.Add(new WinForms.ToolStripSeparator());
-                trayMenu.Items.Add(itemExit);
+                trayMenu.Items.Add(itemExitUi);
+                trayMenu.Items.Add(itemStopAll);
 
                 if (!string.IsNullOrEmpty(icoPath) && File.Exists(icoPath))
                 {
@@ -2022,6 +2168,7 @@ namespace NenexuWpfDashboard
                 cardKpi2 = (Border)win.FindName("CardKpi2");
                 cardKpi3 = (Border)win.FindName("CardKpi3");
                 txtKpi1Title = (TextBlock)win.FindName("TxtKpi1Title");
+                txtAiAdmission = (TextBlock)win.FindName("TxtAiAdmission");
                 txtKpi1Val = (TextBlock)win.FindName("TxtKpi1Val");
                 txtKpi1Sub = (TextBlock)win.FindName("TxtKpi1Sub");
                 txtKpi2Title = (TextBlock)win.FindName("TxtKpi2Title");
@@ -2085,6 +2232,7 @@ namespace NenexuWpfDashboard
                 btnOnceHuman = (Button)win.FindName("BtnOnceHuman");
                 btnClaudeWeb = (Button)win.FindName("BtnClaudeWeb");
                 btnClaudeCli = (Button)win.FindName("BtnClaudeCli");
+                btnPauseGuard = (Button)win.FindName("BtnPauseGuard");
                 btnNetLog = (Button)win.FindName("BtnNetLog");
                 btnRepair = (Button)win.FindName("BtnRepair");
 
@@ -2148,6 +2296,7 @@ namespace NenexuWpfDashboard
                     Clipboard.SetText(cmd);
                     Process.Start("powershell.exe", "-NoExit -Command \"" + cmd + "\"");
                 };
+                if (btnPauseGuard != null) btnPauseGuard.Click += (s, e) => TogglePauseGuard();
                 btnNetLog.Click += (s, e) => OpenNetworkBlackboxModal();
                 btnRepair.Click += (s, e) =>
                 {
