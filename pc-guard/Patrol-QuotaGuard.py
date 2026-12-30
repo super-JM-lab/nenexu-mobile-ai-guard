@@ -87,6 +87,7 @@ _LAST_SOFT_REDIAL_TS = 0.0
 _LAST_HARD_RESPAWN_TS = 0.0
 _HARD_RESPAWN_STREAK = 0
 _LAST_UNLATCH_PROBE_TS = 0.0
+_LAST_PROMOTE_FROM_REJECT_TS = 0.0
 
 
 def hk_now_str(fmt="%Y-%m-%d %H:%M:%S"):
@@ -1146,8 +1147,9 @@ def ensure_velocore_headless(force_restart: bool = False, pin_node: str = "", _b
             time.sleep(0.25)
             try:
                 DIRECT_OPENER.open(api, timeout=0.9).read(64)
-                global _LAST_UNLATCH_PROBE_TS
+                global _LAST_UNLATCH_PROBE_TS, _LAST_PROMOTE_FROM_REJECT_TS
                 _LAST_UNLATCH_PROBE_TS = 0.0
+                _LAST_PROMOTE_FROM_REJECT_TS = 0.0
                 if not enforce_velocore_fail_closed():
                     return False
                 saved_cfg = load_local_cfg()
@@ -1771,10 +1773,14 @@ def probe_daily_real_exit(strict_google_ai: bool = True, proxy_port_override: in
                     return ip, f"GOOGLE_GL_{g_gl}", colo
                 if not g_gl:
                     # Google Dec-2026 logged-out HTML often omits MgUcDb/gl tokens; verify authoritative Gemini /app region gate directly
-                    gem_resp = op.open(urllib.request.Request("https://gemini.google.com/app", headers={"User-Agent": CHROME_PROBE_UA}), timeout=5.5)
-                    gem_url = (gem_resp.geturl() or "").lower()
-                    if "/faq" in gem_url or "unsupported" in gem_url:
-                        return ip, "GOOGLE_GEMINI_FAQ_BLOCKED", colo
+                    try:
+                        gem_resp = op.open(urllib.request.Request("https://gemini.google.com/app", headers={"User-Agent": CHROME_PROBE_UA}), timeout=4.5)
+                        gem_url = (gem_resp.geturl() or "").lower()
+                        if "/faq" in gem_url or "unsupported" in gem_url:
+                            return ip, "GOOGLE_GEMINI_FAQ_BLOCKED", colo
+                    except Exception:
+                        if _strict_datacenter_mode():
+                            raise
             return ip, loc, colo
         except Exception as e:
             last_err = e
@@ -2308,6 +2314,9 @@ def _switch_daily_node_locked(target_query: str):
         }
 
     if target_query in (AUTO_POOL_ID, "", "auto"):
+        res_fast = promote_best_verified_us_node(force_reprobe=False)
+        if res_fast.get("ok"):
+            return res_fast
         return promote_best_verified_us_node(force_reprobe=True)
 
     matched = None
@@ -2990,11 +2999,11 @@ def _guard_us_pool_high_inertia_locked() -> str:
                 velo_global_now = "proxy"
             except Exception:
                 pass
-        elif velo_global_now == "REJECT" and velo_now:
+        elif velo_global_now == "REJECT":
             # Zero-TOCTOU Fail-Closed auto-unlatch valve (60s cooldown): probes candidate via isolated :30819 sandbox BEFORE touching live :30813!
-            global _LAST_UNLATCH_PROBE_TS
+            global _LAST_UNLATCH_PROBE_TS, _LAST_PROMOTE_FROM_REJECT_TS
             now_u = time.time()
-            if now_u - _LAST_UNLATCH_PROBE_TS >= 60.0:
+            if velo_now and (now_u - _LAST_UNLATCH_PROBE_TS >= 60.0):
                 _LAST_UNLATCH_PROBE_TS = now_u
                 if probe_velocore_single_node(velo_now, timeout_ms=3500) < 99999:
                     has_mv_u = _strict_datacenter_mode()
@@ -3026,6 +3035,15 @@ def _guard_us_pool_high_inertia_locked() -> str:
                     finally:
                         if not unlatch_verified:
                             enforce_velocore_fail_closed()
+            # Break cold-start GLOBAL=REJECT deadlock: if the pinned/default node failed unlatch or was empty,
+            # promote the best verified clean US candidate via :30819 isolated sandbox instead of staying stuck in REJECT!
+            if velo_global_now == "REJECT" and saved_mode != "manual" and (now_u - _LAST_PROMOTE_FROM_REJECT_TS >= 45.0):
+                _LAST_PROMOTE_FROM_REJECT_TS = now_u
+                res_pr = promote_best_verified_us_node(force_reprobe=False)
+                if not res_pr.get("ok"):
+                    res_pr = promote_best_verified_us_node(force_reprobe=True)
+                if res_pr.get("ok"):
+                    return res_pr.get("underlying_node") or velo_now
 
         if saved_mode == "manual" and saved_id.startswith("velo::") and (not ip_poisoned):
             want_v = saved_id.split("velo::", 1)[1].strip()

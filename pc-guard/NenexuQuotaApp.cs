@@ -1210,7 +1210,7 @@ namespace NenexuWpfDashboard
                 Dictionary<string, object> res = null;
                 try
                 {
-                    res = RunPythonJson("--switch-daily \"" + targetId.Replace("\"", "") + "\"", 20000);
+                    res = RunPythonJson("--switch-daily \"" + targetId.Replace("\"", "") + "\"", 48000);
                 }
                 catch (Exception ex)
                 {
@@ -1237,7 +1237,9 @@ namespace NenexuWpfDashboard
                     }
                     else
                     {
-                        string err = GetStr(res, "error", "切换日常节点未通过美区验真");
+                        string err = (res == null)
+                            ? "切换线路验真超时（>48s），请确认本地 v2rayN/Clash 订阅节点可用，或点击右下角『一键自检修复』。"
+                            : GetStr(res, "error", "切换日常节点未通过美区验真");
                         MessageBox.Show(win, err, "美区纯净度门禁提示", MessageBoxButton.OK, MessageBoxImage.Warning);
                         TriggerRefresh(false);
                     }

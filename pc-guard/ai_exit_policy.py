@@ -156,8 +156,6 @@ def is_clean_us_ai_exit(ip: str, loc: str, org: str = "", reject_datacenter: boo
 
 
 def should_reject_datacenter(panel_dir: str = "") -> bool:
-    if os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault")):
-        return True
     base = panel_dir or POLICY_DIR
     for fn in ("local_config.json", "local_homelab.json"):
         fp = os.path.join(base, fn)
@@ -165,10 +163,14 @@ def should_reject_datacenter(panel_dir: str = "") -> bool:
             try:
                 with open(fp, "r", encoding="utf-8", errors="replace") as rf:
                     d = json.load(rf)
-                if isinstance(d, dict) and (d.get("strict_residential_only") is True or d.get("reject_datacenter") is True):
-                    return True
+                if isinstance(d, dict):
+                    for k in ("strict_residential_only", "reject_datacenter"):
+                        if k in d and isinstance(d[k], bool):
+                            return bool(d[k])
             except Exception:
                 pass
+    if os.path.isdir(os.path.expandvars(r"%LOCALAPPDATA%\NENEXU\MuseVault")):
+        return True
     return False
 
 

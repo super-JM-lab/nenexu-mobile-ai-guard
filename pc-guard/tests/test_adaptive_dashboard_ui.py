@@ -188,9 +188,52 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
             re.compile(r"\b192\.168\.\d+\.\d+\b"),
         ]
         for fn in ("NenexuQuotaApp.cs", "Patrol-QuotaGuard.py", "install_pc_guard.py"):
-            txt = open(os.path.join(PC_GUARD_DIR, fn), encoding="utf-8").read()
+            with open(os.path.join(PC_GUARD_DIR, fn), encoding="utf-8") as rf:
+                txt = rf.read()
             for pat in bad_patterns:
                 self.assertIsNone(pat.search(txt), f"Privacy leak {pat.pattern} found in pc-guard/{fn}")
+
+    def test_reject_cold_start_deadlock_auto_promotes_via_isolated_sandbox(self):
+        """Regression for v2.5.8: when VeloCore starts locked in GLOBAL=REJECT and current node fails unlatch,
+        _guard_us_pool_high_inertia_locked MUST break the deadlock by promoting a verified US node via :30819."""
+        self.mod._LAST_UNLATCH_PROBE_TS = 0.0
+        self.mod._LAST_PROMOTE_FROM_REJECT_TS = 0.0
+
+        fake_vd = {
+            "proxies": {
+                "GLOBAL": {"now": "REJECT"},
+                "proxy": {"now": "美国01优化", "all": ["美国01优化", "美国02原生"]},
+                "美国01优化": {"type": "MASQUE"},
+                "美国02原生": {"type": "MASQUE"},
+            }
+        }
+
+        class _FakeResp:
+            def __init__(self, payload):
+                self._b = json.dumps(payload).encode("utf-8")
+            def read(self):
+                return self._b
+
+        class _FakeOpener:
+            def open(self, url, timeout=5):
+                return _FakeResp(fake_vd)
+
+        with mock.patch.object(self.mod, "ensure_velocore_headless", return_value=True), \
+             mock.patch.object(self.mod, "DIRECT_OPENER", _FakeOpener()), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=99999), \
+             mock.patch.object(self.mod, "promote_best_verified_us_node", return_value={"ok": True, "underlying_node": "美国02原生"}) as m_prom:
+            chosen = self.mod._guard_us_pool_high_inertia_locked()
+
+        self.assertEqual(chosen, "美国02原生")
+        self.assertGreaterEqual(m_prom.call_count, 1)
+
+    def test_should_reject_datacenter_honors_explicit_false_override(self):
+        import ai_exit_policy
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "local_config.json"), "w", encoding="utf-8") as wf:
+                json.dump({"strict_residential_only": False}, wf)
+            with mock.patch("os.path.isdir", return_value=True):
+                self.assertFalse(ai_exit_policy.should_reject_datacenter(panel_dir=td))
 
 
 if __name__ == "__main__":
