@@ -128,6 +128,70 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
         self.assertIn("California", meta)
         self.assertIn("AS7018", meta)
 
+    def test_stability_telemetry_ring_buffer_metrics_and_blackbox_alerts(self):
+        self.mod.TELEMETRY_FILE = os.path.join(self._tmp.name, "network_telemetry.json")
+        self.mod.BLACKBOX_LOG_FILE = os.path.join(self._tmp.name, "network_blackbox.jsonl")
+
+        # 1. Seed 125 healthy samples -> ring buffer must stay capped at MAX_TELEMETRY_SAMPLES (120)
+        base_ts = 1800000000.0
+        seed_samples = [{"ts": base_ts + i * 24, "ok": True, "rtt_ms": 500 + (i % 4) * 20} for i in range(125)]
+        with open(self.mod.TELEMETRY_FILE, "w", encoding="utf-8") as f:
+            json.dump({"samples": seed_samples, "streak_since_ts": base_ts, "last_probe_ts": base_ts}, f)
+
+        summary = self.mod.summarize_stability_telemetry(now_ts=base_ts + 3600)
+        self.assertEqual(summary["sample_count"], self.mod.MAX_TELEMETRY_SAMPLES)
+        self.assertEqual(summary["success_rate_pct"], 100.0)
+        self.assertEqual(summary["loss_pct"], 0.0)
+        self.assertGreaterEqual(summary["health_score"], 95)
+        self.assertEqual(summary["health_grade"], "稳如磐石")
+        self.assertGreater(summary["jitter_ms"], 0)
+        self.assertEqual(len(summary["recent_bars"]), 30)
+
+        # 2. Simulate 2 consecutive probe failures -> must emit STABILITY_DEGRADED into blackbox log
+        class _FailOpener:
+            def open(self, req, timeout=5):
+                raise OSError("timeout")
+
+        with mock.patch.object(self.mod, "read_mihomo_controller_info", return_value=("", "", 7897)), \
+             mock.patch.object(self.mod.urllib.request, "build_opener", return_value=_FailOpener()):
+            self.mod.probe_and_record_stability(force=True, mixed_port=7897)
+            self.mod.probe_and_record_stability(force=True, mixed_port=7897)
+
+        bb = self.mod.read_network_blackbox_events(limit=10, log_path=self.mod.BLACKBOX_LOG_FILE)
+        ev_names = [e["event"] for e in bb["events"]]
+        self.assertIn("STABILITY_DEGRADED", ev_names)
+        self.assertIn("stability", bb)
+
+        # 3. Verify 3 consecutive healthy probes emit STABILITY_RECOVERED
+        class _OkResp:
+            status = 204
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        class _OkOpener:
+            def open(self, req, timeout=5):
+                return _OkResp()
+
+        with mock.patch.object(self.mod, "read_mihomo_controller_info", return_value=("", "", 7897)), \
+             mock.patch.object(self.mod.urllib.request, "build_opener", return_value=_OkOpener()):
+            for _ in range(3):
+                self.mod.probe_and_record_stability(force=True, mixed_port=7897)
+
+        bb2 = self.mod.read_network_blackbox_events(limit=10, log_path=self.mod.BLACKBOX_LOG_FILE)
+        ev_names2 = [e["event"] for e in bb2["events"]]
+        self.assertIn("STABILITY_RECOVERED", ev_names2)
+
+    def test_sanitization_no_private_ips_or_personal_hostnames_in_public_pc_guard(self):
+        import re
+        bad_patterns = [
+            re.compile(r"\b100\.(?:6[5-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+\b"),
+            re.compile(r"\b192\.168\.\d+\.\d+\b"),
+        ]
+        for fn in ("NenexuQuotaApp.cs", "Patrol-QuotaGuard.py", "install_pc_guard.py"):
+            txt = open(os.path.join(PC_GUARD_DIR, fn), encoding="utf-8").read()
+            for pat in bad_patterns:
+                self.assertIsNone(pat.search(txt), f"Privacy leak {pat.pattern} found in pc-guard/{fn}")
+
 
 if __name__ == "__main__":
     unittest.main()

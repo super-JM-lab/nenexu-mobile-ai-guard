@@ -51,7 +51,9 @@ LOCAL_CFG_FILE = os.path.join(PANEL_DIR, "local_daily_selector.json")
 INSTALL_CFG_FILE = os.path.join(PANEL_DIR, "local_config.json")
 HOMELAB_CFG_FILE = os.path.join(PANEL_DIR, "local_homelab.json")
 BLACKBOX_LOG_FILE = os.environ.get("NENEXU_BLACKBOX_LOG_FILE") or os.path.join(PANEL_DIR, "network_blackbox.jsonl")
+TELEMETRY_FILE = os.environ.get("NENEXU_TELEMETRY_FILE") or os.path.join(PANEL_DIR, "network_telemetry.json")
 MAX_BLACKBOX_ENTRIES = 500
+MAX_TELEMETRY_SAMPLES = 120
 LH = "127." + "0.0.1"
 TZ_HK = datetime.timezone(datetime.timedelta(hours=8))
 CREATE_NO_WINDOW = 0x08000000
@@ -201,7 +203,254 @@ def read_network_blackbox_events(limit: int = 80, log_path: str = None) -> dict:
                     continue
         except Exception:
             pass
-    return {"ok": True, "log_path": target, "total_count": total, "events": items}
+    return {
+        "ok": True,
+        "log_path": target,
+        "total_count": total,
+        "events": items,
+        "stability": summarize_stability_telemetry(bb_events=items),
+    }
+
+
+def _discover_mihomo_ipc_info() -> dict:
+    secret, ec_http, mixed_port = read_mihomo_controller_info()
+    pipe_name = ""
+    try:
+        pipes = [p for p in os.listdir("//./pipe") if "mihomo" in p.lower()]
+        if pipes:
+            pipe_name = pipes[0]
+    except Exception:
+        pass
+    return {"pipe": pipe_name, "http": ec_http or f"{LH}:9097", "secret": secret or "", "mixed_port": int(mixed_port or 7897)}
+
+
+def summarize_stability_telemetry(telem: dict = None, bb_events: list = None, now_ts: float = None) -> dict:
+    """Computes actionable real-time network stability metrics from the bounded telemetry ring buffer
+    plus 24h self-heal / spike counters from the persistent blackbox log."""
+    now = float(now_ts if now_ts is not None else time.time())
+    data = telem if isinstance(telem, dict) else load_json_file(TELEMETRY_FILE, {})
+    samples = data.get("samples") if isinstance(data.get("samples"), list) else []
+    samples = [s for s in samples if isinstance(s, dict)][-MAX_TELEMETRY_SAMPLES:]
+
+    total = len(samples)
+    ok_samples = [s for s in samples if s.get("ok")]
+    ok_rtts = [int(s.get("rtt_ms") or 0) for s in ok_samples if int(s.get("rtt_ms") or 0) > 0]
+    ok_cnt = len(ok_samples)
+
+    success_rate = round((ok_cnt / total) * 100.0, 1) if total > 0 else 100.0
+    loss_pct = round(max(0.0, 100.0 - success_rate), 1)
+    live_rtt = int(samples[-1].get("rtt_ms") or -1) if (total > 0 and samples[-1].get("ok")) else (ok_rtts[-1] if ok_rtts else -1)
+    avg_rtt = int(round(sum(ok_rtts) / len(ok_rtts))) if ok_rtts else -1
+    if ok_rtts:
+        srt = sorted(ok_rtts)
+        p95_idx = min(len(srt) - 1, max(0, int(len(srt) * 0.95) - (1 if len(srt) >= 20 else 0)))
+        p95_rtt = srt[p95_idx]
+    else:
+        p95_rtt = -1
+
+    # Mean absolute consecutive RTT difference = real network jitter
+    diffs = []
+    prev_ok_rtt = None
+    for s in samples:
+        if s.get("ok") and int(s.get("rtt_ms") or 0) > 0:
+            cur_r = int(s["rtt_ms"])
+            if prev_ok_rtt is not None:
+                diffs.append(abs(cur_r - prev_ok_rtt))
+            prev_ok_rtt = cur_r
+        else:
+            prev_ok_rtt = None
+    jitter_ms = int(round(sum(diffs) / len(diffs))) if diffs else 0
+
+    streak_since = float(data.get("streak_since_ts") or 0.0)
+    if streak_since <= 0 and ok_samples:
+        streak_since = float(ok_samples[0].get("ts") or now)
+    uptime_streak_sec = int(max(0.0, now - streak_since)) if (streak_since > 0 and (not samples or samples[-1].get("ok"))) else 0
+
+    # Count 24h heals & latency/stability alerts from blackbox
+    ev_list = bb_events
+    if ev_list is None:
+        ev_list = []
+        if os.path.isfile(BLACKBOX_LOG_FILE):
+            try:
+                with open(BLACKBOX_LOG_FILE, "r", encoding="utf-8", errors="replace") as rf:
+                    for ln in rf:
+                        ln = ln.strip()
+                        if ln:
+                            try:
+                                ev_list.append(json.loads(ln))
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+    cutoff_24h = now - 86400.0
+    heals_24h = 0
+    spikes_24h = 0
+    for ev in ev_list:
+        if not isinstance(ev, dict):
+            continue
+        ep = float(ev.get("epoch") or 0.0)
+        if ep < cutoff_24h:
+            continue
+        lvl = str(ev.get("level") or "").upper()
+        enm = str(ev.get("event") or "").upper()
+        if lvl == "HEALED" or "HEALED" in enm:
+            heals_24h += 1
+        if enm in ("LATENCY_SPIKE", "STABILITY_DEGRADED"):
+            spikes_24h += 1
+
+    # Composite stability score (0-100): packet loss weighs heaviest, then high tail RTT & jitter
+    score = 100
+    if total > 0:
+        score -= int(round(loss_pct * 2.5))
+        if p95_rtt > 1800:
+            score -= 18
+        elif p95_rtt > 1200:
+            score -= 10
+        elif p95_rtt > 850:
+            score -= 4
+        if jitter_ms > 350:
+            score -= 14
+        elif jitter_ms > 150:
+            score -= 7
+        elif jitter_ms > 80:
+            score -= 3
+        if samples and not samples[-1].get("ok"):
+            score -= 15
+    score = max(0, min(100, score))
+
+    if total == 0:
+        grade, level = "采集中", "good"
+    elif score >= 90:
+        grade, level = "稳如磐石", "ok"
+    elif score >= 75:
+        grade, level = "运行良好", "good"
+    elif score >= 55:
+        grade, level = "存在波动", "warn"
+    else:
+        grade, level = "网络告警", "bad"
+
+    recent_bars = [
+        {"ok": bool(s.get("ok")), "rtt": int(s.get("rtt_ms") or 0)}
+        for s in samples[-30:]
+    ]
+    return {
+        "sample_count": total,
+        "live_rtt_ms": live_rtt,
+        "avg_rtt_ms": avg_rtt,
+        "p95_rtt_ms": p95_rtt,
+        "jitter_ms": jitter_ms,
+        "success_rate_pct": success_rate,
+        "loss_pct": loss_pct,
+        "uptime_streak_sec": uptime_streak_sec,
+        "heals_24h": heals_24h,
+        "spikes_24h": spikes_24h,
+        "health_score": score,
+        "health_grade": grade,
+        "health_level": level,
+        "recent_bars": recent_bars,
+    }
+
+
+def probe_and_record_stability(force: bool = False, mixed_port: int = 0) -> dict:
+    """Runs a single paced lightweight HTTP 204 probe through local mixed-port (:7897), records bounded
+    telemetry to network_telemetry.json (<=120 samples), and emits blackbox alerts on sustained spikes/drops."""
+    now = time.time()
+    telem = load_json_file(TELEMETRY_FILE, {})
+    if not isinstance(telem, dict):
+        telem = {}
+    last_ts = float(telem.get("last_probe_ts") or 0.0)
+    if (not force) and (now - last_ts < 20.0):
+        return summarize_stability_telemetry(telem, now_ts=now)
+
+    port = int(mixed_port) if int(mixed_port or 0) > 0 else read_mihomo_controller_info()[2]
+    px = urllib.request.ProxyHandler({"http": f"http://{LH}:{port}", "https": f"http://{LH}:{port}"})
+    op = urllib.request.build_opener(px)
+    t0 = time.perf_counter()
+    ok = False
+    rtt_ms = 0
+    try:
+        req = urllib.request.Request("https://www.gstatic.com/generate_204", headers={"User-Agent": "Mozilla/5.0"})
+        with op.open(req, timeout=4.5) as resp:
+            rtt_ms = max(1, int(round((time.perf_counter() - t0) * 1000.0)))
+            ok = int(getattr(resp, "status", 0) or 0) in (200, 204)
+    except Exception:
+        rtt_ms = max(1, int(round((time.perf_counter() - t0) * 1000.0)))
+        ok = False
+
+    samples = telem.get("samples") if isinstance(telem.get("samples"), list) else []
+    samples = [s for s in samples if isinstance(s, dict)]
+    samples.append({"ts": round(now, 2), "ok": ok, "rtt_ms": rtt_ms})
+    if len(samples) > MAX_TELEMETRY_SAMPLES:
+        samples = samples[-MAX_TELEMETRY_SAMPLES:]
+
+    consec_fail = 0 if ok else (int(telem.get("consec_fail") or 0) + 1)
+    consec_spike = (int(telem.get("consec_spike") or 0) + 1) if (ok and rtt_ms >= 2200) else 0
+    streak_since = float(telem.get("streak_since_ts") or 0.0)
+    if consec_fail >= 2:
+        streak_since = 0.0
+    elif ok and streak_since <= 0:
+        streak_since = now
+
+    telem["samples"] = samples
+    telem["last_probe_ts"] = round(now, 2)
+    telem["consec_fail"] = consec_fail
+    telem["consec_spike"] = consec_spike
+    telem["streak_since_ts"] = round(streak_since, 2)
+
+    summary = summarize_stability_telemetry(telem, now_ts=now)
+    recent20 = samples[-20:]
+    recent20_rate = (sum(1 for s in recent20 if s.get("ok")) / len(recent20) * 100.0) if recent20 else 100.0
+    degraded_active = bool(telem.get("degraded_active", False))
+    last_deg_alert = float(telem.get("last_degrade_alert_ts") or 0.0)
+    last_spk_alert = float(telem.get("last_spike_alert_ts") or 0.0)
+
+    if (consec_fail >= 2 or (len(recent20) >= 6 and recent20_rate < 90.0)):
+        if now - last_deg_alert >= 300.0:
+            append_network_blackbox_event(
+                "STABILITY_DEGRADED",
+                "WARN",
+                f"实时稳定性降级：近窗口成功率 {summary['success_rate_pct']}%（丢包 {summary['loss_pct']}%），连续失败 {consec_fail} 次，P95={summary['p95_rtt_ms']}ms，抖动 ±{summary['jitter_ms']}ms",
+                post_state={
+                    "rtt_ms": rtt_ms,
+                    "p95_rtt_ms": summary["p95_rtt_ms"],
+                    "jitter_ms": summary["jitter_ms"],
+                    "success_rate_pct": summary["success_rate_pct"],
+                    "consec_fail": consec_fail,
+                },
+            )
+            telem["last_degrade_alert_ts"] = round(now, 2)
+        telem["degraded_active"] = True
+    elif consec_spike >= 2:
+        if now - last_spk_alert >= 300.0:
+            append_network_blackbox_event(
+                "LATENCY_SPIKE",
+                "WARN",
+                f"实时延迟飙升：连续 {consec_spike} 次 RTT={rtt_ms}ms（均值 {summary['avg_rtt_ms']}ms · P95={summary['p95_rtt_ms']}ms · 抖动 ±{summary['jitter_ms']}ms）",
+                post_state={
+                    "rtt_ms": rtt_ms,
+                    "avg_rtt_ms": summary["avg_rtt_ms"],
+                    "p95_rtt_ms": summary["p95_rtt_ms"],
+                    "jitter_ms": summary["jitter_ms"],
+                    "success_rate_pct": summary["success_rate_pct"],
+                },
+            )
+            telem["last_spike_alert_ts"] = round(now, 2)
+        telem["degraded_active"] = True
+    elif degraded_active and ok and rtt_ms < 1600 and len(samples) >= 3 and all(s.get("ok") for s in samples[-3:]):
+        append_network_blackbox_event(
+            "STABILITY_RECOVERED",
+            "HEALED",
+            f"实时稳定性已恢复：当前 RTT={rtt_ms}ms · 抖动 ±{summary['jitter_ms']}ms · 成功率 {summary['success_rate_pct']}%",
+            post_state={
+                "rtt_ms": rtt_ms,
+                "jitter_ms": summary["jitter_ms"],
+                "success_rate_pct": summary["success_rate_pct"],
+            },
+        )
+        telem["degraded_active"] = False
+
+    save_json_file(TELEMETRY_FILE, telem)
+    return summary
 
 
 def load_json_file(path, default):
@@ -3668,6 +3917,12 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         "reserve_count": nodes_info.get("reserve_count", 0),
         "nodes": nodes_info["nodes"],
     }
+    if check_ports:
+        stability_info = probe_and_record_stability(force=True, mixed_port=mixed_port)
+    else:
+        stability_info = summarize_stability_telemetry()
+    snap["stability"] = stability_info
+    snap["mihomo_ipc"] = _discover_mihomo_ipc_info()
     bb_info = read_network_blackbox_events(limit=3)
     latest_ev = bb_info["events"][0] if bb_info.get("events") else None
     today_rec = ((state.get("daily_history") or {}).get(hk_now_str("%Y-%m-%d")) or {})
@@ -4202,6 +4457,11 @@ def run_background_daemon():
             pass
         if tick % 3 == 0:
             _ensure_mobile_sync_bridge_alive()
+        if tick % 2 == 0:
+            try:
+                probe_and_record_stability(force=False)
+            except Exception:
+                pass
         tick += 1
         try:
             update_ledger_snapshot()

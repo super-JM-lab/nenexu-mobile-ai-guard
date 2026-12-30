@@ -32,6 +32,7 @@ pc-guard/pc_lane_ledger.json
 pc-guard/.last_applied_stage2_ver
 pc-guard/build-manifest.json
 *network_blackbox*.jsonl
+*network_telemetry*.json
 *.tmp
 *同步平板*.cmd
 .env

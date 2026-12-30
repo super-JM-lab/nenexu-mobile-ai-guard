@@ -23,6 +23,7 @@ $busRoot = if ($env:NENEXU_RELEASE_BUS_DIR) {
 $busPublisher = Join-Path $busRoot 'Publish-AppRelease.ps1'
 $sdkCs = Join-Path $busRoot 'sdk\csharp\ReleaseBusUpdater.cs'
 Remove-Item -LiteralPath (Join-Path $pcDir 'network_blackbox.jsonl') -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $pcDir 'network_telemetry.json') -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Path -LiteralPath $busPublisher -PathType Leaf)) { throw "MISSING_BUS_PUBLISHER: $busPublisher" }
 if (Test-Path -LiteralPath $sdkCs -PathType Leaf) {
@@ -68,6 +69,7 @@ $cscArgs = @(
     ("/win32icon:" + $icoFile),
     ("/lib:" + $wpfDir),
     '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll',
+    '/r:System.Windows.Forms.dll',
     '/r:System.Web.Extensions.dll', '/r:System.Xaml.dll',
     '/r:WindowsBase.dll', '/r:PresentationCore.dll', '/r:PresentationFramework.dll',
     (Join-Path $pcDir 'NenexuQuotaApp.cs'),
