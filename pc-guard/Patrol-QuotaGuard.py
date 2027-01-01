@@ -4696,6 +4696,52 @@ def get_cached_us_pool_scan() -> dict:
     }
 
 
+def _probe_geo_asn_via_port(proxy_port: int) -> tuple:
+    """Fast GeoIP + Region + ASN lookup strictly through the specified local proxy port (:30819).
+    Uses ipinfo.io -> ipwho.is -> ipapi.co fallback so California & residential ASN are accurately identified."""
+    px = urllib.request.ProxyHandler({"http": f"http://{LH}:{proxy_port}", "https": f"http://{LH}:{proxy_port}"})
+    op = urllib.request.build_opener(px)
+    ip, loc, region, city, org = "", "", "", "", ""
+    try:
+        raw = op.open(urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8.0"}), timeout=4.0).read().decode("utf-8", errors="replace")
+        j = json.loads(raw)
+        ip = str(j.get("ip") or "").strip()
+        loc = str(j.get("country") or "").strip().upper()
+        region = str(j.get("region") or "").strip()
+        city = str(j.get("city") or "").strip()
+        org = str(j.get("org") or "").strip()
+    except Exception:
+        pass
+    if not (ip and org):
+        try:
+            raw = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=4.0).read().decode("utf-8", errors="replace")
+            j = json.loads(raw)
+            ip = ip or str(j.get("ip") or "").strip()
+            loc = loc or str(j.get("country_code") or "").strip().upper()
+            region = region or str(j.get("region") or "").strip()
+            city = city or str(j.get("city") or "").strip()
+            conn = j.get("connection") or {}
+            asn = f"AS{conn.get('asn')} " if conn.get("asn") else ""
+            org = org or f"{asn}{conn.get('org') or conn.get('isp') or ''}".strip()
+        except Exception:
+            pass
+    if not (ip and org):
+        try:
+            raw = op.open(urllib.request.Request("https://ipapi.co/json/", headers={"User-Agent": "curl/8.0"}), timeout=4.0).read().decode("utf-8", errors="replace")
+            j = json.loads(raw)
+            ip = ip or str(j.get("ip") or "").strip()
+            loc = loc or str(j.get("country_code") or "").strip().upper()
+            region = region or str(j.get("region") or "").strip()
+            city = city or str(j.get("city") or "").strip()
+            asn = str(j.get("asn") or "").strip()
+            o_txt = str(j.get("org") or "").strip()
+            org = org or (f"{asn} {o_txt}".strip() if (asn and not o_txt.upper().startswith(asn.upper())) else (o_txt or asn))
+        except Exception:
+            pass
+    reg_disp = f"{region} · {city}" if (region and city and city.lower() != region.lower()) else (region or city)
+    return ip, loc, reg_disp, org
+
+
 def scan_us_node_pool(max_nodes: int = 14, force_fresh: bool = True) -> dict:
     """On-demand US node pool auditor: probes qualified US candidates strictly inside the isolated
     :30819 sandbox (zero live-port leakage), extracts real IP, state/city (California prioritized),
@@ -4779,19 +4825,32 @@ def scan_us_node_pool(max_nodes: int = 14, force_fresh: bool = True) -> dict:
                 return {"ok": False, "error": "隔离探针沙箱 (:30819) 未就绪，无法安全扫描节点池。", "nodes": []}
             for nm, proto, node_id in live_picked[:12]:
                 ms = delay_map.get(nm, 99999)
-                try:
-                    eip, loc, meta = iso_probe.probe_node(nm, strict_google_ai=False)
-                except Exception:
-                    eip, loc, meta = "", "", ""
-                parts = (str(meta or "").split("|") + ["", "", ""])
-                reg = parts[1].strip() if len(parts) >= 3 and parts[1].strip() else ""
-                org = parts[2].strip() if len(parts) >= 3 and parts[2].strip() else ""
-                adm = {}
-                if eip:
+                if not set_velocore_proxy(nm, api_port=iso_probe.PROBE_API_PORT):
+                    continue
+                geo_box = [("", "", "", "")]
+                adm_box = [{}]
+
+                def _run_geo():
                     try:
-                        adm = probe_ai_exit_admission(proxy_port=iso_probe.PROBE_MIXED_PORT)
+                        geo_box[0] = _probe_geo_asn_via_port(iso_probe.PROBE_MIXED_PORT)
                     except Exception:
-                        adm = {}
+                        geo_box[0] = ("", "", "", "")
+
+                def _run_adm():
+                    try:
+                        adm_box[0] = probe_ai_exit_admission(proxy_port=iso_probe.PROBE_MIXED_PORT)
+                    except Exception:
+                        adm_box[0] = {}
+
+                tg = threading.Thread(target=_run_geo, daemon=True)
+                ta = threading.Thread(target=_run_adm, daemon=True)
+                tg.start()
+                ta.start()
+                tg.join(6.0)
+                ta.join(6.0)
+
+                eip, loc, reg, org = geo_box[0]
+                adm = adm_box[0] or {}
                 g_ok = bool(adm.get("google_ok", False))
                 c_ok = bool(adm.get("codex_ok", False))
                 g_gl = str(adm.get("google_gl") or (loc if loc == "US" else ""))
