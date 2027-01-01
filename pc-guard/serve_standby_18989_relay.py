@@ -165,6 +165,7 @@ def _audit_local_upstream_locked(now: float) -> dict:
             continue
 
     ip_s, cc_s, reg_s, org_s = "", "", "", ""
+    curl_bin = "curl.exe" if os.name == "nt" else "curl"
     cached_geo = _GEO_IP_CACHE.get(live_ip) if live_ip else None
     if cached_geo and (now - float(cached_geo.get("ts") or 0.0)) < GEO_IP_CACHE_TTL_SEC:
         ip_s = live_ip
@@ -173,9 +174,30 @@ def _audit_local_upstream_locked(now: float) -> dict:
         org_s = str(cached_geo.get("org") or "")
     else:
         for geo_u in ("https://ipinfo.io/json", "https://ipapi.co/json/", "https://ipwho.is/"):
+            raw = ""
             try:
                 op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
                 raw = op.open(urllib.request.Request(geo_u, headers={"User-Agent": "curl/8.7.1", "Accept": "application/json"}), timeout=5.0).read().decode("utf-8", "replace")
+            except Exception:
+                raw = ""
+            if (not raw) or (not raw.lstrip().startswith("{")):
+                try:
+                    rc = subprocess.run(
+                        [curl_bin, "-4", "-sS", "--connect-timeout", "4", "-m", "5", "-x", px, geo_u],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        creationflags=CREATE_NO_WINDOW,
+                        timeout=7,
+                    )
+                    if rc.returncode == 0 and (rc.stdout or "").lstrip().startswith("{"):
+                        raw = rc.stdout
+                except Exception:
+                    raw = ""
+            if not raw:
+                continue
+            try:
                 j = json.loads(raw)
                 if "ipwho.is" in geo_u:
                     if j.get("success") is False or not j.get("ip"):
@@ -218,7 +240,6 @@ def _audit_local_upstream_locked(now: float) -> dict:
 
     g_ok = False
     hk_redir = False
-    curl_bin = "curl.exe" if os.name == "nt" else "curl"
     try:
         rg = subprocess.run(
             [curl_bin, "-4", "-sS", "-D", "-", "-o", "NUL" if os.name == "nt" else "/dev/null", "--connect-timeout", "4", "-m", "6", "-x", px, "https://www.google.com/"],
