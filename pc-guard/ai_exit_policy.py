@@ -197,6 +197,87 @@ def is_qualified_1x_us_proxy_name(nm: str) -> bool:
     )
 
 
+def classify_us_exit_tier(
+    ip: str,
+    loc: str,
+    region: str = "",
+    org: str = "",
+    google_ok: bool = False,
+    codex_ok: bool = False,
+    delay_ms: int = 9999,
+) -> dict:
+    """Deterministic tier classifier for US AI pool scanning:
+    Tier 1: California residential / clean eyeball ISP + Google US + Codex pass
+    Tier 2: Other US residential / clean native ISP + Google US + Codex pass
+    Tier 3: US usable (datacenter or partial AI admission, fallback/manual only)
+    Tier 4: Rejected (non-US, poisoned ASN/IP, Google HK/CN, or unreachable)
+    """
+    ip_s = str(ip or "").strip()
+    loc_u = str(loc or "").strip().upper()
+    reg_s = str(region or "").strip()
+    org_s = str(org or "").strip()
+    ms = int(delay_ms) if isinstance(delay_ms, (int, float)) and int(delay_ms) > 0 else 9999
+
+    is_ca = bool(
+        re.search(r"\bcalifornia\b|^ca$", reg_s, re.I)
+        or any(tok in reg_s.lower() for tok in ("los angeles", "san jose", "irvine", "san francisco", "silicon valley"))
+    )
+    has_asn, all_valid_asn = inspect_public_asn_tokens(org_s)
+    is_bad_asn = bool(
+        (org_s and BAD_AI_ASN_RE.search(org_s))
+        or (has_asn and not all_valid_asn)
+        or any(ip_s.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES)
+    )
+    is_eyeball = bool(org_s and EYEBALL_ISP_RE.search(org_s))
+    is_dc = bool(org_s and DATACENTER_PROXY_ASN_RE.search(org_s))
+
+    if (not is_routable_exit_ipv4(ip_s)) or loc_u != "US" or is_bad_asn:
+        ip_type = "rejected"
+        ip_type_label = "非美区/已排雷" if loc_u != "US" else "高风险段/已排雷"
+        return {
+            "tier": 4,
+            "tier_label": "已排雷",
+            "ip_type": ip_type,
+            "ip_type_label": ip_type_label,
+            "is_california": is_ca,
+            "sort_key": (4, 1, 1, ms),
+        }
+
+    if is_eyeball and (not is_dc):
+        ip_type = "residential"
+        ip_type_label = "加州住宅" if is_ca else "美区住宅"
+    elif is_dc:
+        ip_type = "datacenter"
+        ip_type_label = "加州机房" if is_ca else "美区机房"
+    else:
+        ip_type = "isp_native"
+        ip_type_label = "加州原生" if is_ca else "美区原生"
+
+    both_ai = bool(google_ok and codex_ok)
+    any_ai = bool(google_ok or codex_ok)
+
+    if both_ai and ip_type in ("residential", "isp_native") and is_ca:
+        tier, tier_label = 1, "加州首选"
+    elif both_ai and ip_type in ("residential", "isp_native"):
+        tier, tier_label = 2, "美区纯净"
+    elif any_ai and is_ca and ip_type == "residential":
+        tier, tier_label = 2, "加州住宅"
+    elif any_ai:
+        tier, tier_label = 3, ("机房备选" if ip_type == "datacenter" else "部分可用")
+    else:
+        tier, tier_label = 4, "AI 拦截"
+
+    type_pri = 0 if ip_type == "residential" else (1 if ip_type == "isp_native" else 2)
+    return {
+        "tier": tier,
+        "tier_label": tier_label,
+        "ip_type": ip_type,
+        "ip_type_label": ip_type_label,
+        "is_california": is_ca,
+        "sort_key": (tier, 0 if is_ca else 1, type_pri, ms),
+    }
+
+
 def export_js_regex_declarations(indent: str = "  ") -> str:
     lines = [
         f"{indent}const resiRegex = /{RESI_PATTERN}/i;",

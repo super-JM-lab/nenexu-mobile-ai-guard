@@ -308,10 +308,62 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
         with open(cs_path, "r", encoding="utf-8") as f:
             src = f.read()
         self.assertIn("int slots = 24;", src)
-        self.assertIn('Background = BrushHex("#1E293B")', src)
+        self.assertIn('Background = BrushHex("#242429")', src)
         self.assertIn("BtnPauseGuard", src)
         self.assertIn("--stop-daemon", src)
         self.assertIn("TxtAiAdmission", src)
+
+    def test_classify_us_exit_tier_prioritizes_california_residential(self):
+        import ai_exit_policy
+        ca_resi = ai_exit_policy.classify_us_exit_tier(
+            "198.51.100.10", "US", "California", "AS7018 AT&T Enterprises, LLC", True, True, 180
+        )
+        tx_resi = ai_exit_policy.classify_us_exit_tier(
+            "198.51.100.20", "US", "Texas", "AS7922 Comcast Cable", True, True, 150
+        )
+        ca_dc = ai_exit_policy.classify_us_exit_tier(
+            "203.0.113.30", "US", "California", "AS20473 Vultr Holdings", True, True, 120
+        )
+        hk_bad = ai_exit_policy.classify_us_exit_tier(
+            "192.0.2.40", "HK", "Hong Kong", "AS4760 HKT", False, False, 40
+        )
+        self.assertEqual(ca_resi["tier"], 1)
+        self.assertTrue(ca_resi["is_california"])
+        self.assertEqual(ca_resi["ip_type"], "residential")
+        self.assertEqual(tx_resi["tier"], 2)
+        self.assertEqual(ca_dc["tier"], 3)
+        self.assertEqual(ca_dc["ip_type"], "datacenter")
+        self.assertEqual(hk_bad["tier"], 4)
+        self.assertLess(ca_resi["sort_key"], tx_resi["sort_key"])
+        self.assertLess(tx_resi["sort_key"], ca_dc["sort_key"])
+        self.assertLess(ca_dc["sort_key"], hk_bad["sort_key"])
+
+    def test_v260_de_ai_ui_neutral_charcoal_tabular_and_scanner(self):
+        cs_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "NenexuQuotaApp.cs")
+        with open(cs_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("Background='#0C0C0E'", src)
+        self.assertIn("Background='#151518'", src)
+        self.assertIn("Typography.NumeralAlignment='Tabular'", src)
+        self.assertIn("FontNumeralAlignment.Tabular", src)
+        self.assertIn("BtnScanPool", src)
+        self.assertIn("OpenUsPoolScannerModal", src)
+        self.assertIn("--scan-us-pool", src)
+        for bad_emoji in ("🤖", "🏠", "🎵", "🎮", "📜", "🛠️", "⏸", "▶", "🔄", "⭐", "🛡️", "🔒"):
+            self.assertNotIn(bad_emoji, src, f"De-AI UI violation: decorative emoji {bad_emoji} still in NenexuQuotaApp.cs")
+
+    def test_get_cached_us_pool_scan_empty_fallback(self):
+        import importlib.util
+        pq_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Patrol-QuotaGuard.py")
+        spec = importlib.util.spec_from_file_location("pq_v260_scan", pq_path)
+        pq = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pq)
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(pq, "US_SCAN_CACHE_FILE", os.path.join(td, "missing_scan.json")):
+                res = pq.get_cached_us_pool_scan()
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["nodes"], [])
+                self.assertTrue(res["from_cache"])
 
 
 if __name__ == "__main__":

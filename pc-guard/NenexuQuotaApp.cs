@@ -12,6 +12,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -133,7 +134,7 @@ namespace NenexuWpfDashboard
 
         private static ComboBox cmbDailyNodes;
         private static StackPanel listDaily, listProcs;
-        private static Button btnRefresh, btnOtaUpdate, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnPauseGuard, btnNetLog, btnRepair;
+        private static Button btnRefresh, btnOtaUpdate, btnScanPool, btnSwitchDaily, btnDouyin, btnOnceHuman, btnClaudeWeb, btnClaudeCli, btnPauseGuard, btnNetLog, btnRepair;
 
         private static DesktopReleaseBusUpdater otaUpdater;
         private static DispatcherTimer refreshTimer, otaTimer, liveSpeedTimer;
@@ -168,16 +169,16 @@ namespace NenexuWpfDashboard
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='NENEXU 流量管家 · 全链防漏与美区容灾看板 (Ctrl+Alt+Q)'
-        Width='1060' Height='800' MinWidth='840' MinHeight='660'
+        Title='NENEXU 流量管家 (Ctrl+Alt+Q)'
+        Width='1080' Height='810' MinWidth='860' MinHeight='680'
         WindowStartupLocation='CenterScreen'
-        Background='#0B1120' Foreground='#F8FAFC'
-        FontFamily='Microsoft YaHei UI' TextOptions.TextFormattingMode='Display' UseLayoutRounding='True'>
+        Background='#0C0C0E' Foreground='#FAFAFA'
+        FontFamily='Segoe UI Variable Text, Microsoft YaHei UI' TextOptions.TextFormattingMode='Display' UseLayoutRounding='True'>
     <Window.Resources>
-        <!-- Slim Dark ScrollBar -->
+        <!-- Minimal Neutral ScrollBar -->
         <Style TargetType='{x:Type ScrollBar}'>
-            <Setter Property='Width' Value='7'/>
-            <Setter Property='MinWidth' Value='7'/>
+            <Setter Property='Width' Value='6'/>
+            <Setter Property='MinWidth' Value='6'/>
             <Setter Property='Background' Value='Transparent'/>
             <Setter Property='Template'>
                 <Setter.Value>
@@ -188,13 +189,13 @@ namespace NenexuWpfDashboard
                                     <Thumb>
                                         <Thumb.Template>
                                             <ControlTemplate TargetType='{x:Type Thumb}'>
-                                                <Border x:Name='ThumbBorder' Background='#334155' CornerRadius='3.5' Margin='1,2,1,2'/>
+                                                <Border x:Name='ThumbBorder' Background='#2E2E34' CornerRadius='3' Margin='1,2,1,2'/>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property='IsMouseOver' Value='True'>
-                                                        <Setter TargetName='ThumbBorder' Property='Background' Value='#475569'/>
+                                                        <Setter TargetName='ThumbBorder' Property='Background' Value='#45454F'/>
                                                     </Trigger>
                                                     <Trigger Property='IsDragging' Value='True'>
-                                                        <Setter TargetName='ThumbBorder' Property='Background' Value='#64748B'/>
+                                                        <Setter TargetName='ThumbBorder' Property='Background' Value='#5A5A66'/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -208,11 +209,11 @@ namespace NenexuWpfDashboard
             </Setter>
         </Style>
 
-        <!-- Rounded Button Base -->
+        <!-- Neutral Button System -->
         <Style x:Key='RoundedBtn' TargetType='{x:Type Button}'>
-            <Setter Property='Foreground' Value='#F8FAFC'/>
-            <Setter Property='Background' Value='#1E293B'/>
-            <Setter Property='BorderBrush' Value='#334155'/>
+            <Setter Property='Foreground' Value='#F4F4F5'/>
+            <Setter Property='Background' Value='#1E1E22'/>
+            <Setter Property='BorderBrush' Value='#2C2C32'/>
             <Setter Property='BorderThickness' Value='1'/>
             <Setter Property='FontSize' Value='12.5'/>
             <Setter Property='FontWeight' Value='SemiBold'/>
@@ -228,13 +229,13 @@ namespace NenexuWpfDashboard
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property='IsMouseOver' Value='True'>
-                                <Setter TargetName='Bd' Property='Opacity' Value='0.9'/>
+                                <Setter TargetName='Bd' Property='Opacity' Value='0.88'/>
                             </Trigger>
                             <Trigger Property='IsPressed' Value='True'>
-                                <Setter TargetName='Bd' Property='Opacity' Value='0.78'/>
+                                <Setter TargetName='Bd' Property='Opacity' Value='0.76'/>
                             </Trigger>
                             <Trigger Property='IsEnabled' Value='False'>
-                                <Setter TargetName='Bd' Property='Opacity' Value='0.5'/>
+                                <Setter TargetName='Bd' Property='Opacity' Value='0.45'/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -243,22 +244,23 @@ namespace NenexuWpfDashboard
         </Style>
 
         <Style x:Key='PrimaryBtn' TargetType='{x:Type Button}' BasedOn='{StaticResource RoundedBtn}'>
-            <Setter Property='Background' Value='#0284C7'/>
-            <Setter Property='BorderBrush' Value='#38BDF8'/>
-            <Setter Property='FontWeight' Value='Bold'/>
+            <Setter Property='Background' Value='#3B82F6'/>
+            <Setter Property='BorderBrush' Value='#3B82F6'/>
+            <Setter Property='Foreground' Value='#FFFFFF'/>
+            <Setter Property='FontWeight' Value='SemiBold'/>
         </Style>
 
         <Style x:Key='GhostBtn' TargetType='{x:Type Button}' BasedOn='{StaticResource RoundedBtn}'>
-            <Setter Property='Background' Value='#131E33'/>
-            <Setter Property='BorderBrush' Value='#2D3F5E'/>
-            <Setter Property='Foreground' Value='#CBD5E1'/>
+            <Setter Property='Background' Value='#151518'/>
+            <Setter Property='BorderBrush' Value='#27272C'/>
+            <Setter Property='Foreground' Value='#D4D4D8'/>
             <Setter Property='Padding' Value='12,7'/>
             <Setter Property='FontSize' Value='12'/>
         </Style>
 
-        <!-- Dark ComboBox & Items -->
+        <!-- Neutral Charcoal ComboBox -->
         <Style x:Key='DarkComboItem' TargetType='{x:Type ComboBoxItem}'>
-            <Setter Property='Foreground' Value='#E2E8F0'/>
+            <Setter Property='Foreground' Value='#E4E4E7'/>
             <Setter Property='Background' Value='Transparent'/>
             <Setter Property='Padding' Value='10,8'/>
             <Setter Property='FontSize' Value='12.5'/>
@@ -270,12 +272,12 @@ namespace NenexuWpfDashboard
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property='IsHighlighted' Value='True'>
-                                <Setter TargetName='ItemBd' Property='Background' Value='#1E3A5F'/>
-                                <Setter Property='Foreground' Value='#FFFFFF'/>
+                                <Setter TargetName='ItemBd' Property='Background' Value='#26262C'/>
+                                <Setter Property='Foreground' Value='#FAFAFA'/>
                             </Trigger>
                             <Trigger Property='IsSelected' Value='True'>
-                                <Setter TargetName='ItemBd' Property='Background' Value='#0C4A6E'/>
-                                <Setter Property='Foreground' Value='#38BDF8'/>
+                                <Setter TargetName='ItemBd' Property='Background' Value='#1E293B'/>
+                                <Setter Property='Foreground' Value='#93C5FD'/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -284,13 +286,13 @@ namespace NenexuWpfDashboard
         </Style>
 
         <Style x:Key='DarkComboBox' TargetType='{x:Type ComboBox}'>
-            <Setter Property='Foreground' Value='#F8FAFC'/>
-            <Setter Property='Background' Value='#16223A'/>
-            <Setter Property='BorderBrush' Value='#2D4263'/>
+            <Setter Property='Foreground' Value='#FAFAFA'/>
+            <Setter Property='Background' Value='#1E1E22'/>
+            <Setter Property='BorderBrush' Value='#2C2C32'/>
             <Setter Property='BorderThickness' Value='1'/>
             <Setter Property='Height' Value='36'/>
             <Setter Property='FontSize' Value='12.5'/>
-            <Setter Property='FontWeight' Value='SemiBold'/>
+            <Setter Property='FontWeight' Value='Medium'/>
             <Setter Property='ItemContainerStyle' Value='{StaticResource DarkComboItem}'/>
             <Setter Property='Template'>
                 <Setter.Value>
@@ -300,19 +302,19 @@ namespace NenexuWpfDashboard
                                           IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'>
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType='{x:Type ToggleButton}'>
-                                        <Border x:Name='DropBd' Background='#16223A' BorderBrush='#2D4263' BorderThickness='1' CornerRadius='8'>
+                                        <Border x:Name='DropBd' Background='#1E1E22' BorderBrush='#2C2C32' BorderThickness='1' CornerRadius='8'>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width='*'/>
-                                                    <ColumnDefinition Width='30'/>
+                                                    <ColumnDefinition Width='28'/>
                                                 </Grid.ColumnDefinitions>
-                                                <Path Grid.Column='1' Data='M 0 0 L 4.5 5 L 9 0 Z' Fill='#94A3B8'
+                                                <Path Grid.Column='1' Data='M 0 0 L 4 4.5 L 8 0' Stroke='#A1A1AA' StrokeThickness='1.5'
                                                       HorizontalAlignment='Center' VerticalAlignment='Center'/>
                                             </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property='IsMouseOver' Value='True'>
-                                                <Setter TargetName='DropBd' Property='BorderBrush' Value='#38BDF8'/>
+                                                <Setter TargetName='DropBd' Property='BorderBrush' Value='#52525B'/>
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -321,11 +323,11 @@ namespace NenexuWpfDashboard
                             <ContentPresenter x:Name='ContentSite' IsHitTestVisible='False'
                                               Content='{TemplateBinding SelectionBoxItem}'
                                               ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}'
-                                              Margin='12,0,32,0' VerticalAlignment='Center' HorizontalAlignment='Left'/>
+                                              Margin='12,0,30,0' VerticalAlignment='Center' HorizontalAlignment='Left'/>
                             <Popup x:Name='Popup' Placement='Bottom' IsOpen='{TemplateBinding IsDropDownOpen}'
                                    AllowsTransparency='True' Focusable='False' PopupAnimation='Fade'>
                                 <Border Margin='0,4,0,0' MinWidth='{TemplateBinding ActualWidth}' MaxHeight='280'
-                                        Background='#0F172A' BorderBrush='#334155' BorderThickness='1' CornerRadius='8' Padding='2'>
+                                        Background='#151518' BorderBrush='#2E2E34' BorderThickness='1' CornerRadius='8' Padding='2'>
                                     <ScrollViewer VerticalScrollBarVisibility='Auto'>
                                         <StackPanel IsItemsHost='True'/>
                                     </ScrollViewer>
@@ -340,7 +342,7 @@ namespace NenexuWpfDashboard
         <!-- Clean Flat ProgressBar -->
         <Style x:Key='FlatProgress' TargetType='{x:Type ProgressBar}'>
             <Setter Property='Height' Value='6'/>
-            <Setter Property='Background' Value='#0B1120'/>
+            <Setter Property='Background' Value='#242429'/>
             <Setter Property='Foreground' Value='#10B981'/>
             <Setter Property='Template'>
                 <Setter.Value>
@@ -356,7 +358,7 @@ namespace NenexuWpfDashboard
         </Style>
     </Window.Resources>
 
-    <Grid Margin='22,16,22,14'>
+    <Grid Margin='20,16,20,16'>
         <Grid.RowDefinitions>
             <RowDefinition Height='Auto'/>
             <RowDefinition Height='Auto'/>
@@ -367,168 +369,175 @@ namespace NenexuWpfDashboard
             <RowDefinition Height='Auto'/>
         </Grid.RowDefinitions>
 
-        <!-- Row 0: Clean Header + Elastic Status Pills + Optional Pre-Expiry Banner -->
-        <StackPanel Grid.Row='0' Margin='0,0,0,12'>
+        <!-- Row 0: Clean Header -->
+        <StackPanel Grid.Row='0' Margin='0,0,0,16'>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width='*'/>
                     <ColumnDefinition Width='Auto'/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column='0' Margin='0,0,14,0'>
+                <StackPanel Grid.Column='0' Margin='0,0,16,0'>
                     <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-                        <TextBlock Name='TxtTitle' Text='NENEXU 流量管家' FontSize='20' FontWeight='Bold' Foreground='#F8FAFC' VerticalAlignment='Center'/>
-                        <Border Name='BadgeMode' Background='#0C4A6E' BorderBrush='#0284C7' BorderThickness='1' CornerRadius='10' Padding='9,2' Margin='10,0,0,0' VerticalAlignment='Center'>
-                            <TextBlock Name='TxtBadgeMode' Text='美区容灾守护中' FontSize='11' FontWeight='SemiBold' Foreground='#7DD3FC'/>
+                        <TextBlock Name='TxtTitle' Text='NENEXU 流量管家' FontSize='20' FontWeight='SemiBold' Foreground='#FAFAFA' VerticalAlignment='Center'/>
+                        <Border Name='BadgeMode' Background='#182234' BorderBrush='#263854' BorderThickness='1' CornerRadius='6' Padding='8,2' Margin='12,0,0,0' VerticalAlignment='Center'>
+                            <TextBlock Name='TxtBadgeMode' Text='美区双线热备' FontSize='11' FontWeight='Medium' Foreground='#93C5FD'/>
                         </Border>
-                        <Border Name='BadgeResi' Visibility='Collapsed' Background='#1E293B' BorderBrush='#334155' BorderThickness='1' CornerRadius='10' Padding='9,2' Margin='8,0,0,0' VerticalAlignment='Center'>
-                            <TextBlock Name='TxtBadgeResi' Text='🔒 住宅防封舱已停用' FontSize='11' Foreground='#94A3B8'/>
+                        <Border Name='BadgeResi' Visibility='Collapsed' Background='#1C1C20' BorderBrush='#29292F' BorderThickness='1' CornerRadius='6' Padding='8,2' Margin='8,0,0,0' VerticalAlignment='Center'>
+                            <TextBlock Name='TxtBadgeResi' Text='住宅舱停用 · :7898 已阻断' FontSize='11' Foreground='#A1A1AA'/>
                         </Border>
                     </StackPanel>
-                    <TextBlock Name='TxtSub' Text='正在读取实时出口与分流账单...' FontSize='12' Foreground='#94A3B8' Margin='0,5,0,0' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtSub' Text='正在同步实时出口与分流账单' FontSize='12' Foreground='#71717A' Margin='0,4,0,0' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
                 </StackPanel>
                 <StackPanel Grid.Column='1' Orientation='Horizontal' VerticalAlignment='Center'>
-                    <Button Name='BtnOtaUpdate' Style='{StaticResource RoundedBtn}' Content='🔄 重启更新' Margin='0,0,8,0' Visibility='Collapsed'
-                            Background='#059669' BorderBrush='#10B981'/>
-                    <Button Name='BtnRefresh' Style='{StaticResource PrimaryBtn}' Content='立即刷新并验真'/>
+                    <Button Name='BtnOtaUpdate' Style='{StaticResource RoundedBtn}' Content='重启更新' Margin='0,0,8,0' Visibility='Collapsed'
+                            Background='#12261E' BorderBrush='#1E4435' Foreground='#34D399'/>
+                    <Button Name='BtnRefresh' Style='{StaticResource PrimaryBtn}' Content='立即刷新'/>
                 </StackPanel>
             </Grid>
 
-            <Border Name='BannerExpiryAlert' Visibility='Collapsed' Background='#451A03' BorderBrush='#F59E0B' BorderThickness='1' CornerRadius='8' Padding='12,8' Margin='0,10,0,0'>
-                <TextBlock Name='TxtExpiryBanner' Text='' FontSize='12' FontWeight='SemiBold' Foreground='#FEF3C7' TextWrapping='Wrap'/>
+            <Border Name='BannerExpiryAlert' Visibility='Collapsed' Background='#261E10' BorderBrush='#4A3718' BorderThickness='1' CornerRadius='8' Padding='12,8' Margin='0,12,0,0'>
+                <TextBlock Name='TxtExpiryBanner' Text='' FontSize='12' FontWeight='Medium' Foreground='#FCD34D' TextWrapping='Wrap'/>
             </Border>
         </StackPanel>
 
-        <!-- Row 1: Elastic Live Egress Bar (2 Columns when Residential Inactive, 3 Columns when Active) -->
-        <Border Grid.Row='1' Background='#111A2E' BorderBrush='#1F2E49' BorderThickness='1' CornerRadius='10' Padding='16,11' Margin='0,0,0,12'>
+        <!-- Row 1: Elastic Route Summary Bar -->
+        <Border Grid.Row='1' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,12' Margin='0,0,0,12'>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Name='ColLaneClaude' Width='0'/>
                     <ColumnDefinition Name='ColLaneGap1' Width='0'/>
-                    <ColumnDefinition Width='1.25*'/>
+                    <ColumnDefinition Width='1*'/>
                     <ColumnDefinition Width='16'/>
                     <ColumnDefinition Width='1*'/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Name='PanelLaneClaude' Grid.Column='0' Visibility='Collapsed'>
-                    <TextBlock Text='🔒 静态住宅防封舱 (:7898)' FontSize='11.5' Foreground='#34D399' FontWeight='Bold' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtLaneClaude' Text='--' FontSize='12.5' Foreground='#E2E8F0' Margin='0,4,0,0' TextTrimming='CharacterEllipsis'/>
+                    <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+                        <Ellipse Width='6' Height='6' Fill='#10B981' Margin='0,0,6,0'/>
+                        <TextBlock Text='静态住宅专窗 (:7898)' FontSize='11.5' Foreground='#A1A1AA' FontWeight='Medium'/>
+                    </StackPanel>
+                    <TextBlock Name='TxtLaneClaude' Text='--' FontSize='12.5' Foreground='#E4E4E7' Margin='0,4,0,0' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
                 </StackPanel>
                 <StackPanel Grid.Column='2'>
-                    <TextBlock Text='🤖 美区主力 AI 池 (:7897 / :18989)' FontSize='11.5' Foreground='#38BDF8' FontWeight='Bold' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtLaneDaily' Text='正在核验美区真实出口...' FontSize='12.5' Foreground='#E2E8F0' Margin='0,4,0,0' TextTrimming='CharacterEllipsis'/>
+                    <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+                        <Ellipse Width='6' Height='6' Fill='#3B82F6' Margin='0,0,6,0'/>
+                        <TextBlock Text='美区 AI 主力池 (:7897 / :18989)' FontSize='11.5' Foreground='#A1A1AA' FontWeight='Medium'/>
+                    </StackPanel>
+                    <TextBlock Name='TxtLaneDaily' Text='正在核验出口' FontSize='12.5' Foreground='#E4E4E7' Margin='0,4,0,0' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
                 </StackPanel>
                 <StackPanel Grid.Column='4'>
-                    <TextBlock Text='🏠 国内与局域网直连' FontSize='11.5' Foreground='#A78BFA' FontWeight='Bold' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtLaneDomestic' Text='本地宽带直连' FontSize='12.5' Foreground='#E2E8F0' Margin='0,4,0,0' TextTrimming='CharacterEllipsis'/>
+                    <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+                        <Ellipse Width='6' Height='6' Fill='#71717A' Margin='0,0,6,0'/>
+                        <TextBlock Text='国内与局域网直连' FontSize='11.5' Foreground='#A1A1AA' FontWeight='Medium'/>
+                    </StackPanel>
+                    <TextBlock Name='TxtLaneDomestic' Text='本地宽带直连' FontSize='12.5' Foreground='#E4E4E7' Margin='0,4,0,0' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Row 2: Elastic 3 Summary KPI Cards -->
+        <!-- Row 2: Equal-Width 3 KPI Cards (8px grid, neutral surfaces, tabular numbers) -->
         <Grid Grid.Row='2' Margin='0,0,0,12'>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width='1.12*'/>
+                <ColumnDefinition Width='1*'/>
                 <ColumnDefinition Width='12'/>
                 <ColumnDefinition Width='1*'/>
                 <ColumnDefinition Width='12'/>
                 <ColumnDefinition Width='1*'/>
             </Grid.ColumnDefinitions>
 
-            <Border Name='CardKpi1' Grid.Column='0' Background='#111A2E' BorderBrush='#0284C7' BorderThickness='1.2' CornerRadius='10' Padding='16,13'>
+            <Border Name='CardKpi1' Grid.Column='0' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,14'>
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width='*'/>
                             <ColumnDefinition Width='Auto'/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Name='TxtKpi1Title' Grid.Column='0' Text='当前美区统一出口' FontSize='12' Foreground='#94A3B8' TextTrimming='CharacterEllipsis'/>
-                        <TextBlock Name='TxtAiAdmission' Grid.Column='1' Text='' FontSize='11' FontWeight='SemiBold' Foreground='#6EE7B7' Margin='8,0,0,0' VerticalAlignment='Center'/>
+                        <TextBlock Name='TxtKpi1Title' Grid.Column='0' Text='美区出口 IP' FontSize='12' Foreground='#A1A1AA' TextTrimming='CharacterEllipsis'/>
+                        <TextBlock Name='TxtAiAdmission' Grid.Column='1' Text='' FontSize='11' FontWeight='Medium' Foreground='#34D399' Margin='8,0,0,0' VerticalAlignment='Center'/>
                     </Grid>
-                    <TextBlock Name='TxtKpi1Val' Text='--' FontSize='24' FontWeight='Bold' Foreground='#38BDF8' Margin='0,5,0,4' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtKpi1Sub' Text='正在读取热备主线与本机备线...' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtKpi1Val' Text='--' FontSize='24' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,6,0,4' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
+                    <TextBlock Name='TxtKpi1Sub' Text='正在读取主线与备线' FontSize='11.5' Foreground='#71717A' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
                 </StackPanel>
             </Border>
 
-            <Border Name='CardKpi2' Grid.Column='2' Background='#111A2E' BorderBrush='#1F2E49' BorderThickness='1' CornerRadius='10' Padding='16,13'>
+            <Border Name='CardKpi2' Grid.Column='2' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,14'>
                 <StackPanel>
-                    <TextBlock Name='TxtKpi2Title' Text='今日美区 AI 池流量' FontSize='12' Foreground='#94A3B8' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtKpi2Val' Text='0.00 MB' FontSize='24' FontWeight='Bold' Foreground='#60A5FA' Margin='0,5,0,4' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtKpi2Sub' Text='统计中...' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtKpi2Title' Text='今日 AI 池流量' FontSize='12' Foreground='#A1A1AA' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtKpi2Val' Text='0.00 MB' FontSize='24' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,6,0,4' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
+                    <TextBlock Name='TxtKpi2Sub' Text='统计中' FontSize='11.5' Foreground='#71717A' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
                 </StackPanel>
             </Border>
 
-            <Border Name='CardKpi3' Grid.Column='4' Background='#111A2E' BorderBrush='#1F2E49' BorderThickness='1' CornerRadius='10' Padding='16,13'>
+            <Border Name='CardKpi3' Grid.Column='4' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,14'>
                 <StackPanel>
-                    <TextBlock Name='TxtKpi3Title' Text='今日国内与局域网直连' FontSize='12' Foreground='#94A3B8' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtKpi3Val' Text='0.00 MB' FontSize='24' FontWeight='Bold' Foreground='#34D399' Margin='0,5,0,4' TextTrimming='CharacterEllipsis'/>
-                    <ProgressBar Name='BarPool' Style='{StaticResource FlatProgress}' Visibility='Collapsed' Minimum='0' Maximum='100' Value='0' Margin='0,2,0,5'/>
-                    <TextBlock Name='TxtKpi3Sub' Text='统计中...' FontSize='11.5' Foreground='#CBD5E1' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtKpi3Title' Text='今日国内直连' FontSize='12' Foreground='#A1A1AA' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtKpi3Val' Text='0.00 MB' FontSize='24' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,6,0,4' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
+                    <ProgressBar Name='BarPool' Style='{StaticResource FlatProgress}' Visibility='Collapsed' Minimum='0' Maximum='100' Value='0' Margin='0,2,0,4'/>
+                    <TextBlock Name='TxtKpi3Sub' Text='统计中' FontSize='11.5' Foreground='#71717A' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
                 </StackPanel>
             </Border>
         </Grid>
 
-        <!-- Row 3: Live 1s Traffic Waveform + Real-Time Stability Telemetry Strip -->
-        <Grid Grid.Row='3' Margin='0,0,0,10'>
+        <!-- Row 3: Equal-Width Live Throughput + Link Stability -->
+        <Grid Grid.Row='3' Margin='0,0,0,12'>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width='1.05*'/>
+                <ColumnDefinition Width='1*'/>
                 <ColumnDefinition Width='12'/>
-                <ColumnDefinition Width='1.05*'/>
+                <ColumnDefinition Width='1*'/>
             </Grid.ColumnDefinitions>
 
-            <!-- Left: Real-Time 1s Live Throughput & Waveform -->
-            <Border Grid.Column='0' Background='#111A2E' BorderBrush='#1F2E49' BorderThickness='1' CornerRadius='10' Padding='14,10'>
+            <Border Grid.Column='0' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,12'>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height='Auto'/>
-                        <RowDefinition Height='42'/>
+                        <RowDefinition Height='44'/>
                     </Grid.RowDefinitions>
-                    <Grid Grid.Row='0' Margin='0,0,0,6'>
+                    <Grid Grid.Row='0' Margin='0,0,0,8'>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width='Auto'/>
                             <ColumnDefinition Width='*'/>
                             <ColumnDefinition Width='Auto'/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column='0' Orientation='Horizontal' VerticalAlignment='Center'>
-                            <Ellipse Name='LiveDot' Width='8' Height='8' Fill='#34D399' Margin='0,0,7,0' VerticalAlignment='Center'/>
-                            <TextBlock Text='实时流量' FontSize='12' FontWeight='Bold' Foreground='#E2E8F0' VerticalAlignment='Center'/>
+                            <Ellipse Name='LiveDot' Width='6' Height='6' Fill='#10B981' Margin='0,0,6,0' VerticalAlignment='Center'/>
+                            <TextBlock Text='实时吞吐' FontSize='12' FontWeight='Medium' Foreground='#D4D4D8' VerticalAlignment='Center'/>
                         </StackPanel>
                         <StackPanel Grid.Column='1' Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center'>
-                            <TextBlock Name='TxtLiveDown' Text='↓ 0.0 KB/s' FontSize='13' FontWeight='Bold' Foreground='#38BDF8' Margin='0,0,12,0'/>
-                            <TextBlock Name='TxtLiveUp' Text='↑ 0.0 KB/s' FontSize='13' FontWeight='Bold' Foreground='#34D399'/>
+                            <TextBlock Name='TxtLiveDown' Text='↓ 0.0 KB/s' FontSize='12.5' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,0,12,0' Typography.NumeralAlignment='Tabular'/>
+                            <TextBlock Name='TxtLiveUp' Text='↑ 0.0 KB/s' FontSize='12.5' FontWeight='SemiBold' Foreground='#A1A1AA' Typography.NumeralAlignment='Tabular'/>
                         </StackPanel>
-                        <TextBlock Name='TxtLiveConns' Grid.Column='2' Text='活跃连接 --' FontSize='11.5' Foreground='#94A3B8' VerticalAlignment='Center'/>
+                        <TextBlock Name='TxtLiveConns' Grid.Column='2' Text='连接 --' FontSize='11.5' Foreground='#71717A' VerticalAlignment='Center' Typography.NumeralAlignment='Tabular'/>
                     </Grid>
-                    <Border Grid.Row='1' Background='#080E1C' BorderBrush='#1A2740' BorderThickness='1' CornerRadius='6' ClipToBounds='True'>
+                    <Border Grid.Row='1' Background='#101013' CornerRadius='8' ClipToBounds='True'>
                         <Grid>
                             <Canvas Name='TrafficCanvas' ClipToBounds='True'/>
-                            <TextBlock Name='TxtTrafficPeak' Text='60s 实时吞吐波形' FontSize='10.5' Foreground='#64748B'
-                                       HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,3,7,0' IsHitTestVisible='False'/>
+                            <TextBlock Name='TxtTrafficPeak' Text='60s 波形' FontSize='10.5' Foreground='#52525B' Typography.NumeralAlignment='Tabular'
+                                       HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,4,8,0' IsHitTestVisible='False'/>
                         </Grid>
                     </Border>
                 </Grid>
             </Border>
 
-            <!-- Right: Real-Time Stability Score, RTT/Jitter & Heartbeat Bars -->
-            <Border Grid.Column='2' Background='#111A2E' BorderBrush='#1F2E49' BorderThickness='1' CornerRadius='10' Padding='14,10'>
+            <Border Grid.Column='2' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,12'>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height='Auto'/>
-                        <RowDefinition Height='42'/>
+                        <RowDefinition Height='44'/>
                     </Grid.RowDefinitions>
-                    <Grid Grid.Row='0' Margin='0,0,0,6'>
+                    <Grid Grid.Row='0' Margin='0,0,0,8'>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width='Auto'/>
                             <ColumnDefinition Width='*'/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column='0' Orientation='Horizontal' VerticalAlignment='Center'>
-                            <TextBlock Text='网络稳定性' FontSize='12' FontWeight='Bold' Foreground='#E2E8F0' VerticalAlignment='Center'/>
-                            <Border Name='BadgeStab' Background='#064E3B' BorderBrush='#10B981' BorderThickness='1' CornerRadius='9' Padding='7,1' Margin='8,0,0,0' VerticalAlignment='Center'>
-                                <TextBlock Name='TxtStabGrade' Text='采集中' FontSize='10.5' FontWeight='Bold' Foreground='#6EE7B7'/>
+                            <TextBlock Text='链路稳定性' FontSize='12' FontWeight='Medium' Foreground='#D4D4D8' VerticalAlignment='Center'/>
+                            <Border Name='BadgeStab' Background='#12261E' BorderBrush='#1E4435' BorderThickness='1' CornerRadius='6' Padding='6,1' Margin='8,0,0,0' VerticalAlignment='Center'>
+                                <TextBlock Name='TxtStabGrade' Text='采集中' FontSize='10.5' FontWeight='Medium' Foreground='#34D399' Typography.NumeralAlignment='Tabular'/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Name='TxtStabMetrics' Grid.Column='1' Text='延迟 -- · 抖动 -- · P95 --' FontSize='11.5' Foreground='#CBD5E1'
+                        <TextBlock Name='TxtStabMetrics' Grid.Column='1' Text='延迟 -- · 抖动 -- · P95 --' FontSize='11.5' Foreground='#A1A1AA' Typography.NumeralAlignment='Tabular'
                                    HorizontalAlignment='Right' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
                     </Grid>
-                    <Border Grid.Row='1' Background='#080E1C' BorderBrush='#1A2740' BorderThickness='1' CornerRadius='6' Padding='8,4'>
+                    <Border Grid.Row='1' Background='#101013' CornerRadius='8' Padding='8,4'>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width='*'/>
@@ -536,123 +545,122 @@ namespace NenexuWpfDashboard
                                 <ColumnDefinition Width='Auto'/>
                             </Grid.ColumnDefinitions>
                             <Canvas Name='RttCanvas' Grid.Column='0' ClipToBounds='True'/>
-                            <TextBlock Name='TxtStabSub' Grid.Column='2' Text='每 24s 自动探活&#x0a;异常自动写日志'
-                                       FontSize='11' Foreground='#94A3B8' VerticalAlignment='Center' HorizontalAlignment='Right'
-                                       TextAlignment='Right'/>
+                            <TextBlock Name='TxtStabSub' Grid.Column='2' Text='每 24s 自动探活&#x0a;异常写入日志'
+                                       FontSize='11' Foreground='#71717A' VerticalAlignment='Center' HorizontalAlignment='Right'
+                                       TextAlignment='Right' Typography.NumeralAlignment='Tabular'/>
                         </Grid>
                     </Border>
                 </Grid>
             </Border>
         </Grid>
 
-        <!-- Row 4: Smart Curated US-AI Pool Selector (Full Dark Theme) -->
-        <Border Grid.Row='4' Background='#111E33' BorderBrush='#1D4ED8' BorderThickness='1' CornerRadius='10' Padding='16,10' Margin='0,0,0,10'>
+        <!-- Row 4: US Anchor Control & On-Demand Pool Scanner Entry -->
+        <Border Grid.Row='4' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,12' Margin='0,0,0,12'>
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width='1.15*'/>
-                    <ColumnDefinition Width='14'/>
+                    <ColumnDefinition Width='1.1*'/>
+                    <ColumnDefinition Width='12'/>
                     <ColumnDefinition Width='1*'/>
-                    <ColumnDefinition Width='10'/>
+                    <ColumnDefinition Width='8'/>
+                    <ColumnDefinition Width='Auto'/>
+                    <ColumnDefinition Width='8'/>
                     <ColumnDefinition Width='Auto'/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column='0' VerticalAlignment='Center'>
-                    <TextBlock Name='TxtDailyCurrent' Text='当前方案：智能防断联池' FontSize='13' FontWeight='Bold' Foreground='#7DD3FC' TextTrimming='CharacterEllipsis'/>
-                    <TextBlock Name='TxtDailyHint' Text='自动过滤死节点与非美区线路，主线异常自动秒切热备不断联' FontSize='11.5' Foreground='#94A3B8' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
+                    <TextBlock Name='TxtDailyCurrent' Text='当前锚点：智能推荐美区池' FontSize='13' FontWeight='SemiBold' Foreground='#FAFAFA' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
+                    <TextBlock Name='TxtDailyHint' Text='优先锁定加州住宅或原生节点，异常自动回落热备' FontSize='11.5' Foreground='#71717A' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
                 </StackPanel>
                 <ComboBox Name='CmbDailyNodes' Grid.Column='2' Style='{StaticResource DarkComboBox}' VerticalAlignment='Center'/>
-                <Button Name='BtnSwitchDaily' Grid.Column='4' Style='{StaticResource PrimaryBtn}' Content='应用并验真' Padding='14,8' VerticalAlignment='Center'/>
+                <Button Name='BtnScanPool' Grid.Column='4' Style='{StaticResource RoundedBtn}' Content='节点体检与选线' Padding='12,8' VerticalAlignment='Center'
+                        ToolTip='按需扫描订阅中的美区节点，查看精准出口 IP、州/城市、住宅或机房类型、延迟及 AGY/Codex 准入'/>
+                <Button Name='BtnSwitchDaily' Grid.Column='6' Style='{StaticResource PrimaryBtn}' Content='应用锚点' Padding='14,8' VerticalAlignment='Center'/>
             </Grid>
         </Border>
 
-        <!-- Row 5: Traffic Tables -->
+        <!-- Row 5: Equal-Width Daily Ledger & Process Breakdown -->
         <Grid Grid.Row='5'>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width='0.95*'/>
+                <ColumnDefinition Width='1*'/>
                 <ColumnDefinition Width='12'/>
-                <ColumnDefinition Width='1.15*'/>
+                <ColumnDefinition Width='1*'/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column='0' Background='#111A2E' BorderBrush='#1F2E49' BorderThickness='1' CornerRadius='10' Padding='16,13'>
+            <Border Grid.Column='0' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,14'>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height='Auto'/>
                         <RowDefinition Height='Auto'/>
                         <RowDefinition Height='*'/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row='0' Text='本机每日流量对账单' FontSize='13.5' FontWeight='Bold' Foreground='#F8FAFC' Margin='0,0,0,9'/>
-                    <Border Grid.Row='1' BorderBrush='#263348' BorderThickness='0,0,0,1' Padding='0,0,12,7' Margin='0,0,0,4'>
+                    <TextBlock Grid.Row='0' Text='每日流量账单' FontSize='13.5' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,0,0,10'/>
+                    <Border Grid.Row='1' BorderBrush='#242429' BorderThickness='0,0,0,1' Padding='0,0,10,8' Margin='0,0,0,4'>
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width='118'/>
+                                <ColumnDefinition Width='124'/>
                                 <ColumnDefinition Name='ColDailyAtt' Width='0'/>
                                 <ColumnDefinition Width='*'/>
                                 <ColumnDefinition Width='*'/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column='0' Text='日期' FontSize='11.5' Foreground='#94A3B8'/>
-                            <TextBlock Name='TxtDailyHdrAtt' Grid.Column='1' Text='200G 住宅' FontSize='11.5' Foreground='#94A3B8' HorizontalAlignment='Right' Visibility='Collapsed'/>
-                            <TextBlock Name='TxtDailyHdrWh' Grid.Column='2' Text='美区 AI 池' FontSize='11.5' Foreground='#94A3B8' HorizontalAlignment='Right'/>
-                            <TextBlock Name='TxtDailyHdrDir' Grid.Column='3' Text='国内 / 局域网' FontSize='11.5' Foreground='#94A3B8' HorizontalAlignment='Right'/>
+                            <TextBlock Grid.Column='0' Text='日期' FontSize='11.5' Foreground='#71717A'/>
+                            <TextBlock Name='TxtDailyHdrAtt' Grid.Column='1' Text='200G 住宅' FontSize='11.5' Foreground='#71717A' HorizontalAlignment='Right' Visibility='Collapsed'/>
+                            <TextBlock Name='TxtDailyHdrWh' Grid.Column='2' Text='美区 AI 池' FontSize='11.5' Foreground='#71717A' HorizontalAlignment='Right'/>
+                            <TextBlock Name='TxtDailyHdrDir' Grid.Column='3' Text='国内直连' FontSize='11.5' Foreground='#71717A' HorizontalAlignment='Right'/>
                         </Grid>
                     </Border>
                     <ScrollViewer Grid.Row='2' VerticalScrollBarVisibility='Auto'>
-                        <StackPanel Name='ListDaily' Margin='0,0,8,0'/>
+                        <StackPanel Name='ListDaily' Margin='0,0,6,0'/>
                     </ScrollViewer>
                 </Grid>
             </Border>
 
-            <Border Grid.Column='2' Background='#111A2E' BorderBrush='#1F2E49' BorderThickness='1' CornerRadius='10' Padding='16,13'>
+            <Border Grid.Column='2' Background='#151518' BorderBrush='#222227' BorderThickness='1' CornerRadius='12' Padding='16,14'>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height='Auto'/>
                         <RowDefinition Height='Auto'/>
                         <RowDefinition Height='*'/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row='0' Text='今日各软件分流明细' FontSize='13.5' FontWeight='Bold' Foreground='#F8FAFC' Margin='0,0,0,9'/>
-                    <Border Grid.Row='1' BorderBrush='#263348' BorderThickness='0,0,0,1' Padding='0,0,12,7' Margin='0,0,0,4'>
+                    <TextBlock Grid.Row='0' Text='进程分流明细' FontSize='13.5' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,0,0,10'/>
+                    <Border Grid.Row='1' BorderBrush='#242429' BorderThickness='0,0,0,1' Padding='0,0,10,8' Margin='0,0,0,4'>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width='1.35*'/>
                                 <ColumnDefinition Width='92'/>
                                 <ColumnDefinition Width='1.05*'/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column='0' Text='软件进程' FontSize='11.5' Foreground='#94A3B8'/>
-                            <TextBlock Grid.Column='1' Text='今日流量' FontSize='11.5' Foreground='#94A3B8' HorizontalAlignment='Right'/>
-                            <TextBlock Grid.Column='2' Text='分流通道' FontSize='11.5' Foreground='#94A3B8' HorizontalAlignment='Right'/>
+                            <TextBlock Grid.Column='0' Text='进程名称' FontSize='11.5' Foreground='#71717A'/>
+                            <TextBlock Grid.Column='1' Text='今日流量' FontSize='11.5' Foreground='#71717A' HorizontalAlignment='Right'/>
+                            <TextBlock Grid.Column='2' Text='分流通道' FontSize='11.5' Foreground='#71717A' HorizontalAlignment='Right'/>
                         </Grid>
                     </Border>
                     <ScrollViewer Grid.Row='2' VerticalScrollBarVisibility='Auto'>
-                        <StackPanel Name='ListProcs' Margin='0,0,10,0'/>
+                        <StackPanel Name='ListProcs' Margin='0,0,6,0'/>
                     </ScrollViewer>
                 </Grid>
             </Border>
         </Grid>
 
-        <!-- Row 6: Clean Footer (Status + Left Route Toggles / Right Tools) -->
-        <StackPanel Grid.Row='6' Margin='0,10,0,0'>
-            <TextBlock Name='TxtFooterStatus' FontSize='11.5' Foreground='#94A3B8' Margin='0,0,0,8' TextTrimming='CharacterEllipsis'
-                       Text='正在核验代理与守护进程状态…'/>
+        <!-- Row 6: Calm Footer Bar -->
+        <StackPanel Grid.Row='6' Margin='0,12,0,0'>
+            <TextBlock Name='TxtFooterStatus' FontSize='11.5' Foreground='#71717A' Margin='0,0,0,8' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'
+                       Text='正在核验代理与守护状态'/>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width='*'/>
                     <ColumnDefinition Width='Auto'/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column='0' Orientation='Horizontal' HorizontalAlignment='Left'>
-                    <Button Name='BtnDouyin' Style='{StaticResource RoundedBtn}' Content='🎵 抖音：广州专线' Padding='12,7' Margin='0,0,8,0' Visibility='Collapsed'
-                            Background='#BE123C' BorderBrush='#FB7185' FontSize='12'/>
-                    <Button Name='BtnOnceHuman' Style='{StaticResource RoundedBtn}' Content='🎮 七日世界：国际服' Padding='12,7' Margin='0,0,8,0' Visibility='Collapsed'
-                            Background='#0F766E' BorderBrush='#2DD4BF' FontSize='12'/>
+                    <Button Name='BtnDouyin' Style='{StaticResource GhostBtn}' Content='抖音 · 广州专线' Padding='12,7' Margin='0,0,8,0' Visibility='Collapsed'/>
+                    <Button Name='BtnOnceHuman' Style='{StaticResource GhostBtn}' Content='七日世界 · 国际服' Padding='12,7' Margin='0,0,8,0' Visibility='Collapsed'/>
                 </StackPanel>
                 <StackPanel Grid.Column='1' Orientation='Horizontal' HorizontalAlignment='Right'>
-                    <Button Name='BtnClaudeWeb' Style='{StaticResource GhostBtn}' Content='Claude 专窗' Margin='0,0,8,0' Visibility='Collapsed'
-                            BorderBrush='#059669' Foreground='#6EE7B7'/>
-                    <Button Name='BtnClaudeCli' Style='{StaticResource GhostBtn}' Content='Claude 终端' Margin='0,0,8,0' Visibility='Collapsed'
-                            BorderBrush='#2563EB' Foreground='#93C5FD'/>
-                    <Button Name='BtnPauseGuard' Style='{StaticResource GhostBtn}' Content='⏸ 暂停接管' Margin='0,0,8,0'
+                    <Button Name='BtnClaudeWeb' Style='{StaticResource GhostBtn}' Content='Claude 专窗' Margin='0,0,8,0' Visibility='Collapsed'/>
+                    <Button Name='BtnClaudeCli' Style='{StaticResource GhostBtn}' Content='Claude 终端' Margin='0,0,8,0' Visibility='Collapsed'/>
+                    <Button Name='BtnPauseGuard' Style='{StaticResource GhostBtn}' Content='暂停接管' Margin='0,0,8,0'
                             ToolTip='暂停后台自动锁定策略组与系统代理，方便手动在 Clash 中切线或开全局'/>
-                    <Button Name='BtnNetLog' Style='{StaticResource GhostBtn}' Content='📜 断连日志' Margin='0,0,8,0'
-                            ToolTip='查看断网前快照、锁 IP 记录、恢复后自检及全链路自愈黑匣子日志'/>
-                    <Button Name='BtnRepair' Style='{StaticResource RoundedBtn}' Content='🛠️ 一键自检修复' Padding='13,7' FontSize='12'
-                            Background='#1E293B' BorderBrush='#334155'/>
+                    <Button Name='BtnNetLog' Style='{StaticResource GhostBtn}' Content='断连日志' Margin='0,0,8,0'
+                            ToolTip='查看断网前快照、锁 IP 记录、恢复后自检及全链路自愈日志'/>
+                    <Button Name='BtnRepair' Style='{StaticResource RoundedBtn}' Content='自检修复' Padding='14,7' FontSize='12'/>
                 </StackPanel>
             </Grid>
         </StackPanel>
@@ -826,7 +834,7 @@ namespace NenexuWpfDashboard
                         Width = barW,
                         Height = ph,
                         CornerRadius = new CornerRadius(2.0),
-                        Background = BrushHex("#1E293B"),
+                        Background = BrushHex("#242429"),
                         ToolTip = "等待后续 24s 自动探活采样"
                     };
                     Canvas.SetLeft(emptyBar, slot * (barW + gap));
@@ -892,7 +900,7 @@ namespace NenexuWpfDashboard
                     if (liveDot != null) liveDot.Fill = BrushHex(liveDotBright ? "#34D399" : "#059669");
                     if (txtLiveDown != null) txtLiveDown.Text = "↓ " + FmtSpeed(dnBps);
                     if (txtLiveUp != null) txtLiveUp.Text = "↑ " + FmtSpeed(upBps);
-                    if (txtLiveConns != null) txtLiveConns.Text = string.Format("活跃连接 {0}", conns);
+                    if (txtLiveConns != null) txtLiveConns.Text = string.Format("连接 {0}", conns);
 
                     trafficRing[trafficHead] = dnBps + upBps;
                     trafficHead = (trafficHead + 1) % trafficRing.Length;
@@ -922,27 +930,27 @@ namespace NenexuWpfDashboard
                 txtStabGrade.Text = cnt > 0 ? string.Format("{0} · {1:0.0}%", grade, rate) : "采集中";
                 if (level == "ok")
                 {
-                    badgeStab.Background = BrushHex("#064E3B");
-                    badgeStab.BorderBrush = BrushHex("#10B981");
-                    txtStabGrade.Foreground = BrushHex("#6EE7B7");
+                    badgeStab.Background = BrushHex("#12261E");
+                    badgeStab.BorderBrush = BrushHex("#1E4435");
+                    txtStabGrade.Foreground = BrushHex("#34D399");
                 }
                 else if (level == "good")
                 {
-                    badgeStab.Background = BrushHex("#0C4A6E");
-                    badgeStab.BorderBrush = BrushHex("#0284C7");
-                    txtStabGrade.Foreground = BrushHex("#7DD3FC");
+                    badgeStab.Background = BrushHex("#182234");
+                    badgeStab.BorderBrush = BrushHex("#263854");
+                    txtStabGrade.Foreground = BrushHex("#93C5FD");
                 }
                 else if (level == "warn")
                 {
-                    badgeStab.Background = BrushHex("#451A03");
-                    badgeStab.BorderBrush = BrushHex("#F59E0B");
-                    txtStabGrade.Foreground = BrushHex("#FCD34D");
+                    badgeStab.Background = BrushHex("#261E10");
+                    badgeStab.BorderBrush = BrushHex("#4A3718");
+                    txtStabGrade.Foreground = BrushHex("#FBBF24");
                 }
                 else
                 {
-                    badgeStab.Background = BrushHex("#7F1D1D");
-                    badgeStab.BorderBrush = BrushHex("#EF4444");
-                    txtStabGrade.Foreground = BrushHex("#FCA5A5");
+                    badgeStab.Background = BrushHex("#2A1417");
+                    badgeStab.BorderBrush = BrushHex("#52232A");
+                    txtStabGrade.Foreground = BrushHex("#F87171");
                 }
                 badgeStab.ToolTip = string.Format("稳定度评分：{0}/100\n近 {1} 次探活成功率：{2:0.0}%\n24h 异常抖动告警：{3} 次 · 自动自愈：{4} 次", score, cnt, rate, spikes24, heals24);
             }
@@ -1093,23 +1101,26 @@ namespace NenexuWpfDashboard
             btnDouyin.Visibility = Visibility.Visible;
             if (isTogglingDy) return;
             string mode = GetStr(dy, "mode", "direct");
-            string lbl = GetStr(dy, "label", mode == "gz" ? "🎵 抖音：广州专线 (防卡顿)" : "🎵 抖音：本地直连");
+            string lbl = GetStr(dy, "label", mode == "gz" ? "抖音 · 广州专线" : "抖音 · 本地直连");
             string tip = GetStr(dy, "tooltip", "");
             btnDouyin.Content = lbl;
             if (mode == "gz")
             {
-                btnDouyin.Background = BrushHex("#BE123C");
-                btnDouyin.BorderBrush = BrushHex("#FB7185");
+                btnDouyin.Background = BrushHex("#1E1E22");
+                btnDouyin.BorderBrush = BrushHex("#3F3F46");
+                btnDouyin.Foreground = BrushHex("#F4F4F5");
             }
             else if (mode == "gz_fallback")
             {
-                btnDouyin.Background = BrushHex("#B45309");
-                btnDouyin.BorderBrush = BrushHex("#FBBF24");
+                btnDouyin.Background = BrushHex("#261E10");
+                btnDouyin.BorderBrush = BrushHex("#4A3718");
+                btnDouyin.Foreground = BrushHex("#FBBF24");
             }
             else
             {
-                btnDouyin.Background = BrushHex("#3730A3");
-                btnDouyin.BorderBrush = BrushHex("#818CF8");
+                btnDouyin.Background = BrushHex("#151518");
+                btnDouyin.BorderBrush = BrushHex("#27272C");
+                btnDouyin.Foreground = BrushHex("#D4D4D8");
             }
             if (!string.IsNullOrEmpty(tip)) btnDouyin.ToolTip = tip;
         }
@@ -1119,7 +1130,7 @@ namespace NenexuWpfDashboard
             if (isTogglingDy || repairRunning) return;
             isTogglingDy = true;
             btnDouyin.IsEnabled = false;
-            btnDouyin.Content = "🎵 正在秒切抖音线路...";
+            btnDouyin.Content = "切换抖音线路中...";
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -1146,14 +1157,14 @@ namespace NenexuWpfDashboard
                         string mode = GetStr(res, "mode", "direct");
                         int closed = (int)GetDbl(res, "closed_conns", 0);
                         txtFooterStatus.Text = (mode == "gz" || mode == "gz_fallback")
-                            ? string.Format("🎵 抖音已秒切至【广州移动纯净网 · 断线自动兜底直连】（已重置 {0} 条旧连接 · AI 零影响）", closed)
-                            : string.Format("🎵 抖音已秒切至【本地宽带直连】（已重置 {0} 条旧连接 · AI 零影响）", closed);
-                        txtFooterStatus.Foreground = BrushHex((mode == "gz" || mode == "gz_fallback") ? "#FB7185" : "#818CF8");
+                            ? string.Format("抖音已切至广州专线（已重置 {0} 条旧连接 · AI 通道无影响）", closed)
+                            : string.Format("抖音已切至本地直连（已重置 {0} 条旧连接 · AI 通道无影响）", closed);
+                        txtFooterStatus.Foreground = BrushHex("#A1A1AA");
                     }
                     else
                     {
-                        string err = GetStr(res, "error", "切换抖音线路失败，请点击右下角『一键自检修复』。");
-                        MessageBox.Show(win, err, "抖音线路切换提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        string err = GetStr(res, "error", "切换抖音线路失败，请点击右下角「自检修复」。");
+                        MessageBox.Show(win, err, "抖音线路切换", MessageBoxButton.OK, MessageBoxImage.Warning);
                         TriggerRefresh(false);
                     }
                 }));
@@ -1172,11 +1183,12 @@ namespace NenexuWpfDashboard
             btnOnceHuman.Visibility = Visibility.Visible;
             if (isTogglingOh) return;
             string mode = GetStr(oh, "mode", "global");
-            string lbl = GetStr(oh, "label", mode == "cn" ? "🎮 七日世界：国服 (广州专线)" : "🎮 七日世界：国际服 (香港直连)");
+            string lbl = GetStr(oh, "label", mode == "cn" ? "七日世界 · 国服专线" : "七日世界 · 国际服");
             string tip = GetStr(oh, "tooltip", "");
             btnOnceHuman.Content = lbl;
-            btnOnceHuman.Background = BrushHex(mode == "cn" ? "#B45309" : "#0F766E");
-            btnOnceHuman.BorderBrush = BrushHex(mode == "cn" ? "#FBBF24" : "#2DD4BF");
+            btnOnceHuman.Background = BrushHex(mode == "cn" ? "#261E10" : "#151518");
+            btnOnceHuman.BorderBrush = BrushHex(mode == "cn" ? "#4A3718" : "#27272C");
+            btnOnceHuman.Foreground = BrushHex(mode == "cn" ? "#FBBF24" : "#D4D4D8");
             if (!string.IsNullOrEmpty(tip)) btnOnceHuman.ToolTip = tip;
         }
 
@@ -1185,7 +1197,7 @@ namespace NenexuWpfDashboard
             if (isTogglingOh || repairRunning) return;
             isTogglingOh = true;
             btnOnceHuman.IsEnabled = false;
-            btnOnceHuman.Content = "🎮 正在秒切区服...";
+            btnOnceHuman.Content = "切换区服中...";
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -1211,14 +1223,14 @@ namespace NenexuWpfDashboard
                         ApplyOnceHumanUi(res);
                         string mode = GetStr(res, "mode", "global");
                         txtFooterStatus.Text = mode == "cn"
-                            ? "🎮 七日世界已秒切至【中国大陆国服 · 广州专线】（重开游戏生效 · AI 零影响）"
-                            : "🎮 七日世界已秒切至【国际服/港澳台服 · 香港直连】（重开游戏生效 · AI 零影响）";
-                        txtFooterStatus.Foreground = BrushHex(mode == "cn" ? "#FBBF24" : "#34D399");
+                            ? "七日世界已切至国服广州专线（重开游戏生效 · AI 通道无影响）"
+                            : "七日世界已切至国际服本地直连（重开游戏生效 · AI 通道无影响）";
+                        txtFooterStatus.Foreground = BrushHex("#A1A1AA");
                     }
                     else
                     {
-                        string err = GetStr(res, "error", "切换七日世界区服失败，请点击右下角『一键自检修复』。");
-                        MessageBox.Show(win, err, "七日世界双服切换提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        string err = GetStr(res, "error", "切换七日世界区服失败，请点击右下角「自检修复」。");
+                        MessageBox.Show(win, err, "七日世界区服切换", MessageBoxButton.OK, MessageBoxImage.Warning);
                         TriggerRefresh(false);
                     }
                 }));
@@ -1302,24 +1314,24 @@ namespace NenexuWpfDashboard
                 btnClaudeWeb.Visibility = Visibility.Visible;
                 btnClaudeCli.Visibility = Visibility.Visible;
 
-                cardKpi1.BorderBrush = BrushHex("#10B981");
-                txtKpi1Val.Foreground = BrushHex("#34D399");
+                cardKpi1.BorderBrush = BrushHex("#222227");
+                txtKpi1Val.Foreground = BrushHex("#FAFAFA");
                 barPool.Visibility = Visibility.Visible;
             }
             else
             {
                 txtTitle.Text = "NENEXU 流量管家 v" + AppVersion;
-                win.Title = "NENEXU 流量管家 v" + AppVersion + " · 美区防漂移与双线容灾看板 (Ctrl+Alt+Q)";
-                badgeMode.Background = BrushHex("#0C4A6E");
-                badgeMode.BorderBrush = BrushHex("#0284C7");
-                txtBadgeMode.Text = "美区双线容灾中";
-                txtBadgeMode.Foreground = BrushHex("#7DD3FC");
+                win.Title = "NENEXU 流量管家 v" + AppVersion + " (Ctrl+Alt+Q)";
+                badgeMode.Background = BrushHex("#182234");
+                badgeMode.BorderBrush = BrushHex("#263854");
+                txtBadgeMode.Text = "美区双线热备";
+                txtBadgeMode.Foreground = BrushHex("#93C5FD");
 
                 badgeResi.Visibility = Visibility.Visible;
-                txtBadgeResi.Text = "🔒 住宅防封舱已停用 · :7898 宁断勿污";
+                txtBadgeResi.Text = "住宅舱停用 · :7898 已阻断";
                 badgeResi.ToolTip = string.IsNullOrEmpty(expDate)
-                    ? "200G 静态住宅包已停用，:7898 端口处于 Fail-Closed 保护态；续费后点『立即刷新并验真』自动恢复显示 200G 模块。"
-                    : string.Format("200G 静态住宅包已于 {0} 停用，已自动隐藏 200G 账单模块并保持 :7898 Fail-Closed 保护；续费后自动恢复。", expDate);
+                    ? "200G 静态住宅包已停用，:7898 端口处于 Fail-Closed 保护态；续费后点「立即刷新」自动恢复显示。"
+                    : string.Format("200G 静态住宅包已于 {0} 停用，已自动隐藏 200G 账单并保持 :7898 阻断保护；续费后自动恢复。", expDate);
 
                 colLaneClaude.Width = new GridLength(0);
                 colLaneGap1.Width = new GridLength(0);
@@ -1332,8 +1344,8 @@ namespace NenexuWpfDashboard
                 btnClaudeWeb.Visibility = Visibility.Collapsed;
                 btnClaudeCli.Visibility = Visibility.Collapsed;
 
-                cardKpi1.BorderBrush = BrushHex("#0284C7");
-                txtKpi1Val.Foreground = BrushHex("#38BDF8");
+                cardKpi1.BorderBrush = BrushHex("#222227");
+                txtKpi1Val.Foreground = BrushHex("#FAFAFA");
                 barPool.Visibility = Visibility.Collapsed;
                 bannerExpiryAlert.Visibility = Visibility.Collapsed;
             }
@@ -1457,25 +1469,25 @@ namespace NenexuWpfDashboard
             else
             {
                 // Elastic Workhorse-Active Mode (200G cards & red banner cleanly hidden)
-                txtKpi1Title.Text = "当前美区统一出口 (防漂移锁死)";
+                txtKpi1Title.Text = "美区出口 IP";
                 txtKpi1Val.Text = p7897;
                 string locDesc = string.IsNullOrEmpty(p7897Region) ? p7897Loc : (p7897Loc + " · " + p7897Region);
                 string bkHint = (standbyActive && !string.IsNullOrEmpty(localBackupIp) && localBackupIp != p7897)
-                    ? string.Format("{0} · 本机备线 {1} 待命", locDesc, localBackupIp)
+                    ? string.Format("{0} · 备线 {1}", locDesc, localBackupIp)
                     : string.Format("{0} · {1}", locDesc, primaryCarrier);
                 txtKpi1Sub.Text = bkHint;
-                txtKpi1Sub.ToolTip = string.Format("当前主力承载：{0}\n实测出口：{1} ({2})\n本机热备：{3}", primaryCarrier, p7897, locDesc, string.IsNullOrEmpty(localBackupIp) ? "--" : localBackupIp);
+                txtKpi1Sub.ToolTip = string.Format("主力承载：{0}\n实测出口：{1} ({2})\n本机备线：{3}", primaryCarrier, p7897, locDesc, string.IsNullOrEmpty(localBackupIp) ? "--" : localBackupIp);
 
-                txtKpi2Title.Text = "今日美区 AI 池流量";
+                txtKpi2Title.Text = "今日 AI 池流量";
                 txtKpi2Val.Text = FmtMB(todayWh);
-                txtKpi2Val.Foreground = BrushHex("#60A5FA");
+                txtKpi2Val.Foreground = BrushHex("#FAFAFA");
                 txtKpi2Sub.Text = string.Format("累计 {0} · 全端统一美区出口", FmtMB(totalWh));
                 txtKpi2Sub.ToolTip = txtKpi2Sub.Text;
 
-                txtKpi3Title.Text = "今日国内与局域网直连";
+                txtKpi3Title.Text = "今日国内直连";
                 txtKpi3Val.Text = FmtMB(todayDir);
-                txtKpi3Val.Foreground = BrushHex("#34D399");
-                txtKpi3Sub.Text = string.Format("累计 {0} · 隧道已去重，0 绕路", FmtMB(totalDir));
+                txtKpi3Val.Foreground = BrushHex("#FAFAFA");
+                txtKpi3Sub.Text = string.Format("累计 {0} · 本地宽带直通", FmtMB(totalDir));
                 txtKpi3Sub.ToolTip = txtKpi3Sub.Text;
             }
 
@@ -1563,7 +1575,7 @@ namespace NenexuWpfDashboard
 
             if (btnNetLog != null)
             {
-                btnNetLog.Content = bbCount > 0 ? string.Format("📜 断连日志 ({0})", bbCount) : "📜 断连与修复日志";
+                btnNetLog.Content = bbCount > 0 ? string.Format("断连日志 ({0})", bbCount) : "断连日志";
             }
 
             var aiAdm = (d.ContainsKey("ai_admission") && d["ai_admission"] is Dictionary<string, object>)
@@ -1575,11 +1587,11 @@ namespace NenexuWpfDashboard
                     bool gOk = GetBool(aiAdm, "google_ok", false);
                     bool cOk = GetBool(aiAdm, "codex_ok", false);
                     string gGl = GetStr(aiAdm, "google_gl", "");
-                    string gLbl = gOk ? "US ✓" : (string.IsNullOrEmpty(gGl) ? GetStr(aiAdm, "google_label", "待测") : gGl + " ✕");
-                    string cLbl = cOk ? "✓" : (GetStr(aiAdm, "codex_label", "拦截") + " ✕");
-                    txtAiAdmission.Text = string.Format("AGY/Google {0} · Codex {1}", gLbl, cLbl);
-                    txtAiAdmission.Foreground = (gOk && cOk) ? BrushHex("#6EE7B7") : ((!gOk && !cOk) ? BrushHex("#FCA5A5") : BrushHex("#FBBF24"));
-                    txtAiAdmission.ToolTip = string.Format("主流 AI 出口准入实测 ({0})\nGoogle/AGY 真实归属区：{1}\nCodex/OpenAI 接口状态：{2}",
+                    string gLbl = gOk ? "US" : (string.IsNullOrEmpty(gGl) ? GetStr(aiAdm, "google_label", "待测") : gGl);
+                    string cLbl = cOk ? "放行" : GetStr(aiAdm, "codex_label", "拦截");
+                    txtAiAdmission.Text = string.Format("AGY {0} · Codex {1}", gLbl, cLbl);
+                    txtAiAdmission.Foreground = (gOk && cOk) ? BrushHex("#34D399") : ((!gOk && !cOk) ? BrushHex("#F87171") : BrushHex("#FBBF24"));
+                    txtAiAdmission.ToolTip = string.Format("主流 AI 出口准入实测 ({0})\nGoogle/AGY 归属区：{1}\nCodex/OpenAI 状态：{2}",
                         GetStr(aiAdm, "checked_at", "--"), GetStr(aiAdm, "google_label", "--"), GetStr(aiAdm, "codex_label", "--"));
                 }
                 else
@@ -1593,19 +1605,19 @@ namespace NenexuWpfDashboard
 
             if (guardPaused)
             {
-                txtFooterStatus.Text = "⏸ 已暂停后台接管 · 现在可自由在 Clash 手动切线 / 开全局（点击「▶ 恢复守护」重新接管）";
+                txtFooterStatus.Text = "已暂停后台接管 · 现在可自由在 Clash 手动切线或开全局（点击「恢复守护」重新接管）";
                 txtFooterStatus.Foreground = BrushHex("#FBBF24");
             }
             else if (sysOk)
             {
                 txtFooterStatus.Text = resiActive
-                    ? string.Format("7898 住宅: {0}  ·  7897 美区: {1}  ·  黑匣子自愈守护中  ·  Ctrl+Alt+Q 随时唤醒", p7898, p7897)
-                    : string.Format("7897 美区主出口: {0} ({1})  ·  7898 住宅舱: Fail-Closed 保护  ·  黑匣子自愈守护中", p7897, primaryCarrier);
-                txtFooterStatus.Foreground = BrushHex("#94A3B8");
+                    ? string.Format("7898 住宅 {0}  ·  7897 美区 {1}  ·  守护运行中  ·  Ctrl+Alt+Q 唤醒", p7898, p7897)
+                    : string.Format("7897 美区出口 {0} ({1})  ·  7898 已阻断  ·  守护运行中", p7897, primaryCarrier);
+                txtFooterStatus.Foreground = BrushHex("#71717A");
             }
             else
             {
-                txtFooterStatus.Text = string.Format("系统代理待修复 ({0})  ·  请点击右下角『一键自检修复』", sysProxy);
+                txtFooterStatus.Text = string.Format("系统代理待修复 ({0})  ·  请点击右下角「自检修复」", sysProxy);
                 txtFooterStatus.Foreground = BrushHex("#FBBF24");
             }
 
@@ -1618,22 +1630,26 @@ namespace NenexuWpfDashboard
                     var rd = ro as Dictionary<string, object>;
                     if (rd == null) continue;
                     bool isToday = GetBool(rd, "is_today", false);
-                    string dt = GetStr(rd, "date") + (isToday ? " (今日)" : "");
+                    string dt = GetStr(rd, "date") + (isToday ? " 今日" : "");
                     double aMB = GetDbl(rd, "att_mb");
                     double wMB = GetDbl(rd, "workhorse_mb");
                     double dMB = GetDbl(rd, "direct_mb");
 
-                    Border rowBorder = new Border { BorderBrush = BrushHex("#1C2940"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 8, 4, 8) };
+                    Border rowBorder = new Border { BorderBrush = BrushHex("#202025"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 8, 4, 8) };
                     Grid g = new Grid();
-                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(118) });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(124) });
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = resiActive ? new GridLength(1, GridUnitType.Star) : new GridLength(0) });
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-                    TextBlock t0 = new TextBlock { Text = dt, FontSize = 12.5, FontWeight = isToday ? FontWeights.Bold : FontWeights.Normal, Foreground = BrushHex(isToday ? "#F8FAFC" : "#CBD5E1") };
-                    TextBlock t1 = new TextBlock { Text = FmtMB(aMB), FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = BrushHex("#34D399"), HorizontalAlignment = HorizontalAlignment.Right, Visibility = resiActive ? Visibility.Visible : Visibility.Collapsed };
-                    TextBlock t2 = new TextBlock { Text = FmtMB(wMB), FontSize = 12.5, FontWeight = isToday ? FontWeights.SemiBold : FontWeights.Normal, Foreground = BrushHex("#38BDF8"), HorizontalAlignment = HorizontalAlignment.Right };
-                    TextBlock t3 = new TextBlock { Text = FmtMB(dMB), FontSize = 12.5, Foreground = BrushHex("#94A3B8"), HorizontalAlignment = HorizontalAlignment.Right };
+                    TextBlock t0 = new TextBlock { Text = dt, FontSize = 12.5, FontWeight = isToday ? FontWeights.SemiBold : FontWeights.Normal, Foreground = BrushHex(isToday ? "#FAFAFA" : "#A1A1AA") };
+                    TextBlock t1 = new TextBlock { Text = FmtMB(aMB), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#34D399"), HorizontalAlignment = HorizontalAlignment.Right, Visibility = resiActive ? Visibility.Visible : Visibility.Collapsed };
+                    TextBlock t2 = new TextBlock { Text = FmtMB(wMB), FontSize = 12.5, FontWeight = isToday ? FontWeights.SemiBold : FontWeights.Normal, Foreground = BrushHex(isToday ? "#FAFAFA" : "#D4D4D8"), HorizontalAlignment = HorizontalAlignment.Right };
+                    TextBlock t3 = new TextBlock { Text = FmtMB(dMB), FontSize = 12.5, Foreground = BrushHex("#71717A"), HorizontalAlignment = HorizontalAlignment.Right };
+                    Typography.SetNumeralAlignment(t0, FontNumeralAlignment.Tabular);
+                    Typography.SetNumeralAlignment(t1, FontNumeralAlignment.Tabular);
+                    Typography.SetNumeralAlignment(t2, FontNumeralAlignment.Tabular);
+                    Typography.SetNumeralAlignment(t3, FontNumeralAlignment.Tabular);
 
                     Grid.SetColumn(t0, 0); Grid.SetColumn(t1, 1); Grid.SetColumn(t2, 2); Grid.SetColumn(t3, 3);
                     g.Children.Add(t0); g.Children.Add(t1); g.Children.Add(t2); g.Children.Add(t3);
@@ -1663,24 +1679,25 @@ namespace NenexuWpfDashboard
                     }
                     else if (ln == "US-Workhorse")
                     {
-                        laneText = resiActive ? "美区日常 · 0扣200G" : "美区 AI 池";
-                        laneBrush = BrushHex("#38BDF8");
+                        laneText = resiActive ? "美区日常" : "美区 AI 池";
+                        laneBrush = BrushHex("#93C5FD");
                     }
                     else
                     {
-                        laneText = resiActive ? "国内/局域网 · 0扣" : "国内 / 局域网";
-                        laneBrush = BrushHex("#94A3B8");
+                        laneText = "国内直连";
+                        laneBrush = BrushHex("#71717A");
                     }
 
-                    Border rowBorder = new Border { BorderBrush = BrushHex("#1C2940"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 7, 4, 7) };
+                    Border rowBorder = new Border { BorderBrush = BrushHex("#202025"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 7, 4, 7) };
                     Grid g = new Grid();
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.35, GridUnitType.Star) });
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
 
-                    TextBlock t0 = new TextBlock { Text = pr, FontSize = 12.5, Foreground = BrushHex("#F8FAFC"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = pr };
-                    TextBlock t1 = new TextBlock { Text = FmtMB(mb), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#FBBF24"), HorizontalAlignment = HorizontalAlignment.Right };
+                    TextBlock t0 = new TextBlock { Text = pr, FontSize = 12.5, Foreground = BrushHex("#E4E4E7"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = pr };
+                    TextBlock t1 = new TextBlock { Text = FmtMB(mb), FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = BrushHex("#FAFAFA"), HorizontalAlignment = HorizontalAlignment.Right };
                     TextBlock t2 = new TextBlock { Text = laneText, FontSize = 12, Foreground = laneBrush, HorizontalAlignment = HorizontalAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis };
+                    Typography.SetNumeralAlignment(t1, FontNumeralAlignment.Tabular);
 
                     Grid.SetColumn(t0, 0); Grid.SetColumn(t1, 1); Grid.SetColumn(t2, 2);
                     g.Children.Add(t0); g.Children.Add(t1); g.Children.Add(t2);
@@ -1784,30 +1801,456 @@ namespace NenexuWpfDashboard
             return sb.ToString();
         }
 
+        private static void OpenUsPoolScannerModal()
+        {
+            Window dlg = new Window
+            {
+                Title = "美区节点池体检与选线",
+                Width = 960,
+                Height = 620,
+                MinWidth = 820,
+                MinHeight = 520,
+                Owner = win.IsVisible ? win : null,
+                WindowStartupLocation = win.IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+                Background = BrushHex("#0C0C0E"),
+                Foreground = BrushHex("#FAFAFA"),
+                FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI")
+            };
+            Grid root = new Grid { Margin = new Thickness(20) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // Row 0: Header + On-Demand Scan Button
+            Grid topBar = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            StackPanel titleWrap = new StackPanel();
+            TextBlock tHdr = new TextBlock { Text = "美区节点池体检", FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#FAFAFA") };
+            TextBlock tSummary = new TextBlock { Text = "按需在隔离沙箱 (:30819) 验真真实 IP、州/城市、住宅或机房属性与 AI 准入，不影响当前在线连接", FontSize = 12, Foreground = BrushHex("#71717A"), Margin = new Thickness(0, 4, 0, 0) };
+            Typography.SetNumeralAlignment(tSummary, FontNumeralAlignment.Tabular);
+            titleWrap.Children.Add(tHdr);
+            titleWrap.Children.Add(tSummary);
+            Grid.SetColumn(titleWrap, 0);
+            topBar.Children.Add(titleWrap);
+
+            Button bScan = new Button
+            {
+                Content = "扫描美区池",
+                Padding = new Thickness(16, 8, 16, 8),
+                Background = BrushHex("#3B82F6"),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            Grid.SetColumn(bScan, 1);
+            topBar.Children.Add(bScan);
+            Grid.SetRow(topBar, 0);
+            root.Children.Add(topBar);
+
+            // Row 1: Filter Tabs + Summary Counts
+            Grid filterBar = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            filterBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            filterBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            StackPanel tabRow = new StackPanel { Orientation = Orientation.Horizontal };
+            string currentFilter = "all";
+            Button bAll = new Button { Content = "全部节点", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12, Cursor = System.Windows.Input.Cursors.Hand, BorderThickness = new Thickness(1) };
+            Button bCa = new Button { Content = "仅看加州", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12, Cursor = System.Windows.Input.Cursors.Hand, BorderThickness = new Thickness(1) };
+            Button bResi = new Button { Content = "仅看住宅/原生", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12, Cursor = System.Windows.Input.Cursors.Hand, BorderThickness = new Thickness(1) };
+            tabRow.Children.Add(bAll);
+            tabRow.Children.Add(bCa);
+            tabRow.Children.Add(bResi);
+            Grid.SetColumn(tabRow, 0);
+            filterBar.Children.Add(tabRow);
+
+            TextBlock tStats = new TextBlock { Text = "尚未扫描", FontSize = 12, Foreground = BrushHex("#A1A1AA"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Typography.SetNumeralAlignment(tStats, FontNumeralAlignment.Tabular);
+            Grid.SetColumn(tStats, 1);
+            filterBar.Children.Add(tStats);
+            Grid.SetRow(filterBar, 1);
+            root.Children.Add(filterBar);
+
+            // Row 2: Neutral Table Surface
+            Border tableCard = new Border { Background = BrushHex("#151518"), BorderBrush = BrushHex("#222227"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 12, 14, 12) };
+            Grid tableGrid = new Grid();
+            tableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            tableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            Border hdrRow = new Border { BorderBrush = BrushHex("#242429"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 0, 12, 8), Margin = new Thickness(0, 0, 0, 4) };
+            Grid hg = new Grid();
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.45, GridUnitType.Star) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(126) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+            string[] hdrs = new string[] { "节点名称", "真实出口 IP", "州 / 地区", "类型与 ISP", "延迟", "AI 准入", "操作" };
+            for (int i = 0; i < hdrs.Length; i++)
+            {
+                TextBlock ht = new TextBlock
+                {
+                    Text = hdrs[i],
+                    FontSize = 11.5,
+                    Foreground = BrushHex("#71717A"),
+                    HorizontalAlignment = (i == 4 || i == 6) ? HorizontalAlignment.Right : HorizontalAlignment.Left
+                };
+                Grid.SetColumn(ht, i);
+                hg.Children.Add(ht);
+            }
+            hdrRow.Child = hg;
+            Grid.SetRow(hdrRow, 0);
+            tableGrid.Children.Add(hdrRow);
+
+            StackPanel rowsPanel = new StackPanel { Margin = new Thickness(0, 0, 6, 0) };
+            ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = rowsPanel };
+            Grid.SetRow(sv, 1);
+            tableGrid.Children.Add(sv);
+            tableCard.Child = tableGrid;
+            Grid.SetRow(tableCard, 2);
+            root.Children.Add(tableCard);
+
+            // Row 3: Footer (Safety note + Auto-Lock Recommended + Close)
+            Grid ftr = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            ftr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            ftr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock tAdvice = new TextBlock
+            {
+                Text = "安全建议：优先锁定加州住宅或原生节点并长期保持单一 IP，避免频繁换线触发风控。",
+                FontSize = 11.5,
+                Foreground = BrushHex("#71717A"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(tAdvice, 0);
+            ftr.Children.Add(tAdvice);
+
+            StackPanel ftrBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            Button bAutoBest = new Button
+            {
+                Content = "锁定最优加州住宅",
+                Padding = new Thickness(14, 7, 14, 7),
+                Margin = new Thickness(0, 0, 8, 0),
+                Background = BrushHex("#12261E"),
+                BorderBrush = BrushHex("#1E4435"),
+                BorderThickness = new Thickness(1),
+                Foreground = BrushHex("#34D399"),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                IsEnabled = false,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            Button bClose = new Button
+            {
+                Content = "关闭",
+                Padding = new Thickness(16, 7, 16, 7),
+                Background = BrushHex("#1E1E22"),
+                BorderBrush = BrushHex("#2C2C32"),
+                BorderThickness = new Thickness(1),
+                Foreground = BrushHex("#E4E4E7"),
+                FontSize = 12,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            ftrBtns.Children.Add(bAutoBest);
+            ftrBtns.Children.Add(bClose);
+            Grid.SetColumn(ftrBtns, 1);
+            ftr.Children.Add(ftrBtns);
+            Grid.SetRow(ftr, 3);
+            root.Children.Add(ftr);
+
+            Dictionary<string, object> lastPayload = null;
+            bool scanning = false;
+            bool switchingNode = false;
+
+            Action styleTabs = () =>
+            {
+                Action<Button, bool> setTab = (b, act) =>
+                {
+                    b.Background = BrushHex(act ? "#182234" : "#151518");
+                    b.BorderBrush = BrushHex(act ? "#3B82F6" : "#27272C");
+                    b.Foreground = BrushHex(act ? "#93C5FD" : "#A1A1AA");
+                };
+                setTab(bAll, currentFilter == "all");
+                setTab(bCa, currentFilter == "ca");
+                setTab(bResi, currentFilter == "resi");
+            };
+
+            Action<string, string> applyAnchor = (targetId, displayName) =>
+            {
+                if (switchingNode || string.IsNullOrEmpty(targetId)) return;
+                switchingNode = true;
+                tSummary.Text = string.Format("正在切换并验真锚点：{0} ...", displayName);
+                tSummary.Foreground = BrushHex("#93C5FD");
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Dictionary<string, object> swRes = null;
+                    try { swRes = RunPythonJson("--switch-daily \"" + targetId.Replace("\"", "") + "\"", 48000); }
+                    catch (Exception ex) { swRes = new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } }; }
+                    dlg.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        switchingNode = false;
+                        if (swRes != null && GetBool(swRes, "ok", false))
+                        {
+                            string ip = GetStr(swRes, "exit_ip", "");
+                            tSummary.Text = string.Format("已锁定锚点：{0} ({1})", displayName, ip);
+                            tSummary.Foreground = BrushHex("#34D399");
+                            userSelectionDirty = false;
+                            TriggerRefresh(true);
+                        }
+                        else
+                        {
+                            string err = GetStr(swRes, "error", "切换失败");
+                            tSummary.Text = "切换未通过：" + err;
+                            tSummary.Foreground = BrushHex("#F87171");
+                            MessageBox.Show(dlg, err, "锚点切换拦截", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                    }));
+                });
+            };
+
+            Action renderRows = () =>
+            {
+                styleTabs();
+                rowsPanel.Children.Clear();
+                if (lastPayload == null) return;
+
+                string scAt = GetStr(lastPayload, "scanned_at", "");
+                int tot = (int)GetDbl(lastPayload, "total_candidates", 0);
+                int cnt = (int)GetDbl(lastPayload, "scanned_count", 0);
+                int caCnt = (int)GetDbl(lastPayload, "california_count", 0);
+                int resiCnt = (int)GetDbl(lastPayload, "residential_count", 0);
+                string recId = GetStr(lastPayload, "recommended_id", "");
+                string recName = GetStr(lastPayload, "recommended_name", "");
+
+                bAutoBest.IsEnabled = !string.IsNullOrEmpty(recId);
+                bAutoBest.ToolTip = string.IsNullOrEmpty(recName) ? "请先执行扫描" : ("锁定最优推荐锚点：" + recName);
+                tStats.Text = cnt > 0
+                    ? string.Format("共 {0} 候选 · 已测 {1} · 加州 {2} · 住宅/原生 {3} · 更新 {4}", tot, cnt, caCnt, resiCnt, scAt)
+                    : "暂无缓存，点击右上角「扫描美区池」开始体检";
+
+                var arr = lastPayload.ContainsKey("nodes") ? (lastPayload["nodes"] as ArrayList) : null;
+                if (arr == null || arr.Count == 0)
+                {
+                    rowsPanel.Children.Add(new TextBlock
+                    {
+                        Text = "尚未执行节点体检。点击右上角「扫描美区池」，系统会在隔离沙箱 (:30819) 中并发探测美区候选节点的真实出口 IP、所在州、住宅/机房属性与 AI 准入。",
+                        FontSize = 12.5,
+                        Foreground = BrushHex("#71717A"),
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(8, 28, 8, 8)
+                    });
+                    return;
+                }
+
+                int shown = 0;
+                foreach (object o in arr)
+                {
+                    var nd = o as Dictionary<string, object>;
+                    if (nd == null) continue;
+                    bool isCa = GetBool(nd, "is_california", false);
+                    string ipType = GetStr(nd, "ip_type", "");
+                    int tier = (int)GetDbl(nd, "tier", 4);
+                    if (currentFilter == "ca" && !isCa) continue;
+                    if (currentFilter == "resi" && ipType != "residential" && ipType != "isp_native") continue;
+                    shown++;
+
+                    string nodeId = GetStr(nd, "id", "");
+                    string nm = GetStr(nd, "name", "--");
+                    bool isCur = GetBool(nd, "is_current", false);
+                    string eip = GetStr(nd, "exit_ip", "--");
+                    string reg = GetStr(nd, "region", "--");
+                    string org = GetStr(nd, "org", "--");
+                    string ipTypeLbl = GetStr(nd, "ip_type_label", "--");
+                    int ms = (int)GetDbl(nd, "delay_ms", -1);
+                    bool gOk = GetBool(nd, "google_ok", false);
+                    bool cOk = GetBool(nd, "codex_ok", false);
+                    string gGl = GetStr(nd, "google_gl", "--");
+                    string cLbl = GetStr(nd, "codex_label", "--");
+
+                    Border rb = new Border
+                    {
+                        Background = isCur ? BrushHex("#1A1D24") : Brushes.Transparent,
+                        BorderBrush = BrushHex("#202025"),
+                        BorderThickness = new Thickness(0, 0, 0, 1),
+                        Padding = new Thickness(4, 9, 6, 9)
+                    };
+                    Grid rg = new Grid();
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.45, GridUnitType.Star) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(126) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+
+                    StackPanel nameWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                    if (isCur)
+                    {
+                        nameWrap.Children.Add(new Shapes.Ellipse { Width = 6, Height = 6, Fill = BrushHex("#3B82F6"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                    }
+                    TextBlock cName = new TextBlock { Text = nm, FontSize = 12.5, FontWeight = isCur ? FontWeights.SemiBold : FontWeights.Normal, Foreground = BrushHex(tier <= 2 ? "#FAFAFA" : "#A1A1AA"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = nm };
+                    nameWrap.Children.Add(cName);
+
+                    TextBlock cIp = new TextBlock { Text = eip, FontSize = 12, Foreground = BrushHex("#E4E4E7"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                    Typography.SetNumeralAlignment(cIp, FontNumeralAlignment.Tabular);
+
+                    TextBlock cReg = new TextBlock { Text = reg, FontSize = 12, Foreground = BrushHex(isCa ? "#34D399" : "#A1A1AA"), FontWeight = isCa ? FontWeights.Medium : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+
+                    string orgShort = org.Length > 24 ? org.Substring(0, 24) + "..." : org;
+                    TextBlock cType = new TextBlock
+                    {
+                        Text = (org != "--" && !string.IsNullOrEmpty(org)) ? (ipTypeLbl + " · " + orgShort) : ipTypeLbl,
+                        FontSize = 11.5,
+                        Foreground = BrushHex(ipType == "residential" ? "#34D399" : (ipType == "isp_native" ? "#93C5FD" : (ipType == "datacenter" ? "#FBBF24" : "#F87171"))),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        ToolTip = ipTypeLbl + "\n" + org
+                    };
+
+                    TextBlock cMs = new TextBlock
+                    {
+                        Text = ms > 0 ? (ms + " ms") : "--",
+                        FontSize = 12,
+                        Foreground = BrushHex(ms > 0 && ms < 350 ? "#E4E4E7" : (ms > 0 && ms < 900 ? "#FBBF24" : "#71717A")),
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Typography.SetNumeralAlignment(cMs, FontNumeralAlignment.Tabular);
+
+                    string admTxt = string.Format("AGY {0} · Codex {1}", gOk ? "US" : gGl, cOk ? "放行" : cLbl);
+                    TextBlock cAdm = new TextBlock
+                    {
+                        Text = admTxt,
+                        FontSize = 11.5,
+                        Foreground = BrushHex((gOk && cOk) ? "#34D399" : ((gOk || cOk) ? "#FBBF24" : "#F87171")),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(8, 0, 0, 0),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    };
+
+                    Button bPin = new Button
+                    {
+                        Content = isCur ? "当前" : "设为锚点",
+                        Padding = new Thickness(8, 4, 8, 4),
+                        FontSize = 11.5,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Background = BrushHex(isCur ? "#182234" : "#1E1E22"),
+                        BorderBrush = BrushHex(isCur ? "#263854" : "#2C2C32"),
+                        BorderThickness = new Thickness(1),
+                        Foreground = BrushHex(isCur ? "#93C5FD" : "#E4E4E7"),
+                        IsEnabled = (!isCur && tier <= 3),
+                        Cursor = System.Windows.Input.Cursors.Hand
+                    };
+                    string capId = nodeId;
+                    string capNm = nm;
+                    bPin.Click += (s, e) => applyAnchor(capId, capNm);
+
+                    Grid.SetColumn(nameWrap, 0); Grid.SetColumn(cIp, 1); Grid.SetColumn(cReg, 2);
+                    Grid.SetColumn(cType, 3); Grid.SetColumn(cMs, 4); Grid.SetColumn(cAdm, 5); Grid.SetColumn(bPin, 6);
+                    rg.Children.Add(nameWrap); rg.Children.Add(cIp); rg.Children.Add(cReg);
+                    rg.Children.Add(cType); rg.Children.Add(cMs); rg.Children.Add(cAdm); rg.Children.Add(bPin);
+                    rb.Child = rg;
+                    rowsPanel.Children.Add(rb);
+                }
+                if (shown == 0)
+                {
+                    rowsPanel.Children.Add(new TextBlock
+                    {
+                        Text = "当前筛选条件下没有匹配节点，可切换至「全部节点」查看完整结果。",
+                        FontSize = 12,
+                        Foreground = BrushHex("#71717A"),
+                        Margin = new Thickness(8, 24, 8, 8)
+                    });
+                }
+            };
+
+            Action<bool> loadScan = (fresh) =>
+            {
+                if (scanning) return;
+                scanning = true;
+                bScan.IsEnabled = false;
+                bScan.Content = fresh ? "扫描中..." : "读取中...";
+                if (fresh)
+                {
+                    tSummary.Text = "正在隔离沙箱 (:30819) 中扫描美区候选节点（约 15–25 秒，不影响当前代理）...";
+                    tSummary.Foreground = BrushHex("#93C5FD");
+                }
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Dictionary<string, object> res = null;
+                    try { res = RunPythonJson(fresh ? "--scan-us-pool" : "--get-us-pool-scan", fresh ? 90000 : 8000); }
+                    catch (Exception ex) { res = new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } }; }
+                    dlg.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        scanning = false;
+                        bScan.IsEnabled = true;
+                        bScan.Content = "扫描美区池";
+                        if (res != null && GetBool(res, "ok", false))
+                        {
+                            lastPayload = res;
+                            if (fresh)
+                            {
+                                tSummary.Text = "扫描完成 · 已按「加州住宅/原生 > 其他美区纯净 > 机房备选」排序";
+                                tSummary.Foreground = BrushHex("#34D399");
+                            }
+                            renderRows();
+                        }
+                        else
+                        {
+                            string err = GetStr(res, "error", "扫描失败");
+                            tSummary.Text = "扫描异常：" + err;
+                            tSummary.Foreground = BrushHex("#F87171");
+                        }
+                    }));
+                });
+            };
+
+            bAll.Click += (s, e) => { currentFilter = "all"; renderRows(); };
+            bCa.Click += (s, e) => { currentFilter = "ca"; renderRows(); };
+            bResi.Click += (s, e) => { currentFilter = "resi"; renderRows(); };
+            bScan.Click += (s, e) => loadScan(true);
+            bAutoBest.Click += (s, e) =>
+            {
+                if (lastPayload != null) applyAnchor(GetStr(lastPayload, "recommended_id", ""), GetStr(lastPayload, "recommended_name", ""));
+            };
+            bClose.Click += (s, e) => dlg.Close();
+
+            dlg.Content = root;
+            dlg.ContentRendered += (s, e) => loadScan(false);
+            dlg.ShowDialog();
+        }
+
         private static void OpenNetworkBlackboxModal()
         {
             Window dlg = new Window
             {
-                Title = "📜 NENEXU 全链路网络断连与自动修复黑匣子日志",
+                Title = "网络断连与自愈日志",
                 Width = 860,
                 Height = 560,
                 Owner = win.IsVisible ? win : null,
                 WindowStartupLocation = win.IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
-                Background = BrushHex("#0B1120"),
-                Foreground = BrushHex("#F8FAFC"),
-                FontFamily = new FontFamily("Microsoft YaHei UI")
+                Background = BrushHex("#0C0C0E"),
+                Foreground = BrushHex("#FAFAFA"),
+                FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI")
             };
-            Grid root = new Grid { Margin = new Thickness(18) };
+            Grid root = new Grid { Margin = new Thickness(20) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             TextBlock hdr = new TextBlock
             {
-                Text = "断网前状态快照 → 故障/切换触发原因 → 恢复后自愈验真回执（自动保留最近 500 条持久化记录）",
+                Text = "断网前快照、异常触发原因与恢复后验真记录（保留最近 500 条）",
                 FontSize = 12.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = BrushHex("#38BDF8"),
+                FontWeight = FontWeights.Medium,
+                Foreground = BrushHex("#A1A1AA"),
                 Margin = new Thickness(0, 0, 0, 10)
             };
             Grid.SetRow(hdr, 0);
@@ -1818,26 +2261,26 @@ namespace NenexuWpfDashboard
                 IsReadOnly = true,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Background = BrushHex("#070B14"),
-                Foreground = BrushHex("#E2E8F0"),
-                BorderBrush = BrushHex("#263348"),
+                Background = BrushHex("#151518"),
+                Foreground = BrushHex("#E4E4E7"),
+                BorderBrush = BrushHex("#242429"),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(12),
                 FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
                 FontSize = 12,
-                Text = "正在读取本地黑匣子日志..."
+                Text = "正在读取本地日志..."
             };
             Grid.SetRow(box, 1);
             root.Children.Add(box);
 
             StackPanel bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-            Button bReload = new Button { Content = "🔄 刷新日志", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 10, 0), Background = BrushHex("#0284C7"), Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.Bold, Cursor = System.Windows.Input.Cursors.Hand };
-            Button bCopy = new Button { Content = "📋 复制全部日志", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 10, 0), Background = BrushHex("#059669"), Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.Bold, Cursor = System.Windows.Input.Cursors.Hand };
-            Button bClose = new Button { Content = "关闭", Padding = new Thickness(16, 7, 16, 7), Background = BrushHex("#1E293B"), Foreground = Brushes.White, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand };
+            Button bReload = new Button { Content = "刷新日志", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0), Background = BrushHex("#3B82F6"), Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.SemiBold, Cursor = System.Windows.Input.Cursors.Hand };
+            Button bCopy = new Button { Content = "复制全部", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0), Background = BrushHex("#1E1E22"), BorderBrush = BrushHex("#2C2C32"), BorderThickness = new Thickness(1), Foreground = BrushHex("#FAFAFA"), FontWeight = FontWeights.SemiBold, Cursor = System.Windows.Input.Cursors.Hand };
+            Button bClose = new Button { Content = "关闭", Padding = new Thickness(16, 7, 16, 7), Background = BrushHex("#151518"), BorderBrush = BrushHex("#27272C"), BorderThickness = new Thickness(1), Foreground = BrushHex("#D4D4D8"), Cursor = System.Windows.Input.Cursors.Hand };
 
             Action loadLogs = () =>
             {
-                box.Text = "正在读取最新黑匣子记录...";
+                box.Text = "正在读取最新日志...";
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     Dictionary<string, object> logs = null;
@@ -1847,7 +2290,7 @@ namespace NenexuWpfDashboard
                 });
             };
             bReload.Click += (s, e) => loadLogs();
-            bCopy.Click += (s, e) => { try { Clipboard.SetText(box.Text ?? ""); MessageBox.Show(dlg, "已复制全部网络黑匣子日志到剪贴板。", "复制成功", MessageBoxButton.OK, MessageBoxImage.Information); } catch { } };
+            bCopy.Click += (s, e) => { try { Clipboard.SetText(box.Text ?? ""); MessageBox.Show(dlg, "已复制全部网络日志到剪贴板。", "复制成功", MessageBoxButton.OK, MessageBoxImage.Information); } catch { } };
             bClose.Click += (s, e) => dlg.Close();
             bar.Children.Add(bReload);
             bar.Children.Add(bCopy);
@@ -1866,22 +2309,24 @@ namespace NenexuWpfDashboard
             {
                 if (paused)
                 {
-                    btnPauseGuard.Content = "▶ 恢复守护";
-                    btnPauseGuard.Foreground = BrushHex("#FCD34D");
-                    btnPauseGuard.BorderBrush = BrushHex("#F59E0B");
+                    btnPauseGuard.Content = "恢复守护";
+                    btnPauseGuard.Background = BrushHex("#261E10");
+                    btnPauseGuard.Foreground = BrushHex("#FBBF24");
+                    btnPauseGuard.BorderBrush = BrushHex("#4A3718");
                     btnPauseGuard.ToolTip = "当前已暂停后台接管，点击恢复自动锁 IP 与防漏巡检";
                 }
                 else
                 {
-                    btnPauseGuard.Content = "⏸ 暂停接管";
-                    btnPauseGuard.Foreground = BrushHex("#CBD5E1");
-                    btnPauseGuard.BorderBrush = BrushHex("#334155");
+                    btnPauseGuard.Content = "暂停接管";
+                    btnPauseGuard.Background = BrushHex("#151518");
+                    btnPauseGuard.Foreground = BrushHex("#D4D4D8");
+                    btnPauseGuard.BorderBrush = BrushHex("#27272C");
                     btnPauseGuard.ToolTip = "暂停后台自动锁定策略组与系统代理，方便手动在 Clash 中切线或开全局";
                 }
             }
             if (trayPauseItem != null)
             {
-                trayPauseItem.Text = paused ? "▶ 恢复后台守护" : "⏸ 暂停后台接管 (允许手动切线)";
+                trayPauseItem.Text = paused ? "恢复后台守护" : "暂停后台接管 (允许手动切线)";
             }
         }
 
@@ -2200,13 +2645,13 @@ namespace NenexuWpfDashboard
                 {
                     trafficFillPoly = new Shapes.Polygon
                     {
-                        Fill = new SolidColorBrush(Color.FromArgb(46, 56, 189, 248)),
+                        Fill = new SolidColorBrush(Color.FromArgb(32, 59, 130, 246)),
                         IsHitTestVisible = false
                     };
                     trafficStrokeLine = new Shapes.Polyline
                     {
-                        Stroke = BrushHex("#38BDF8"),
-                        StrokeThickness = 1.8,
+                        Stroke = BrushHex("#3B82F6"),
+                        StrokeThickness = 1.6,
                         StrokeLineJoin = PenLineJoin.Round,
                         IsHitTestVisible = false
                     };
@@ -2222,6 +2667,7 @@ namespace NenexuWpfDashboard
                 txtDailyCurrent = (TextBlock)win.FindName("TxtDailyCurrent");
                 txtDailyHint = (TextBlock)win.FindName("TxtDailyHint");
                 cmbDailyNodes = (ComboBox)win.FindName("CmbDailyNodes");
+                btnScanPool = (Button)win.FindName("BtnScanPool");
                 btnSwitchDaily = (Button)win.FindName("BtnSwitchDaily");
                 txtFooterStatus = (TextBlock)win.FindName("TxtFooterStatus");
                 listDaily = (StackPanel)win.FindName("ListDaily");
@@ -2237,7 +2683,7 @@ namespace NenexuWpfDashboard
                 btnRepair = (Button)win.FindName("BtnRepair");
 
                 txtTitle.Text = "NENEXU 流量管家 v" + AppVersion;
-                win.Title = "NENEXU 流量管家 v" + AppVersion + " · 美区防漂移与双线容灾看板 (Ctrl+Alt+Q)";
+                win.Title = "NENEXU 流量管家 v" + AppVersion + " (Ctrl+Alt+Q)";
 
                 try
                 {
@@ -2254,6 +2700,7 @@ namespace NenexuWpfDashboard
                     TriggerRefresh(true);
                     if (triggerOtaCheck != null) triggerOtaCheck();
                 };
+                if (btnScanPool != null) btnScanPool.Click += (s, e) => OpenUsPoolScannerModal();
                 btnSwitchDaily.Click += (s, e) => SwitchDailyNodeSelected();
                 btnDouyin.Click += (s, e) => ToggleDouyinRegion();
                 btnOnceHuman.Click += (s, e) => ToggleOnceHumanRegion();
@@ -2303,8 +2750,8 @@ namespace NenexuWpfDashboard
                     if (repairRunning) return;
                     repairRunning = true;
                     btnRepair.IsEnabled = false;
-                    btnRepair.Content = "🛠️ 修复中...";
-                    txtSub.Text = "正在执行全链路深度自检修复（Clash + 美区池 + 防横跳分流 + Meta TUN + 真实出口验真）...";
+                    btnRepair.Content = "修复中...";
+                    txtSub.Text = "正在执行全链路自检修复（Clash + 美区池 + 分流规则 + Meta TUN + 真实出口验真）...";
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
                         Dictionary<string, object> repRes = null;
@@ -2317,12 +2764,12 @@ namespace NenexuWpfDashboard
                         {
                             repairRunning = false;
                             btnRepair.IsEnabled = true;
-                            btnRepair.Content = "🛠️ 一键自检修复";
+                            btnRepair.Content = "自检修复";
                             TriggerRefresh(true);
                             if (repRes != null && repRes.ContainsKey("summary"))
                             {
                                 string sumTxt = GetStr(repRes, "summary", "");
-                                MessageBox.Show(win, sumTxt + "\n\n（本次修复前/修复后完整快照已写入『📜 断连日志』）", "NENEXU 全链路自检修复完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                                MessageBox.Show(win, sumTxt + "\n\n（本次修复前后快照已写入「断连日志」）", "NENEXU 自检修复完成", MessageBoxButton.OK, MessageBoxImage.Information);
                             }
                         }));
                     });
@@ -2371,7 +2818,7 @@ namespace NenexuWpfDashboard
                             if (btnOtaUpdate == null) return;
                             if (st.StagedReady && !string.IsNullOrEmpty(st.LatestVersion))
                             {
-                                btnOtaUpdate.Content = "🔄 重启更新 v" + st.LatestVersion;
+                                btnOtaUpdate.Content = "重启更新 v" + st.LatestVersion;
                                 btnOtaUpdate.ToolTip = string.IsNullOrEmpty(st.LatestNotes)
                                     ? ("新版 v" + st.LatestVersion + " 已验签预下载，点击 3 秒原子覆盖更新")
                                     : st.LatestNotes;
@@ -2388,11 +2835,11 @@ namespace NenexuWpfDashboard
                 btnOtaUpdate.Click += (s, e) =>
                 {
                     btnOtaUpdate.IsEnabled = false;
-                    btnOtaUpdate.Content = "⏳ 正在原子更新...";
+                    btnOtaUpdate.Content = "正在更新...";
                     if (!otaUpdater.LaunchAtomicSwapAndExit(() => { allowRealClose = true; win.Close(); }))
                     {
                         btnOtaUpdate.IsEnabled = true;
-                        btnOtaUpdate.Content = "🔄 重启更新";
+                        btnOtaUpdate.Content = "重启更新";
                         MessageBox.Show(win, "更新包尚未就绪或校验未通过，请稍后重试。", "覆盖更新", MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
                 };

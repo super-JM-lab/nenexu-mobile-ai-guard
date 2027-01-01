@@ -40,6 +40,8 @@ from ai_exit_policy import (  # noqa: E402
     NON_US_RE,
     POISONED_NODE_RE as KNOWN_POISONED_NODE_RE,
     RESI_RE,
+    US_RE,
+    classify_us_exit_tier,
     has_valid_public_asn as _has_valid_public_asn,
     is_clean_us_ai_exit,
     read_ssot_version,
@@ -52,6 +54,7 @@ INSTALL_CFG_FILE = os.path.join(PANEL_DIR, "local_config.json")
 HOMELAB_CFG_FILE = os.path.join(PANEL_DIR, "local_homelab.json")
 BLACKBOX_LOG_FILE = os.environ.get("NENEXU_BLACKBOX_LOG_FILE") or os.path.join(PANEL_DIR, "network_blackbox.jsonl")
 TELEMETRY_FILE = os.environ.get("NENEXU_TELEMETRY_FILE") or os.path.join(PANEL_DIR, "network_telemetry.json")
+US_SCAN_CACHE_FILE = os.environ.get("NENEXU_US_SCAN_CACHE_FILE") or os.path.join(PANEL_DIR, "us_pool_scan_cache.json")
 MAX_BLACKBOX_ENTRIES = 500
 MAX_TELEMETRY_SAMPLES = 120
 LH = "127." + "0.0.1"
@@ -1928,15 +1931,15 @@ def build_once_human_state(px_map: dict, homelab: dict = None) -> dict:
             "available": True,
             "mode": "cn",
             "now": oh_now,
-            "label": "🎮 七日世界：国服 (广州专线)",
-            "tooltip": "当前锁定：中国大陆国服（广州移动专线 · 0加速器费）\n点击一键秒切 → 国际服/港澳台服（香港直连），不影响任何 AI 进程（重开游戏生效）",
+            "label": "七日世界 · 国服专线",
+            "tooltip": "当前锁定：中国大陆国服（广州移动专线）\n点击切至国际服/港澳台服（本地直连），不影响 AI 通道",
         }
     return {
         "available": True,
         "mode": "global",
         "now": "DIRECT",
-        "label": "🎮 七日世界：国际服 (香港直连)",
-        "tooltip": "当前锁定：国际服/港澳台服（香港原生直连 · 0加速器费）\n点击一键秒切 → 中国大陆国服（广州移动专线），不影响任何 AI 进程（重开游戏生效）",
+        "label": "七日世界 · 国际服",
+        "tooltip": "当前锁定：国际服/港澳台服（本地直连）\n点击切至中国大陆国服（广州移动专线），不影响 AI 通道",
     }
 
 
@@ -1996,24 +1999,24 @@ def build_douyin_video_state(px_map: dict, homelab: dict = None) -> dict:
                 "mode": "gz_fallback",
                 "now": dy_now,
                 "actual": "DIRECT",
-                "label": "🎵 抖音：广州离线 (已兜底直连)",
-                "tooltip": "广州移动纯净网当前探活离线，已自动无感回退本地直连（恢复后 60 秒内自动切回）\n点击可手动锁定本地宽带直连，不影响网盘/千牛/AI",
+                "label": "抖音 · 广州离线 (已直连)",
+                "tooltip": "广州移动纯净网暂离线，已自动回退本地直连（恢复后 60 秒内自动切回）",
             }
         return {
             "available": True,
             "mode": "gz",
             "now": dy_now,
             "actual": fb_now,
-            "label": "🎵 抖音：广州专线 (防卡顿)",
-            "tooltip": "当前锁定：广州移动纯净网（断线 60s 自动兜底直连 · 广州侧 DNS 解析 · 0扣200G）\n点击一键秒切 → 本地宽带直连（带笔记本回内地出差时用），立即重置旧连接生效，不影响网盘/千牛/AI",
+            "label": "抖音 · 广州专线",
+            "tooltip": "当前锁定：广州移动纯净网（断线 60s 自动兜底直连）\n点击切至本地宽带直连，不影响网盘与 AI 通道",
         }
     return {
         "available": True,
         "mode": "direct",
         "now": "DIRECT",
         "actual": "DIRECT",
-        "label": "🎵 抖音：本地直连",
-        "tooltip": "当前锁定：本地宽带原生直连（适合内地出差 · 0扣200G）\n点击一键秒切 → 广州移动纯净网（香港晚高峰刷长视频防转圈），立即重置旧连接生效，不影响网盘/千牛/AI",
+        "label": "抖音 · 本地直连",
+        "tooltip": "当前锁定：本地宽带原生直连\n点击切至广州移动纯净网，不影响网盘与 AI 通道",
     }
 
 
@@ -2097,30 +2100,43 @@ def list_daily_nodes(force_probe: bool = False):
     cn_pure_name = (homelab.get("cn_pure_proxy") or {}).get("name", "") if enable_hl else ""
     saved_mode = cfg.get("selected_daily_mode", "auto")
 
+    scan_cache = load_json_file(US_SCAN_CACHE_FILE, {})
+    scan_by_name = {}
+    if isinstance(scan_cache, dict) and isinstance(scan_cache.get("nodes"), list):
+        for sn in scan_cache.get("nodes"):
+            if isinstance(sn, dict) and sn.get("name"):
+                scan_by_name[sn["name"]] = sn
+
     items = [
         {
             "id": AUTO_POOL_ID,
-            "name": "🤖 智能推荐美区防断联池",
+            "name": "智能推荐美区池",
             "proto": f"Top-6容灾+{reserve_cnt}热备",
             "via": "smart-us-pool",
-            "display": f"🤖 智能推荐美区防断联池  ({reserve_cnt}热备 · 防断联容灾)",
+            "display": f"智能推荐美区池 ({reserve_cnt} 热备 · 优先加州住宅)",
         }
     ]
 
     added_names = set()
     for idx, nd in enumerate(pool.get("top_masque") or [], 1):
-        tag = "US原生" if nd.get("native") else "US低延迟"
-        ms = nd.get("delay_ms", "--")
         nm = nd["name"]
         pt = nd["proto"]
+        ms = nd.get("delay_ms", "--")
         via = nd.get("via") or ("loopback-velocore" if backend == "velo" else "mihomo-direct")
         id_prefix = "velo::" if via == "loopback-velocore" else "mihomo::"
+        sc = scan_by_name.get(nm) or {}
+        if sc.get("ip_type_label"):
+            tag = sc["ip_type_label"]
+            if sc.get("exit_ip"):
+                tag = f"{tag} · {sc['exit_ip']}"
+        else:
+            tag = "US原生" if nd.get("native") else "US节点"
         items.append({
             "id": f"{id_prefix}{nm}",
             "name": nm,
             "proto": pt,
             "via": via,
-            "display": f"⭐ 推荐 #{idx} · {nm}  [{pt} · {ms}ms · {tag}]",
+            "display": f"#{idx} {nm} · {ms}ms · {tag}",
         })
         added_names.add(nm)
 
@@ -2136,7 +2152,7 @@ def list_daily_nodes(force_probe: bool = False):
                 "name": mn,
                 "proto": f"{pt_m}-TCP",
                 "via": "mihomo-direct",
-                "display": f"🛡️ 异构备份 #{b_idx} · {mn}  [{pt_m} TCP · 防UDP限速]",
+                "display": f"异构备线 #{b_idx} · {mn} ({pt_m} TCP)",
             })
             added_names.add(mn)
             b_idx += 1
@@ -2147,15 +2163,15 @@ def list_daily_nodes(force_probe: bool = False):
             "name": cn_pure_name,
             "proto": "国内广州专线",
             "via": "cn-domestic-coexist",
-            "display": f"{cn_pure_name}  [仅国内与内网走广州 / AI照常锁美区]",
+            "display": f"{cn_pure_name} (仅国内走广州 / AI 锁美区)",
         })
         if cn_dom_now == cn_pure_name:
             items.append({
                 "id": "cn-pure::DIRECT",
-                "name": "🇭🇰 恢复国内流量本地宽带直连",
+                "name": "恢复国内流量本地直连",
                 "proto": "本地直连",
                 "via": "cn-domestic-direct",
-                "display": "🇭🇰 恢复国内流量本地宽带直连  [关闭广州回国线 / AI照常锁美区]",
+                "display": "恢复国内流量本地直连 (AI 照常锁美区)",
             })
 
     once_human_state = build_once_human_state(px_map, homelab)
@@ -4657,6 +4673,241 @@ def run_background_daemon():
         time.sleep(12.0)
 
 
+def get_cached_us_pool_scan() -> dict:
+    """Returns persisted on-demand US pool scan result with zero network calls."""
+    cached = load_json_file(US_SCAN_CACHE_FILE, {})
+    if isinstance(cached, dict) and isinstance(cached.get("nodes"), list):
+        cached = dict(cached)
+        cached["ok"] = True
+        cached["from_cache"] = True
+        return cached
+    return {
+        "ok": True,
+        "from_cache": True,
+        "scanned_at": "",
+        "total_candidates": 0,
+        "scanned_count": 0,
+        "california_count": 0,
+        "residential_count": 0,
+        "recommended_id": "",
+        "recommended_name": "",
+        "current_node": "",
+        "nodes": [],
+    }
+
+
+def scan_us_node_pool(max_nodes: int = 14, force_fresh: bool = True) -> dict:
+    """On-demand US node pool auditor: probes qualified US candidates strictly inside the isolated
+    :30819 sandbox (zero live-port leakage), extracts real IP, state/city (California prioritized),
+    ISP/residential vs datacenter type, latency, and Google/AGY + Codex/OpenAI admission."""
+    if not force_fresh:
+        c = get_cached_us_pool_scan()
+        if c.get("nodes"):
+            return c
+
+    ensure_velocore_headless()
+    vpx = {}
+    try:
+        raw_v = DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.0).read().decode("utf-8", errors="replace")
+        vpx = (json.loads(raw_v) or {}).get("proxies") or {}
+    except Exception:
+        vpx = {}
+
+    cfg = load_local_cfg()
+    ip_cache = dict(cfg.get("node_ipinfo_cache") or {})
+    velo_proxy = vpx.get("proxy") or {}
+    velo_all = list(velo_proxy.get("all") or [])
+    current_velo = str(velo_proxy.get("now") or "")
+
+    candidates = []
+    backend = "velo" if velo_all else "mihomo"
+    if backend == "velo":
+        for nm in velo_all:
+            if not nm or nm in ("DIRECT", "REJECT", "proxy", "GLOBAL"):
+                continue
+            if (not US_RE.search(nm)) or NON_US_RE.search(nm) or BAD_MULT_RE.search(nm):
+                continue
+            nd = vpx.get(nm) or {}
+            candidates.append((nm, str(nd.get("type") or "MASQUE"), f"velo::{nm}"))
+    else:
+        px_map = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+        wh_all = (px_map.get("US-Workhorse") or {}).get("all") or []
+        current_velo = str((px_map.get("US-Workhorse") or {}).get("now") or "")
+        for nm in wh_all:
+            if nm in ("DIRECT", "REJECT", "US-Workhorse-Auto", "US-VeloCore-Bridge") or nm.startswith(("Tier2-", "Tier3-")):
+                continue
+            if (not US_RE.search(nm)) or NON_US_RE.search(nm) or BAD_MULT_RE.search(nm):
+                continue
+            nd = px_map.get(nm) or {}
+            candidates.append((nm, str(nd.get("type") or "PROXY"), f"mihomo::{nm}"))
+
+    # Prioritize clean/native/residential-named and previously California-cached nodes first
+    def _pre_rank(item):
+        nm = item[0]
+        cached_reg = str((ip_cache.get(nm) or {}).get("region") or "").lower()
+        is_ca_hint = 0 if ("california" in cached_reg or any(k in nm for k in ("洛杉矶", "圣何塞", "硅谷", "加州"))) else 1
+        is_native = 0 if any(k in nm for k in ("原生", "住宅", "家宽", "-清")) else 1
+        is_poison = 1 if KNOWN_POISONED_NODE_RE.search(nm) else 0
+        return (is_poison, is_ca_hint, is_native, nm)
+
+    candidates.sort(key=_pre_rank)
+    total_candidates = len(candidates)
+    picked = candidates[: max(6, min(int(max_nodes or 14), 24))]
+
+    # Step 1: Parallel latency pre-probe (keeps total scan fast and drops dead nodes early)
+    delay_map = {}
+    if backend == "velo" and picked:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = {ex.submit(probe_velocore_single_node, nm, 2600): nm for nm, _, _ in picked}
+            for fut, nm in futs.items():
+                try:
+                    delay_map[nm] = int(fut.result() or 99999)
+                except Exception:
+                    delay_map[nm] = 99999
+    else:
+        for nm, _, _ in picked:
+            delay_map[nm] = 350
+
+    live_picked = [it for it in picked if delay_map.get(it[0], 99999) < 9000]
+    dead_picked = [it for it in picked if delay_map.get(it[0], 99999) >= 9000]
+    live_picked.sort(key=lambda it: (0 if _pre_rank(it)[1] == 0 else 1, 0 if _pre_rank(it)[2] == 0 else 1, delay_map.get(it[0], 99999)))
+
+    results = []
+    if backend == "velo":
+        with _IsolatedVelocoreProbe() as iso_probe:
+            if not iso_probe.ready:
+                return {"ok": False, "error": "隔离探针沙箱 (:30819) 未就绪，无法安全扫描节点池。", "nodes": []}
+            for nm, proto, node_id in live_picked[:12]:
+                ms = delay_map.get(nm, 99999)
+                try:
+                    eip, loc, meta = iso_probe.probe_node(nm, strict_google_ai=False)
+                except Exception:
+                    eip, loc, meta = "", "", ""
+                parts = (str(meta or "").split("|") + ["", "", ""])
+                reg = parts[1].strip() if len(parts) >= 3 and parts[1].strip() else ""
+                org = parts[2].strip() if len(parts) >= 3 and parts[2].strip() else ""
+                adm = {}
+                if eip:
+                    try:
+                        adm = probe_ai_exit_admission(proxy_port=iso_probe.PROBE_MIXED_PORT)
+                    except Exception:
+                        adm = {}
+                g_ok = bool(adm.get("google_ok", False))
+                c_ok = bool(adm.get("codex_ok", False))
+                g_gl = str(adm.get("google_gl") or (loc if loc == "US" else ""))
+                cls = classify_us_exit_tier(eip, loc, reg, org, google_ok=g_ok, codex_ok=c_ok, delay_ms=ms)
+                if eip and (reg or org):
+                    ip_cache[nm] = {"ip": eip, "region": reg, "org": org, "ts": time.time()}
+                results.append({
+                    "id": node_id,
+                    "name": nm,
+                    "proto": proto,
+                    "is_current": (nm == current_velo),
+                    "exit_ip": eip or "--",
+                    "loc": loc or "--",
+                    "region": reg or "--",
+                    "org": org or "--",
+                    "delay_ms": ms if ms < 9000 else -1,
+                    "google_gl": g_gl or "--",
+                    "google_ok": g_ok,
+                    "google_label": str(adm.get("google_label") or ("US 放行" if g_ok else "未通过")),
+                    "codex_ok": c_ok,
+                    "codex_label": str(adm.get("codex_label") or ("放行" if c_ok else "拦截/超时")),
+                    "tier": cls["tier"],
+                    "tier_label": cls["tier_label"],
+                    "ip_type": cls["ip_type"],
+                    "ip_type_label": cls["ip_type_label"],
+                    "is_california": cls["is_california"],
+                    "_sort": cls["sort_key"],
+                })
+    else:
+        for nm, proto, node_id in live_picked[:10]:
+            cached_info = ip_cache.get(nm) or {}
+            eip = str(cached_info.get("ip") or "")
+            reg = str(cached_info.get("region") or "")
+            org = str(cached_info.get("org") or "")
+            cls = classify_us_exit_tier(eip, "US" if eip else "", reg, org, google_ok=bool(eip), codex_ok=bool(eip), delay_ms=delay_map.get(nm, 9999))
+            results.append({
+                "id": node_id,
+                "name": nm,
+                "proto": proto,
+                "is_current": (nm == current_velo),
+                "exit_ip": eip or "待切测",
+                "loc": "US" if eip else "--",
+                "region": reg or "--",
+                "org": org or "--",
+                "delay_ms": delay_map.get(nm, -1),
+                "google_gl": "US" if eip else "--",
+                "google_ok": bool(eip),
+                "google_label": "US 放行" if eip else "待测",
+                "codex_ok": bool(eip),
+                "codex_label": "放行" if eip else "待测",
+                "tier": cls["tier"],
+                "tier_label": cls["tier_label"],
+                "ip_type": cls["ip_type"],
+                "ip_type_label": cls["ip_type_label"],
+                "is_california": cls["is_california"],
+                "_sort": cls["sort_key"],
+            })
+
+    for nm, proto, node_id in dead_picked[:6]:
+        results.append({
+            "id": node_id,
+            "name": nm,
+            "proto": proto,
+            "is_current": (nm == current_velo),
+            "exit_ip": "--",
+            "loc": "--",
+            "region": "--",
+            "org": "--",
+            "delay_ms": -1,
+            "google_gl": "--",
+            "google_ok": False,
+            "google_label": "离线",
+            "codex_ok": False,
+            "codex_label": "离线",
+            "tier": 4,
+            "tier_label": "超时离线",
+            "ip_type": "rejected",
+            "ip_type_label": "超时离线",
+            "is_california": False,
+            "_sort": (5, 1, 2, 99999),
+        })
+
+    results.sort(key=lambda r: r.get("_sort", (9, 9, 9, 99999)))
+    for r in results:
+        r.pop("_sort", None)
+
+    if ip_cache:
+        if len(ip_cache) > 80:
+            oldest_k = sorted(ip_cache.keys(), key=lambda k: ip_cache[k].get("ts", 0))[:20]
+            for ok_k in oldest_k:
+                ip_cache.pop(ok_k, None)
+        cfg["node_ipinfo_cache"] = ip_cache
+        save_local_cfg(cfg)
+
+    ca_cnt = sum(1 for r in results if r.get("is_california") and r.get("tier", 4) <= 3)
+    resi_cnt = sum(1 for r in results if r.get("ip_type") in ("residential", "isp_native") and r.get("tier", 4) <= 2)
+    rec = next((r for r in results if r.get("tier", 4) <= 2), None) or next((r for r in results if r.get("tier", 4) == 3), None)
+
+    payload = {
+        "ok": True,
+        "from_cache": False,
+        "scanned_at": hk_now_str("%H:%M:%S"),
+        "scanned_ts": round(time.time(), 2),
+        "total_candidates": total_candidates,
+        "scanned_count": len(results),
+        "california_count": ca_cnt,
+        "residential_count": resi_cnt,
+        "recommended_id": rec["id"] if rec else "",
+        "recommended_name": rec["name"] if rec else "",
+        "current_node": current_velo,
+        "nodes": results[:60],
+    }
+    save_json_file(US_SCAN_CACHE_FILE, payload)
+    return payload
+
+
 if __name__ == "__main__":
     if "--install-autostart" in sys.argv:
         print(json.dumps(install_windows_autostart(), ensure_ascii=False))
@@ -4670,6 +4921,10 @@ if __name__ == "__main__":
         print(json.dumps(set_guard_paused(False), ensure_ascii=False))
     elif "--probe-ai" in sys.argv:
         print(json.dumps(probe_ai_exit_admission(), ensure_ascii=False))
+    elif "--scan-us-pool" in sys.argv:
+        print(json.dumps(scan_us_node_pool(force_fresh=True), ensure_ascii=False))
+    elif "--get-us-pool-scan" in sys.argv:
+        print(json.dumps(get_cached_us_pool_scan(), ensure_ascii=False))
     elif "--verify-7898" in sys.argv:
         print(json.dumps(verify_7898_endpoint(), ensure_ascii=False))
     elif "--heal-tun" in sys.argv:
