@@ -12,7 +12,9 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -165,6 +167,26 @@ namespace NenexuWpfDashboard
         private static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private static void EnableDarkTitleBar(Window target)
+        {
+            if (target == null) return;
+            target.SourceInitialized += (s, e) =>
+            {
+                try
+                {
+                    IntPtr hwnd = new WindowInteropHelper(target).Handle;
+                    if (hwnd == IntPtr.Zero) return;
+                    int dark = 1;
+                    DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                    int captionColor = 0x00151515;
+                    DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+                }
+                catch { }
+            };
+        }
 
         private const string XamlUi = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
@@ -1322,6 +1344,7 @@ namespace NenexuWpfDashboard
             {
                 txtTitle.Text = "NENEXU 流量管家 v" + AppVersion;
                 win.Title = "NENEXU 流量管家 v" + AppVersion + " (Ctrl+Alt+Q)";
+                EnableDarkTitleBar(win);
                 badgeMode.Background = BrushHex("#182234");
                 badgeMode.BorderBrush = BrushHex("#263854");
                 txtBadgeMode.Text = "美区双线热备";
@@ -1806,9 +1829,9 @@ namespace NenexuWpfDashboard
             Window dlg = new Window
             {
                 Title = "美区节点池体检与选线",
-                Width = 960,
+                Width = 980,
                 Height = 620,
-                MinWidth = 820,
+                MinWidth = 840,
                 MinHeight = 520,
                 Owner = win.IsVisible ? win : null,
                 WindowStartupLocation = win.IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
@@ -1816,6 +1839,13 @@ namespace NenexuWpfDashboard
                 Foreground = BrushHex("#FAFAFA"),
                 FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI")
             };
+            EnableDarkTitleBar(dlg);
+            Style primaryBtnStyle = win.TryFindResource("PrimaryBtn") as Style;
+            Style roundedBtnStyle = win.TryFindResource("RoundedBtn") as Style;
+            Style ghostBtnStyle = win.TryFindResource("GhostBtn") as Style;
+            Style scrollStyle = win.TryFindResource(typeof(ScrollBar)) as Style;
+            if (scrollStyle != null) dlg.Resources.Add(typeof(ScrollBar), scrollStyle);
+
             Grid root = new Grid { Margin = new Thickness(20) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -1838,15 +1868,10 @@ namespace NenexuWpfDashboard
 
             Button bScan = new Button
             {
+                Style = primaryBtnStyle,
                 Content = "扫描美区池",
                 Padding = new Thickness(16, 8, 16, 8),
-                Background = BrushHex("#3B82F6"),
-                Foreground = Brushes.White,
-                BorderThickness = new Thickness(0),
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-                Cursor = System.Windows.Input.Cursors.Hand
+                VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(bScan, 1);
             topBar.Children.Add(bScan);
@@ -1860,9 +1885,9 @@ namespace NenexuWpfDashboard
 
             StackPanel tabRow = new StackPanel { Orientation = Orientation.Horizontal };
             string currentFilter = "all";
-            Button bAll = new Button { Content = "全部节点", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12, Cursor = System.Windows.Input.Cursors.Hand, BorderThickness = new Thickness(1) };
-            Button bCa = new Button { Content = "仅看加州", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12, Cursor = System.Windows.Input.Cursors.Hand, BorderThickness = new Thickness(1) };
-            Button bResi = new Button { Content = "仅看住宅/原生", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12, Cursor = System.Windows.Input.Cursors.Hand, BorderThickness = new Thickness(1) };
+            Button bAll = new Button { Style = ghostBtnStyle, Content = "全部节点", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12 };
+            Button bCa = new Button { Style = ghostBtnStyle, Content = "仅看加州", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12 };
+            Button bResi = new Button { Style = ghostBtnStyle, Content = "仅看住宅/原生", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), FontSize = 12 };
             tabRow.Children.Add(bAll);
             tabRow.Children.Add(bCa);
             tabRow.Children.Add(bResi);
@@ -1882,15 +1907,15 @@ namespace NenexuWpfDashboard
             tableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             tableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            Border hdrRow = new Border { BorderBrush = BrushHex("#242429"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 0, 12, 8), Margin = new Thickness(0, 0, 0, 4) };
+            Border hdrRow = new Border { BorderBrush = BrushHex("#242429"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(6, 0, 12, 8), Margin = new Thickness(0, 0, 0, 4) };
             Grid hg = new Grid();
-            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.45, GridUnitType.Star) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
             hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
-            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
-            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
             hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(126) });
-            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
+            hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
             string[] hdrs = new string[] { "节点名称", "真实出口 IP", "州 / 地区", "类型与 ISP", "延迟", "AI 准入", "操作" };
             for (int i = 0; i < hdrs.Length; i++)
             {
@@ -1899,6 +1924,7 @@ namespace NenexuWpfDashboard
                     Text = hdrs[i],
                     FontSize = 11.5,
                     Foreground = BrushHex("#71717A"),
+                    Margin = (i == 5) ? new Thickness(14, 0, 0, 0) : new Thickness(0),
                     HorizontalAlignment = (i == 4 || i == 6) ? HorizontalAlignment.Right : HorizontalAlignment.Left
                 };
                 Grid.SetColumn(ht, i);
@@ -1934,28 +1960,22 @@ namespace NenexuWpfDashboard
             StackPanel ftrBtns = new StackPanel { Orientation = Orientation.Horizontal };
             Button bAutoBest = new Button
             {
+                Style = roundedBtnStyle,
                 Content = "锁定最优加州住宅",
                 Padding = new Thickness(14, 7, 14, 7),
                 Margin = new Thickness(0, 0, 8, 0),
                 Background = BrushHex("#12261E"),
                 BorderBrush = BrushHex("#1E4435"),
-                BorderThickness = new Thickness(1),
                 Foreground = BrushHex("#34D399"),
                 FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                IsEnabled = false,
-                Cursor = System.Windows.Input.Cursors.Hand
+                IsEnabled = false
             };
             Button bClose = new Button
             {
+                Style = ghostBtnStyle,
                 Content = "关闭",
                 Padding = new Thickness(16, 7, 16, 7),
-                Background = BrushHex("#1E1E22"),
-                BorderBrush = BrushHex("#2C2C32"),
-                BorderThickness = new Thickness(1),
-                Foreground = BrushHex("#E4E4E7"),
-                FontSize = 12,
-                Cursor = System.Windows.Input.Cursors.Hand
+                FontSize = 12
             };
             ftrBtns.Children.Add(bAutoBest);
             ftrBtns.Children.Add(bClose);
@@ -2078,16 +2098,16 @@ namespace NenexuWpfDashboard
                         Background = isCur ? BrushHex("#1A1D24") : Brushes.Transparent,
                         BorderBrush = BrushHex("#202025"),
                         BorderThickness = new Thickness(0, 0, 0, 1),
-                        Padding = new Thickness(4, 9, 6, 9)
+                        Padding = new Thickness(6, 9, 6, 9)
                     };
                     Grid rg = new Grid();
-                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.45, GridUnitType.Star) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
                     rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
-                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
-                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
                     rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(126) });
-                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
 
                     StackPanel nameWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                     if (isCur)
@@ -2100,7 +2120,7 @@ namespace NenexuWpfDashboard
                     TextBlock cIp = new TextBlock { Text = eip, FontSize = 12, Foreground = BrushHex("#E4E4E7"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                     Typography.SetNumeralAlignment(cIp, FontNumeralAlignment.Tabular);
 
-                    TextBlock cReg = new TextBlock { Text = reg, FontSize = 12, Foreground = BrushHex(isCa ? "#34D399" : "#A1A1AA"), FontWeight = isCa ? FontWeights.Medium : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                    TextBlock cReg = new TextBlock { Text = reg, FontSize = 12, Foreground = BrushHex(isCa ? "#34D399" : "#A1A1AA"), FontWeight = isCa ? FontWeights.Medium : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = reg };
 
                     string orgShort = org.Length > 24 ? org.Substring(0, 24) + "..." : org;
                     TextBlock cType = new TextBlock
@@ -2130,32 +2150,64 @@ namespace NenexuWpfDashboard
                         FontSize = 11.5,
                         Foreground = BrushHex((gOk && cOk) ? "#34D399" : ((gOk || cOk) ? "#FBBF24" : "#F87171")),
                         VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(8, 0, 0, 0),
+                        Margin = new Thickness(14, 0, 0, 0),
                         TextTrimming = TextTrimming.CharacterEllipsis
                     };
 
-                    Button bPin = new Button
+                    UIElement actionEl;
+                    if (isCur)
                     {
-                        Content = isCur ? "当前" : "设为锚点",
-                        Padding = new Thickness(8, 4, 8, 4),
-                        FontSize = 11.5,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Background = BrushHex(isCur ? "#182234" : "#1E1E22"),
-                        BorderBrush = BrushHex(isCur ? "#263854" : "#2C2C32"),
-                        BorderThickness = new Thickness(1),
-                        Foreground = BrushHex(isCur ? "#93C5FD" : "#E4E4E7"),
-                        IsEnabled = (!isCur && tier <= 3),
-                        Cursor = System.Windows.Input.Cursors.Hand
-                    };
-                    string capId = nodeId;
-                    string capNm = nm;
-                    bPin.Click += (s, e) => applyAnchor(capId, capNm);
+                        actionEl = new Border
+                        {
+                            Background = BrushHex("#182234"),
+                            BorderBrush = BrushHex("#263854"),
+                            BorderThickness = new Thickness(1),
+                            CornerRadius = new CornerRadius(6),
+                            Padding = new Thickness(10, 4, 10, 4),
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Child = new TextBlock { Text = "当前使用", FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = BrushHex("#93C5FD") }
+                        };
+                    }
+                    else if (tier >= 4)
+                    {
+                        actionEl = new Border
+                        {
+                            Background = BrushHex("#1B1B1F"),
+                            BorderBrush = BrushHex("#27272D"),
+                            BorderThickness = new Thickness(1),
+                            CornerRadius = new CornerRadius(6),
+                            Padding = new Thickness(10, 4, 10, 4),
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            ToolTip = "该节点未通过地区或 ASN 安全校验，已禁止设为锚点",
+                            Child = new TextBlock { Text = "已排雷", FontSize = 11.5, Foreground = BrushHex("#71717A") }
+                        };
+                    }
+                    else
+                    {
+                        Button bPin = new Button
+                        {
+                            Style = ghostBtnStyle,
+                            Content = "设为锚点",
+                            Padding = new Thickness(10, 4, 10, 4),
+                            FontSize = 11.5,
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Background = BrushHex("#1E1E22"),
+                            BorderBrush = BrushHex("#2E2E36"),
+                            Foreground = BrushHex("#F4F4F5")
+                        };
+                        string capId = nodeId;
+                        string capNm = nm;
+                        bPin.Click += (s, e) => applyAnchor(capId, capNm);
+                        actionEl = bPin;
+                    }
 
                     Grid.SetColumn(nameWrap, 0); Grid.SetColumn(cIp, 1); Grid.SetColumn(cReg, 2);
-                    Grid.SetColumn(cType, 3); Grid.SetColumn(cMs, 4); Grid.SetColumn(cAdm, 5); Grid.SetColumn(bPin, 6);
+                    Grid.SetColumn(cType, 3); Grid.SetColumn(cMs, 4); Grid.SetColumn(cAdm, 5); Grid.SetColumn(actionEl, 6);
                     rg.Children.Add(nameWrap); rg.Children.Add(cIp); rg.Children.Add(cReg);
-                    rg.Children.Add(cType); rg.Children.Add(cMs); rg.Children.Add(cAdm); rg.Children.Add(bPin);
+                    rg.Children.Add(cType); rg.Children.Add(cMs); rg.Children.Add(cAdm); rg.Children.Add(actionEl);
                     rb.Child = rg;
                     rowsPanel.Children.Add(rb);
                 }
@@ -2240,6 +2292,12 @@ namespace NenexuWpfDashboard
                 Foreground = BrushHex("#FAFAFA"),
                 FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI")
             };
+            EnableDarkTitleBar(dlg);
+            Style logPrimaryStyle = win.TryFindResource("PrimaryBtn") as Style;
+            Style logRoundedStyle = win.TryFindResource("RoundedBtn") as Style;
+            Style logGhostStyle = win.TryFindResource("GhostBtn") as Style;
+            Style logScrollStyle = win.TryFindResource(typeof(ScrollBar)) as Style;
+            if (logScrollStyle != null) dlg.Resources.Add(typeof(ScrollBar), logScrollStyle);
             Grid root = new Grid { Margin = new Thickness(20) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -2274,9 +2332,9 @@ namespace NenexuWpfDashboard
             root.Children.Add(box);
 
             StackPanel bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-            Button bReload = new Button { Content = "刷新日志", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0), Background = BrushHex("#3B82F6"), Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.SemiBold, Cursor = System.Windows.Input.Cursors.Hand };
-            Button bCopy = new Button { Content = "复制全部", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0), Background = BrushHex("#1E1E22"), BorderBrush = BrushHex("#2C2C32"), BorderThickness = new Thickness(1), Foreground = BrushHex("#FAFAFA"), FontWeight = FontWeights.SemiBold, Cursor = System.Windows.Input.Cursors.Hand };
-            Button bClose = new Button { Content = "关闭", Padding = new Thickness(16, 7, 16, 7), Background = BrushHex("#151518"), BorderBrush = BrushHex("#27272C"), BorderThickness = new Thickness(1), Foreground = BrushHex("#D4D4D8"), Cursor = System.Windows.Input.Cursors.Hand };
+            Button bReload = new Button { Style = logPrimaryStyle, Content = "刷新日志", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0) };
+            Button bCopy = new Button { Style = logRoundedStyle, Content = "复制全部", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0) };
+            Button bClose = new Button { Style = logGhostStyle, Content = "关闭", Padding = new Thickness(16, 7, 16, 7) };
 
             Action loadLogs = () =>
             {
@@ -2684,6 +2742,7 @@ namespace NenexuWpfDashboard
 
                 txtTitle.Text = "NENEXU 流量管家 v" + AppVersion;
                 win.Title = "NENEXU 流量管家 v" + AppVersion + " (Ctrl+Alt+Q)";
+                EnableDarkTitleBar(win);
 
                 try
                 {

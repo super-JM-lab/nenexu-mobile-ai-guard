@@ -349,6 +349,10 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
         self.assertIn("BtnScanPool", src)
         self.assertIn("OpenUsPoolScannerModal", src)
         self.assertIn("--scan-us-pool", src)
+        self.assertIn("EnableDarkTitleBar", src)
+        self.assertIn('win.TryFindResource("GhostBtn")', src)
+        self.assertIn('Text = "当前使用"', src)
+        self.assertIn('Text = "已排雷"', src)
         for bad_emoji in ("🤖", "🏠", "🎵", "🎮", "📜", "🛠️", "⏸", "▶", "🔄", "⭐", "🛡️", "🔒"):
             self.assertNotIn(bad_emoji, src, f"De-AI UI violation: decorative emoji {bad_emoji} still in NenexuQuotaApp.cs")
 

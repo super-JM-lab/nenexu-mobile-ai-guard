@@ -1,10 +1,10 @@
 ﻿<#
 .SYNOPSIS
-    一键编译并发布 NENEXU 200G 流量管家（Windows PC 原生 WPF 客户端 + Android 专线守卫永久签名 APK）到 NENEXU Release Bus v1（内网私密轨）。
+    一键编译并发布 NENEXU 流量管家（Windows PC 原生 WPF 客户端 + Android 专线守卫永久签名 APK）到 NENEXU Release Bus v1（内网私密轨）。
 #>
 param(
     [string]$PcVersion = '',
-    [string]$Notes = 'NENEXU 200G 流量管家（PC + Android 双端）接入 NENEXU Release Bus v1 统一覆盖更新',
+    [string]$Notes = 'NENEXU 流量管家（PC + Android 双端）接入 NENEXU Release Bus v1 统一覆盖更新',
     [switch]$AllowDirtyGit,
     [switch]$SyncLocalInstalled
 )
@@ -181,7 +181,7 @@ try {
     $fullNotes = "$Notes（PC v$PcVersion · Android APK v$apkVer / code=$apkCode）"
     $pubParams = @{
         AppId       = 'quota-guard'
-        DisplayName = 'NENEXU 200G 流量管家'
+        DisplayName = 'NENEXU 流量管家'
         Version     = $PcVersion
         VersionCode = $apkCode
         Category    = 'multi'
