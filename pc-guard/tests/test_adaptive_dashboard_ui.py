@@ -353,6 +353,12 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
         self.assertIn('win.TryFindResource("GhostBtn")', src)
         self.assertIn('Text = "当前使用"', src)
         self.assertIn('Text = "已排雷"', src)
+        self.assertIn("--allow-emergency", src)
+        self.assertIn("应急切换", src)
+        relay_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "serve_standby_18989_relay.py")
+        with open(relay_path, "r", encoding="utf-8") as rf:
+            rsrc = rf.read()
+        self.assertIn('("https://ipinfo.io/json", "https://ipwho.is/")', rsrc)
         for bad_emoji in ("🤖", "🏠", "🎵", "🎮", "📜", "🛠️", "⏸", "▶", "🔄", "⭐", "🛡️", "🔒"):
             self.assertNotIn(bad_emoji, src, f"De-AI UI violation: decorative emoji {bad_emoji} still in NenexuQuotaApp.cs")
 

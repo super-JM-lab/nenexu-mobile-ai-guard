@@ -2001,16 +2001,28 @@ namespace NenexuWpfDashboard
                 setTab(bResi, currentFilter == "resi");
             };
 
-            Action<string, string> applyAnchor = (targetId, displayName) =>
+            Action<string, string, int> applyAnchor = (targetId, displayName, tierNum) =>
             {
                 if (switchingNode || string.IsNullOrEmpty(targetId)) return;
+                bool useEmergency = (tierNum >= 3);
+                if (useEmergency)
+                {
+                    MessageBoxResult mr = MessageBox.Show(
+                        dlg,
+                        string.Format("节点「{0}」为非加州或机房备选节点。\n\n切换后可立刻恢复 AGY / Codex 顺滑；若本机运行有 Muse 多号矩阵，应急期间请暂勿执行批量登录或换绑等敏感操作。\n\n确认切换为应急锚点吗？", displayName),
+                        "应急切换确认",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+                    if (mr != MessageBoxResult.Yes) return;
+                }
                 switchingNode = true;
                 tSummary.Text = string.Format("正在切换并验真锚点：{0} ...", displayName);
                 tSummary.Foreground = BrushHex("#93C5FD");
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     Dictionary<string, object> swRes = null;
-                    try { swRes = RunPythonJson("--switch-daily \"" + targetId.Replace("\"", "") + "\"", 48000); }
+                    string argStr = "--switch-daily \"" + targetId.Replace("\"", "") + "\"" + (useEmergency ? " --allow-emergency" : "");
+                    try { swRes = RunPythonJson(argStr, 48000); }
                     catch (Exception ex) { swRes = new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } }; }
                     dlg.Dispatcher.BeginInvoke(new Action(() =>
                     {
@@ -2189,18 +2201,19 @@ namespace NenexuWpfDashboard
                         Button bPin = new Button
                         {
                             Style = ghostBtnStyle,
-                            Content = "设为锚点",
+                            Content = (tier >= 3) ? "应急切换" : "设为锚点",
                             Padding = new Thickness(10, 4, 10, 4),
                             FontSize = 11.5,
                             HorizontalAlignment = HorizontalAlignment.Right,
                             VerticalAlignment = VerticalAlignment.Center,
-                            Background = BrushHex("#1E1E22"),
-                            BorderBrush = BrushHex("#2E2E36"),
-                            Foreground = BrushHex("#F4F4F5")
+                            Background = BrushHex((tier >= 3) ? "#261E10" : "#1E1E22"),
+                            BorderBrush = BrushHex((tier >= 3) ? "#4A3718" : "#2E2E36"),
+                            Foreground = BrushHex((tier >= 3) ? "#FBBF24" : "#F4F4F5")
                         };
                         string capId = nodeId;
                         string capNm = nm;
-                        bPin.Click += (s, e) => applyAnchor(capId, capNm);
+                        int capTier = tier;
+                        bPin.Click += (s, e) => applyAnchor(capId, capNm, capTier);
                         actionEl = bPin;
                     }
 
@@ -2270,7 +2283,7 @@ namespace NenexuWpfDashboard
             bScan.Click += (s, e) => loadScan(true);
             bAutoBest.Click += (s, e) =>
             {
-                if (lastPayload != null) applyAnchor(GetStr(lastPayload, "recommended_id", ""), GetStr(lastPayload, "recommended_name", ""));
+                if (lastPayload != null) applyAnchor(GetStr(lastPayload, "recommended_id", ""), GetStr(lastPayload, "recommended_name", ""), 1);
             };
             bClose.Click += (s, e) => dlg.Close();
 

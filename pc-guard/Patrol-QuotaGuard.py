@@ -2391,17 +2391,17 @@ def promote_best_verified_us_node(force_reprobe: bool = False, current_node_pois
     return {"ok": False, "error": "未能从美区热备池中验真到符合纯净度与地区要求的节点，已保持 Fail-Closed 保护。"}
 
 
-def switch_daily_node(target_query: str):
+def switch_daily_node(target_query: str, allow_emergency: bool = False):
     step_tok, acquired = _try_acquire_patrol_step_mutex()
     if not acquired:
         return {"ok": False, "error": "后台巡检正在校验节点（约 2 秒），请稍后重试。"}
     try:
-        return _switch_daily_node_locked(target_query)
+        return _switch_daily_node_locked(target_query, allow_emergency=allow_emergency)
     finally:
         _release_patrol_step_mutex(step_tok)
 
 
-def _switch_daily_node_locked(target_query: str):
+def _switch_daily_node_locked(target_query: str, allow_emergency: bool = False):
     info = list_daily_nodes()
     daily_group = info["daily_group"]
     if not daily_group:
@@ -2465,13 +2465,40 @@ def _switch_daily_node_locked(target_query: str):
             matched = it
             break
     if not matched:
-        return {"ok": False, "error": f"所选节点不在已验真的美区 1x 安全池中：{target_query}"}
+        raw_nm = target_query.split("::", 1)[1] if "::" in target_query else target_query
+        if target_query.startswith("velo::") or info.get("backend") == "velo":
+            try:
+                v_raw = DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=2.0).read().decode("utf-8", errors="replace")
+                v_px = (json.loads(v_raw) or {}).get("proxies") or {}
+                v_all = (v_px.get("proxy") or {}).get("all") or []
+                if raw_nm in v_all:
+                    matched = {
+                        "id": f"velo::{raw_nm}",
+                        "name": raw_nm,
+                        "proto": str((v_px.get(raw_nm) or {}).get("type") or "MASQUE"),
+                        "via": "loopback-velocore",
+                    }
+            except Exception:
+                pass
+        if not matched:
+            px_m = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+            wh_all = (px_m.get(daily_group) or {}).get("all") or []
+            if raw_nm in wh_all:
+                matched = {
+                    "id": f"mihomo::{raw_nm}",
+                    "name": raw_nm,
+                    "proto": str((px_m.get(raw_nm) or {}).get("type") or "PROXY"),
+                    "via": "mihomo-direct",
+                }
+    if not matched:
+        return {"ok": False, "error": f"所选节点不在当前内核候选列表中：{target_query}"}
 
     node_name = matched["name"]
     via = matched["via"]
     proto = matched["proto"]
     has_mv_sw = _strict_datacenter_mode()
-    pref_reg_sw = str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_sw else "")).strip()
+    eff_reject_dc = False if allow_emergency else has_mv_sw
+    pref_reg_sw = "" if allow_emergency else str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_sw else "")).strip()
 
     if via == "loopback-velocore":
         # Zero-TOCTOU manual switch: verify candidate in isolated :30819 sandbox BEFORE touching live :30813!
@@ -2490,7 +2517,7 @@ def _switch_daily_node_locked(target_query: str):
         if exit_ip in get_expected_resi_ips():
             return {"ok": False, "error": "安全熔断：日常出口严禁与 200G 住宅专线重合！"}
         reg_ok_sw = (not pref_reg_sw) or (bool(e_reg) and e_reg.lower() == pref_reg_sw.lower())
-        if (not is_clean_us_ai_exit(exit_ip, loc, e_org, reject_datacenter=has_mv_sw)) or (not reg_ok_sw):
+        if (not is_clean_us_ai_exit(exit_ip, loc, e_org, reject_datacenter=eff_reject_dc)) or (not reg_ok_sw):
             cfg = load_local_cfg()
             if (loc and loc != "US") or any(exit_ip.startswith(pfx) for pfx in BAD_AI_IP_PREFIXES) or (e_org and (BAD_AI_ASN_RE.search(e_org) or DATACENTER_PROXY_ASN_RE.search(e_org))):
                 bad = set(cfg.get("bad_geo_nodes") or [])
@@ -2519,7 +2546,7 @@ def _switch_daily_node_locked(target_query: str):
         e_org = c_parts[2].strip()
         if exit_ip in get_expected_resi_ips():
             return {"ok": False, "error": "安全熔断：日常出口严禁与 200G 住宅专线重合！"}
-        if not is_clean_us_ai_exit(exit_ip, loc, e_org, reject_datacenter=has_mv_sw):
+        if not is_clean_us_ai_exit(exit_ip, loc, e_org, reject_datacenter=eff_reject_dc):
             cfg = load_local_cfg()
             bad = set(cfg.get("bad_geo_nodes") or [])
             bad.add(node_name)
@@ -5007,7 +5034,7 @@ if __name__ == "__main__":
     elif "--switch-daily" in sys.argv:
         idx = sys.argv.index("--switch-daily")
         target = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else ""
-        print(json.dumps(switch_daily_node(target), ensure_ascii=False))
+        print(json.dumps(switch_daily_node(target, allow_emergency=("--allow-emergency" in sys.argv)), ensure_ascii=False))
     elif "--ui-fast" in sys.argv:
         print(json.dumps(fetch_full_dashboard(check_ports=False, fast_ui_only=True), ensure_ascii=False))
     elif "--force-quota" in sys.argv or "--full" in sys.argv:

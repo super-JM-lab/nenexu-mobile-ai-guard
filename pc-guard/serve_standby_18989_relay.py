@@ -145,7 +145,7 @@ def _audit_local_upstream_locked(now: float) -> dict:
         s.close()
 
     ip_s, cc_s, reg_s, org_s = "", "", "", ""
-    for geo_u in ("https://ipwho.is/", "https://ipinfo.io/json"):
+    for geo_u in ("https://ipinfo.io/json", "https://ipwho.is/"):
         try:
             op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
             raw = op.open(urllib.request.Request(geo_u, headers={"User-Agent": "curl/8.7.1", "Accept": "application/json"}), timeout=5.0).read().decode("utf-8", "replace")
