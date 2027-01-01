@@ -2177,13 +2177,13 @@ def list_daily_nodes(force_probe: bool = False):
     once_human_state = build_once_human_state(px_map, homelab)
     douyin_video_state = build_douyin_video_state(px_map, homelab)
 
-    if saved_mode == "auto" and (mihomo_now in ("US-Workhorse-Auto", "US-VeloCore-Bridge") or backend == "mihomo"):
+    if standby_active:
         active_id = AUTO_POOL_ID
-        if standby_active:
-            active_name = f"智能防断联池 · {standby_label}"
-        else:
-            cur_us = velo_now if velo_now else "美区原生池"
-            active_name = f"智能防断联池 · {cur_us}"
+        active_name = standby_label
+    elif saved_mode == "auto" and (mihomo_now in ("US-Workhorse-Auto", "US-VeloCore-Bridge") or backend == "mihomo"):
+        active_id = AUTO_POOL_ID
+        cur_us = velo_now if velo_now else "美区原生池"
+        active_name = f"智能防断联池 · {cur_us}"
     elif mihomo_now and mihomo_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge"):
         active_id = f"mihomo::{mihomo_now}"
         active_name = mihomo_now
@@ -2454,6 +2454,34 @@ def _switch_daily_node_locked(target_query: str, allow_emergency: bool = False):
         }
 
     if target_query in (AUTO_POOL_ID, "", "auto"):
+        mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
+        px_after_auto = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+        wh_auto_now = (px_after_auto.get("US-Workhorse-Auto") or {}).get("now", "")
+        if wh_auto_now.startswith(("Tier2-Standby-Relay", "Tier3-Cabin-")):
+            standby_lbl = "备机热备主线 (Tier2)" if wh_auto_now.startswith("Tier2-Standby-Relay") else "NAS 隔离舱热备 (Tier3)"
+            cfg_a = load_local_cfg()
+            prev_ip_a = cfg_a.get("selected_daily_exit_ip", "")
+            cfg_a["selected_daily_mode"] = "auto"
+            cfg_a["selected_daily_id"] = AUTO_POOL_ID
+            cfg_a["updated_at"] = hk_now_str()
+            save_local_cfg(cfg_a)
+            live_ip, live_loc, live_meta = "", "US", ""
+            try:
+                live_ip, live_loc, live_meta = probe_daily_real_exit(strict_google_ai=False)
+            except Exception:
+                live_ip = ((load_json_file(LEDGER_FILE, {}).get("quota_cache") or {}).get("p7897_ip")) or "--"
+            if live_ip and live_ip != prev_ip_a:
+                sever_stale_browser_ai_conns()
+            return {
+                "ok": True,
+                "id": AUTO_POOL_ID,
+                "name": standby_lbl,
+                "proto": "双机热备",
+                "via": "smart-us-pool",
+                "exit_ip": live_ip or "--",
+                "loc": live_loc or "US",
+                "colo": live_meta or "",
+            }
         res_fast = promote_best_verified_us_node(force_reprobe=False)
         if res_fast.get("ok"):
             return res_fast
@@ -2530,7 +2558,10 @@ def _switch_daily_node_locked(target_query: str, allow_emergency: bool = False):
             }
         if not set_velocore_proxy(node_name):
             return {"ok": False, "error": f"切换内核节点『{node_name}』失败。"}
-        mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"})
+        px_sw = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+        wh_all_sw = (px_sw.get(daily_group) or {}).get("all") or []
+        target_wh_lane = "US-VeloCore-Bridge" if "US-VeloCore-Bridge" in wh_all_sw else "US-Workhorse-Auto"
+        mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": target_wh_lane})
     else:
         _, code = mihomo_pipe_request("PUT", "/proxies/US-Workhorse", {"name": node_name})
         if code not in (200, 204):
@@ -4700,15 +4731,76 @@ def run_background_daemon():
         time.sleep(12.0)
 
 
+def _enrich_us_pool_scan_live_state(payload: dict) -> dict:
+    """Reconciles scanned node badges (is_current vs is_local_backup) against live Mihomo & VeloCore state."""
+    out = dict(payload or {})
+    standby_active = False
+    standby_label = ""
+    current_local = str(out.get("current_node") or "")
+    active_exit_ip = ""
+
+    try:
+        px_map = (query_mihomo_pipe("/proxies") or {}).get("proxies") or {}
+        wh_now = str((px_map.get("US-Workhorse") or {}).get("now") or "")
+        wh_auto_now = str((px_map.get("US-Workhorse-Auto") or {}).get("now") or "")
+        standby_active = bool(
+            wh_now == "US-Workhorse-Auto"
+            and wh_auto_now.startswith(("Tier2-Standby-Relay", "Tier3-Cabin-"))
+        )
+        if wh_auto_now.startswith("Tier2-Standby-Relay"):
+            standby_label = "备机热备主线 (Tier2)"
+        elif wh_auto_now.startswith("Tier3-Cabin-"):
+            standby_label = "NAS 隔离舱热备 (Tier3)"
+
+        try:
+            v_raw = DIRECT_OPENER.open(f"http://{LH}:30813/proxies", timeout=1.2).read().decode("utf-8", errors="replace")
+            v_now = str((((json.loads(v_raw) or {}).get("proxies") or {}).get("proxy") or {}).get("now") or "")
+            if v_now:
+                current_local = v_now
+        except Exception:
+            if wh_now and wh_now not in ("US-Workhorse-Auto", "US-VeloCore-Bridge", "DIRECT", "REJECT"):
+                current_local = wh_now
+    except Exception:
+        pass
+
+    if standby_active:
+        try:
+            qcache = (load_json_file(LEDGER_FILE, {}).get("quota_cache") or {})
+            active_exit_ip = str(qcache.get("p7897_ip") or "").strip()
+        except Exception:
+            active_exit_ip = ""
+
+    nodes = out.get("nodes")
+    if isinstance(nodes, list):
+        new_nodes = []
+        for nd in nodes:
+            if not isinstance(nd, dict):
+                continue
+            item = dict(nd)
+            is_local_sel = bool(current_local and item.get("name") == current_local)
+            item["is_local_backup"] = bool(standby_active and is_local_sel)
+            item["is_current"] = bool((not standby_active) and is_local_sel)
+            if (not standby_active) and is_local_sel and not active_exit_ip:
+                active_exit_ip = str(item.get("exit_ip") or "")
+            new_nodes.append(item)
+        out["nodes"] = new_nodes
+
+    out["current_node"] = current_local
+    out["standby_active"] = standby_active
+    out["standby_label"] = standby_label
+    out["active_exit_ip"] = active_exit_ip
+    return out
+
+
 def get_cached_us_pool_scan() -> dict:
-    """Returns persisted on-demand US pool scan result with zero network calls."""
+    """Returns persisted on-demand US pool scan result reconciled with live Mihomo/VeloCore routing state."""
     cached = load_json_file(US_SCAN_CACHE_FILE, {})
     if isinstance(cached, dict) and isinstance(cached.get("nodes"), list):
         cached = dict(cached)
         cached["ok"] = True
         cached["from_cache"] = True
-        return cached
-    return {
+        return _enrich_us_pool_scan_live_state(cached)
+    return _enrich_us_pool_scan_live_state({
         "ok": True,
         "from_cache": True,
         "scanned_at": "",
@@ -4720,7 +4812,7 @@ def get_cached_us_pool_scan() -> dict:
         "recommended_name": "",
         "current_node": "",
         "nodes": [],
-    }
+    })
 
 
 def _probe_geo_asn_via_port(proxy_port: int) -> tuple:
@@ -4990,6 +5082,7 @@ def scan_us_node_pool(max_nodes: int = 14, force_fresh: bool = True) -> dict:
         "current_node": current_velo,
         "nodes": results[:60],
     }
+    payload = _enrich_us_pool_scan_live_state(payload)
     save_json_file(US_SCAN_CACHE_FILE, payload)
     return payload
 

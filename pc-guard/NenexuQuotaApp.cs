@@ -1297,8 +1297,9 @@ namespace NenexuWpfDashboard
                         string nm = GetStr(res, "name");
                         string ip = GetStr(res, "exit_ip");
                         string loc = GetStr(res, "loc");
-                        txtDailyCurrent.Text = string.Format("当前方案：{0}  ·  实测出口 {1} ({2})", nm, ip, loc);
-                        TriggerRefresh(false);
+                        txtDailyCurrent.Text = string.Format("当前方案：{0}  ({1})", nm, ip);
+                        txtDailyCurrent.ToolTip = string.Format("{0} · 实测出口 {1} ({2})", nm, ip, loc);
+                        TriggerRefresh(true);
                     }
                     else
                     {
@@ -1987,6 +1988,7 @@ namespace NenexuWpfDashboard
             Dictionary<string, object> lastPayload = null;
             bool scanning = false;
             bool switchingNode = false;
+            Action refreshModalCache = null;
 
             Action styleTabs = () =>
             {
@@ -2030,10 +2032,11 @@ namespace NenexuWpfDashboard
                         if (swRes != null && GetBool(swRes, "ok", false))
                         {
                             string ip = GetStr(swRes, "exit_ip", "");
-                            tSummary.Text = string.Format("已锁定锚点：{0} ({1})", displayName, ip);
+                            tSummary.Text = string.Format("已切为本机直管锚点：{0} ({1})", displayName, ip);
                             tSummary.Foreground = BrushHex("#34D399");
                             userSelectionDirty = false;
                             TriggerRefresh(true);
+                            if (refreshModalCache != null) refreshModalCache();
                         }
                         else
                         {
@@ -2059,6 +2062,16 @@ namespace NenexuWpfDashboard
                 int resiCnt = (int)GetDbl(lastPayload, "residential_count", 0);
                 string recId = GetStr(lastPayload, "recommended_id", "");
                 string recName = GetStr(lastPayload, "recommended_name", "");
+                bool modalStandbyActive = GetBool(lastPayload, "standby_active", false);
+                string modalStandbyLabel = GetStr(lastPayload, "standby_label", "备机热备主线 (Tier2)");
+                string modalActiveIp = GetStr(lastPayload, "active_exit_ip", "");
+
+                if (!scanning && !switchingNode && modalStandbyActive)
+                {
+                    string ipPart = string.IsNullOrEmpty(modalActiveIp) ? "" : (" (" + modalActiveIp + ")");
+                    tSummary.Text = string.Format("当前主线：{0}{1} · 以下为本机节点池，点切换将切为本机直管", modalStandbyLabel, ipPart);
+                    tSummary.Foreground = BrushHex("#A1A1AA");
+                }
 
                 bAutoBest.IsEnabled = !string.IsNullOrEmpty(recId);
                 bAutoBest.ToolTip = string.IsNullOrEmpty(recName) ? "请先执行扫描" : ("锁定最优推荐锚点：" + recName);
@@ -2095,6 +2108,7 @@ namespace NenexuWpfDashboard
                     string nodeId = GetStr(nd, "id", "");
                     string nm = GetStr(nd, "name", "--");
                     bool isCur = GetBool(nd, "is_current", false);
+                    bool isLocalBackup = GetBool(nd, "is_local_backup", false);
                     string eip = GetStr(nd, "exit_ip", "--");
                     string reg = GetStr(nd, "region", "--");
                     string org = GetStr(nd, "org", "--");
@@ -2107,7 +2121,7 @@ namespace NenexuWpfDashboard
 
                     Border rb = new Border
                     {
-                        Background = isCur ? BrushHex("#1A1D24") : Brushes.Transparent,
+                        Background = isCur ? BrushHex("#1A1D24") : (isLocalBackup ? BrushHex("#1A1815") : Brushes.Transparent),
                         BorderBrush = BrushHex("#202025"),
                         BorderThickness = new Thickness(0, 0, 0, 1),
                         Padding = new Thickness(6, 9, 6, 9)
@@ -2122,11 +2136,11 @@ namespace NenexuWpfDashboard
                     rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
 
                     StackPanel nameWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                    if (isCur)
+                    if (isCur || isLocalBackup)
                     {
-                        nameWrap.Children.Add(new Shapes.Ellipse { Width = 6, Height = 6, Fill = BrushHex("#3B82F6"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                        nameWrap.Children.Add(new Shapes.Ellipse { Width = 6, Height = 6, Fill = BrushHex(isCur ? "#3B82F6" : "#F59E0B"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
                     }
-                    TextBlock cName = new TextBlock { Text = nm, FontSize = 12.5, FontWeight = isCur ? FontWeights.SemiBold : FontWeights.Normal, Foreground = BrushHex(tier <= 2 ? "#FAFAFA" : "#A1A1AA"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = nm };
+                    TextBlock cName = new TextBlock { Text = nm, FontSize = 12.5, FontWeight = (isCur || isLocalBackup) ? FontWeights.SemiBold : FontWeights.Normal, Foreground = BrushHex(tier <= 2 ? "#FAFAFA" : "#A1A1AA"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = nm };
                     nameWrap.Children.Add(cName);
 
                     TextBlock cIp = new TextBlock { Text = eip, FontSize = 12, Foreground = BrushHex("#E4E4E7"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -2179,6 +2193,21 @@ namespace NenexuWpfDashboard
                             HorizontalAlignment = HorizontalAlignment.Right,
                             VerticalAlignment = VerticalAlignment.Center,
                             Child = new TextBlock { Text = "当前使用", FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = BrushHex("#93C5FD") }
+                        };
+                    }
+                    else if (isLocalBackup)
+                    {
+                        actionEl = new Border
+                        {
+                            Background = BrushHex("#261E10"),
+                            BorderBrush = BrushHex("#4A3718"),
+                            BorderThickness = new Thickness(1),
+                            CornerRadius = new CornerRadius(6),
+                            Padding = new Thickness(10, 4, 10, 4),
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            ToolTip = "当前由备机热备主线承接流量，此节点作为本机热备待命；如需强制改由本机直管，可在主界面下拉框选中它并点「应用并验真」",
+                            Child = new TextBlock { Text = "本机备线", FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = BrushHex("#FBBF24") }
                         };
                     }
                     else if (tier >= 4)
@@ -2276,6 +2305,8 @@ namespace NenexuWpfDashboard
                     }));
                 });
             };
+
+            refreshModalCache = () => loadScan(false);
 
             bAll.Click += (s, e) => { currentFilter = "all"; renderRows(); };
             bCa.Click += (s, e) => { currentFilter = "ca"; renderRows(); };

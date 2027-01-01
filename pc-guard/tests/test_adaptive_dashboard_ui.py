@@ -375,6 +375,162 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
                 self.assertEqual(res["nodes"], [])
                 self.assertTrue(res["from_cache"])
 
+    def test_standby_active_overrides_manual_mode_display_and_marks_local_backup(self):
+        with open(self.mod.LOCAL_CFG_FILE, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "selected_daily_mode": "manual",
+                    "selected_daily_id": "velo::美国1083原生优化-清",
+                    "selected_daily_name": "美国1083原生优化-清",
+                    "selected_daily_exit_ip": "198.51.100.22",
+                    "selected_daily_loc": "US",
+                },
+                f,
+            )
+        scan_path = os.path.join(self._tmp.name, "us_pool_scan_cache.json")
+        with open(scan_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "ok": True,
+                    "scanned_at": "14:27:39",
+                    "current_node": "美国1083原生优化-清",
+                    "nodes": [
+                        {"id": "velo::美国1083原生优化-清", "name": "美国1083原生优化-清", "is_current": True, "exit_ip": "198.51.100.22", "tier": 1},
+                        {"id": "velo::美国1086优化-清", "name": "美国1086优化-清", "is_current": False, "exit_ip": "203.0.113.10", "tier": 3},
+                    ],
+                },
+                f,
+            )
+        with open(self.mod.LEDGER_FILE, "w", encoding="utf-8") as f:
+            json.dump({"quota_cache": {"p7897_ip": "203.0.113.75"}}, f)
+
+        fake_proxies_standby = {
+            "proxies": {
+                "US-Workhorse": {"now": "US-Workhorse-Auto", "all": ["US-Workhorse-Auto", "Tier2-Standby-Relay", "US-VeloCore-Bridge"]},
+                "US-Workhorse-Auto": {"now": "Tier2-Standby-Relay", "all": ["Tier2-Standby-Relay", "US-VeloCore-Bridge"]},
+                "CN-Domestic": {"now": "DIRECT", "all": ["DIRECT"]},
+            }
+        }
+        fake_pool = {"backend": "velo", "velo_now": "美国1083原生优化-清", "reserve_count": 1, "top_masque": []}
+
+        class _FakeVeloResp:
+            def read(self):
+                return json.dumps({"proxies": {"proxy": {"now": "美国1083原生优化-清"}}}).encode("utf-8")
+
+        class _FakeVeloOpener:
+            def open(self, url, timeout=2.0):
+                return _FakeVeloResp()
+
+        with mock.patch.object(self.mod, "US_SCAN_CACHE_FILE", scan_path), \
+             mock.patch.object(self.mod, "curate_us_ai_pool", return_value=fake_pool), \
+             mock.patch.object(self.mod, "query_mihomo_pipe", return_value=fake_proxies_standby), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value={"enable_cn_homelab": False}), \
+             mock.patch.object(self.mod, "DIRECT_OPENER", _FakeVeloOpener()):
+            daily = self.mod.list_daily_nodes()
+            self.assertTrue(daily["standby_active"])
+            self.assertEqual(daily["active_id"], self.mod.AUTO_POOL_ID)
+            self.assertEqual(daily["active_name"], "备机热备主线 (Tier2)")
+
+            scan = self.mod.get_cached_us_pool_scan()
+            self.assertTrue(scan["standby_active"])
+            self.assertEqual(scan["standby_label"], "备机热备主线 (Tier2)")
+            self.assertEqual(scan["active_exit_ip"], "203.0.113.75")
+            n0 = scan["nodes"][0]
+            self.assertFalse(n0["is_current"])
+            self.assertTrue(n0["is_local_backup"])
+
+        fake_proxies_bridge = {
+            "proxies": {
+                "US-Workhorse": {"now": "US-VeloCore-Bridge", "all": ["US-Workhorse-Auto", "Tier2-Standby-Relay", "US-VeloCore-Bridge"]},
+                "US-Workhorse-Auto": {"now": "Tier2-Standby-Relay", "all": ["Tier2-Standby-Relay", "US-VeloCore-Bridge"]},
+                "CN-Domestic": {"now": "DIRECT", "all": ["DIRECT"]},
+            }
+        }
+        with mock.patch.object(self.mod, "US_SCAN_CACHE_FILE", scan_path), \
+             mock.patch.object(self.mod, "curate_us_ai_pool", return_value=fake_pool), \
+             mock.patch.object(self.mod, "query_mihomo_pipe", return_value=fake_proxies_bridge), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value={"enable_cn_homelab": False}), \
+             mock.patch.object(self.mod, "DIRECT_OPENER", _FakeVeloOpener()):
+            daily2 = self.mod.list_daily_nodes()
+            self.assertFalse(daily2["standby_active"])
+            self.assertEqual(daily2["active_id"], "velo::美国1083原生优化-清")
+            self.assertEqual(daily2["active_name"], "美国1083原生优化-清")
+
+            scan2 = self.mod.get_cached_us_pool_scan()
+            self.assertFalse(scan2["standby_active"])
+            self.assertTrue(scan2["nodes"][0]["is_current"])
+            self.assertFalse(scan2["nodes"][0]["is_local_backup"])
+
+    def test_manual_velocore_switch_routes_via_bridge_and_auto_restores_hot_standby(self):
+        fake_proxies = {
+            "proxies": {
+                "US-Workhorse": {"now": "US-Workhorse-Auto", "all": ["US-Workhorse-Auto", "Tier2-Standby-Relay", "US-VeloCore-Bridge"]},
+                "US-Workhorse-Auto": {"now": "Tier2-Standby-Relay", "all": ["Tier2-Standby-Relay", "US-VeloCore-Bridge"]},
+                "CN-Domestic": {"now": "DIRECT", "all": ["DIRECT"]},
+            }
+        }
+        fake_info = {
+            "backend": "velo",
+            "daily_group": "US-Workhorse",
+            "active_id": self.mod.AUTO_POOL_ID,
+            "active_name": "备机热备主线 (Tier2)",
+            "nodes": [
+                {"id": "velo::美国1083原生优化-清", "name": "美国1083原生优化-清", "proto": "MASQUE", "via": "loopback-velocore"}
+            ],
+        }
+
+        class _FakeIso:
+            ready = True
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def probe_node(self, node_name, strict_google_ai=True):
+                return ("198.51.100.22", "US", "LAX|California|AS7018 AT&T Enterprises, LLC")
+
+        mihomo_puts = []
+        def _fake_put(method, path, body=None):
+            if method == "PUT":
+                mihomo_puts.append((path, body))
+            return ({}, 204)
+
+        with mock.patch.object(self.mod, "list_daily_nodes", return_value=fake_info), \
+             mock.patch.object(self.mod, "query_mihomo_pipe", return_value=fake_proxies), \
+             mock.patch.object(self.mod, "mihomo_pipe_request", side_effect=_fake_put), \
+             mock.patch.object(self.mod, "_IsolatedVelocoreProbe", return_value=_FakeIso()), \
+             mock.patch.object(self.mod, "set_velocore_proxy", return_value=True), \
+             mock.patch.object(self.mod, "get_expected_resi_ips", return_value=set()), \
+             mock.patch.object(self.mod, "_strict_datacenter_mode", return_value=True), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value={"preferred_us_region": "California"}), \
+             mock.patch.object(self.mod, "sever_stale_browser_ai_conns", return_value=0):
+            res = self.mod._switch_daily_node_locked("velo::美国1083原生优化-清")
+
+        self.assertTrue(res["ok"], res)
+        self.assertIn(("/proxies/US-Workhorse", {"name": "US-VeloCore-Bridge"}), mihomo_puts)
+
+        # Now switching back to AUTO_POOL_ID restores US-Workhorse-Auto (dual-machine hot-standby)
+        mihomo_puts.clear()
+        with mock.patch.object(self.mod, "list_daily_nodes", return_value=fake_info), \
+             mock.patch.object(self.mod, "query_mihomo_pipe", return_value=fake_proxies), \
+             mock.patch.object(self.mod, "mihomo_pipe_request", side_effect=_fake_put), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("203.0.113.75", "US", "LAX|California|AS41564 Orion")), \
+             mock.patch.object(self.mod, "sever_stale_browser_ai_conns", return_value=0):
+            res_auto = self.mod._switch_daily_node_locked(self.mod.AUTO_POOL_ID)
+
+        self.assertTrue(res_auto["ok"], res_auto)
+        self.assertIn(("/proxies/US-Workhorse", {"name": "US-Workhorse-Auto"}), mihomo_puts)
+        self.assertEqual(res_auto["exit_ip"], "203.0.113.75")
+        with open(self.mod.LOCAL_CFG_FILE, encoding="utf-8") as f:
+            cfg_after = json.load(f)
+        self.assertEqual(cfg_after["selected_daily_mode"], "auto")
+        self.assertEqual(cfg_after["selected_daily_id"], self.mod.AUTO_POOL_ID)
+
+    def test_v264_ui_shows_local_backup_badge_and_refreshes_modal_after_switch(self):
+        cs_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "NenexuQuotaApp.cs")
+        with open(cs_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("is_local_backup", src)
+        self.assertIn('Text = "本机备线"', src)
+        self.assertIn("standby_label", src)
+
 
 if __name__ == "__main__":
     unittest.main()
