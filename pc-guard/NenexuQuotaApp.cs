@@ -112,17 +112,22 @@ namespace NenexuWpfDashboard
         private static TextBlock txtDailyHdrAtt, txtDailyHdrWh, txtDailyHdrDir;
         private static Shapes.Ellipse liveDot;
         private static TextBlock txtLiveDown, txtLiveUp, txtLiveConns, txtTrafficPeak;
+        private static TextBlock txtTrafficAiRate, txtTrafficDirRate, txtTrafficActive;
         private static Canvas trafficCanvas, rttCanvas;
         private static Border badgeStab;
         private static TextBlock txtStabGrade, txtStabMetrics, txtStabSub;
+        private static TextBlock txtStabWinLeft, txtStabWinMid, txtStabWinRight;
         private static Shapes.Polygon trafficFillPoly;
-        private static Shapes.Polyline trafficStrokeLine;
+        private static Shapes.Polyline trafficStrokeLine, trafficDirectStrokeLine;
 
         private static readonly double[] trafficRing = new double[60];
+        private static readonly double[] aiTrafficRing = new double[60];
+        private static readonly double[] directTrafficRing = new double[60];
         private static int trafficHead = 0;
         private static int trafficCount = 0;
         private static long lastTotalUp = -1;
         private static long lastTotalDown = -1;
+        private static Dictionary<string, long> prevConnBytes = new Dictionary<string, long>(StringComparer.Ordinal);
         private static DateTime lastTrafficUtc = DateTime.MinValue;
         private static bool liveTickBusy = false;
         private static bool liveDotBright = true;
@@ -513,9 +518,10 @@ namespace NenexuWpfDashboard
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height='Auto'/>
-                        <RowDefinition Height='44'/>
+                        <RowDefinition Height='46'/>
+                        <RowDefinition Height='Auto'/>
                     </Grid.RowDefinitions>
-                    <Grid Grid.Row='0' Margin='0,0,0,8'>
+                    <Grid Grid.Row='0' Margin='0,0,0,6'>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width='Auto'/>
                             <ColumnDefinition Width='*'/>
@@ -526,18 +532,33 @@ namespace NenexuWpfDashboard
                             <TextBlock Text='实时吞吐' FontSize='12' FontWeight='Medium' Foreground='#D4D4D8' VerticalAlignment='Center'/>
                         </StackPanel>
                         <StackPanel Grid.Column='1' Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center'>
-                            <TextBlock Name='TxtLiveDown' Text='↓ 0.0 KB/s' FontSize='12.5' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,0,12,0' Typography.NumeralAlignment='Tabular'/>
-                            <TextBlock Name='TxtLiveUp' Text='↑ 0.0 KB/s' FontSize='12.5' FontWeight='SemiBold' Foreground='#A1A1AA' Typography.NumeralAlignment='Tabular'/>
+                            <TextBlock Name='TxtLiveDown' Text='↓ 0.0 KB/s' FontSize='12' FontWeight='SemiBold' Foreground='#FAFAFA' Margin='0,0,10,0' Typography.NumeralAlignment='Tabular'/>
+                            <TextBlock Name='TxtLiveUp' Text='↑ 0.0 KB/s' FontSize='12' FontWeight='SemiBold' Foreground='#A1A1AA' Typography.NumeralAlignment='Tabular'/>
                         </StackPanel>
-                        <TextBlock Name='TxtLiveConns' Grid.Column='2' Text='连接 --' FontSize='11.5' Foreground='#71717A' VerticalAlignment='Center' Typography.NumeralAlignment='Tabular'/>
+                        <TextBlock Name='TxtLiveConns' Grid.Column='2' Text='连接 --' FontSize='11' Foreground='#71717A' VerticalAlignment='Center' Typography.NumeralAlignment='Tabular'/>
                     </Grid>
                     <Border Grid.Row='1' Background='#101013' CornerRadius='8' ClipToBounds='True'>
                         <Grid>
                             <Canvas Name='TrafficCanvas' ClipToBounds='True'/>
-                            <TextBlock Name='TxtTrafficPeak' Text='60s 波形' FontSize='10.5' Foreground='#52525B' Typography.NumeralAlignment='Tabular'
-                                       HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,4,8,0' IsHitTestVisible='False'/>
+                            <Border Background='#CC101013' CornerRadius='4' Padding='5,1' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='6,4,0,0' IsHitTestVisible='False'>
+                                <TextBlock Name='TxtTrafficPeak' Text='60s 双轨波形' FontSize='10' Foreground='#71717A' Typography.NumeralAlignment='Tabular'/>
+                            </Border>
                         </Grid>
                     </Border>
+                    <Grid Grid.Row='2' Margin='2,6,2,0'>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width='Auto'/>
+                            <ColumnDefinition Width='*'/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column='0' Orientation='Horizontal' VerticalAlignment='Center'>
+                            <Ellipse Width='6' Height='6' Fill='#3B82F6' Margin='0,0,5,0' VerticalAlignment='Center'/>
+                            <TextBlock Name='TxtTrafficAiRate' Text='AI池 0 B/s' FontSize='10.5' Foreground='#93C5FD' Margin='0,0,10,0' Typography.NumeralAlignment='Tabular'/>
+                            <Ellipse Width='6' Height='6' Fill='#10B981' Margin='0,0,5,0' VerticalAlignment='Center'/>
+                            <TextBlock Name='TxtTrafficDirRate' Text='直连 0 B/s' FontSize='10.5' Foreground='#6EE7B7' Typography.NumeralAlignment='Tabular'/>
+                        </StackPanel>
+                        <TextBlock Name='TxtTrafficActive' Grid.Column='1' Text='最近 60s · 待机中' FontSize='10.5' Foreground='#71717A'
+                                   HorizontalAlignment='Right' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Typography.NumeralAlignment='Tabular'/>
+                    </Grid>
                 </Grid>
             </Border>
 
@@ -545,9 +566,10 @@ namespace NenexuWpfDashboard
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height='Auto'/>
-                        <RowDefinition Height='44'/>
+                        <RowDefinition Height='46'/>
+                        <RowDefinition Height='Auto'/>
                     </Grid.RowDefinitions>
-                    <Grid Grid.Row='0' Margin='0,0,0,8'>
+                    <Grid Grid.Row='0' Margin='0,0,0,6'>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width='Auto'/>
                             <ColumnDefinition Width='*'/>
@@ -558,7 +580,7 @@ namespace NenexuWpfDashboard
                                 <TextBlock Name='TxtStabGrade' Text='采集中' FontSize='10.5' FontWeight='Medium' Foreground='#34D399' Typography.NumeralAlignment='Tabular'/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Name='TxtStabMetrics' Grid.Column='1' Text='延迟 -- · 抖动 -- · P95 --' FontSize='11.5' Foreground='#A1A1AA' Typography.NumeralAlignment='Tabular'
+                        <TextBlock Name='TxtStabMetrics' Grid.Column='1' Text='延迟 -- · 抖动 -- · P95 --' FontSize='11' Foreground='#A1A1AA' Typography.NumeralAlignment='Tabular'
                                    HorizontalAlignment='Right' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
                     </Grid>
                     <Border Grid.Row='1' Background='#101013' CornerRadius='8' Padding='8,4'>
@@ -570,10 +592,20 @@ namespace NenexuWpfDashboard
                             </Grid.ColumnDefinitions>
                             <Canvas Name='RttCanvas' Grid.Column='0' ClipToBounds='True'/>
                             <TextBlock Name='TxtStabSub' Grid.Column='2' Text='每 24s 自动探活&#x0a;异常写入日志'
-                                       FontSize='11' Foreground='#71717A' VerticalAlignment='Center' HorizontalAlignment='Right'
+                                       FontSize='10.5' Foreground='#71717A' VerticalAlignment='Center' HorizontalAlignment='Right'
                                        TextAlignment='Right' Typography.NumeralAlignment='Tabular'/>
                         </Grid>
                     </Border>
+                    <Grid Grid.Row='2' Margin='2,6,2,0'>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width='Auto'/>
+                            <ColumnDefinition Width='*'/>
+                            <ColumnDefinition Width='Auto'/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Name='TxtStabWinLeft' Grid.Column='0' Text='--:--' FontSize='10.5' Foreground='#52525B' Typography.NumeralAlignment='Tabular'/>
+                        <TextBlock Name='TxtStabWinMid' Grid.Column='1' Text='近 24 次美区探活 · 柱高代表延迟' FontSize='10.5' Foreground='#71717A' HorizontalAlignment='Center' TextTrimming='CharacterEllipsis'/>
+                        <TextBlock Name='TxtStabWinRight' Grid.Column='2' Text='实时' FontSize='10.5' Foreground='#71717A' Typography.NumeralAlignment='Tabular'/>
+                    </Grid>
                 </Grid>
             </Border>
         </Grid>
@@ -719,9 +751,28 @@ namespace NenexuWpfDashboard
             return sec.ToString() + "s";
         }
 
-        private static bool FetchMihomoTrafficTotals(out long upTotal, out long downTotal, out int activeConns)
+        private static bool IsAiLaneChain(string chainText)
+        {
+            if (string.IsNullOrEmpty(chainText)) return false;
+            return chainText.IndexOf("US-Workhorse", StringComparison.OrdinalIgnoreCase) >= 0
+                || chainText.IndexOf("Muse-US-Auto", StringComparison.OrdinalIgnoreCase) >= 0
+                || chainText.IndexOf("VeloCore", StringComparison.OrdinalIgnoreCase) >= 0
+                || chainText.IndexOf("Tier2-", StringComparison.OrdinalIgnoreCase) >= 0
+                || chainText.IndexOf("Tier3-", StringComparison.OrdinalIgnoreCase) >= 0
+                || chainText.IndexOf("ATT-Residential", StringComparison.OrdinalIgnoreCase) >= 0
+                || chainText.IndexOf("Mieru", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool FetchMihomoTrafficTotals(
+            out long upTotal, out long downTotal, out int activeConns,
+            out double aiDeltaBytes, out double directDeltaBytes,
+            out int aiConns, out int directConns,
+            out string topProcName, out string topProcLane)
         {
             upTotal = 0; downTotal = 0; activeConns = 0;
+            aiDeltaBytes = 0; directDeltaBytes = 0;
+            aiConns = 0; directConns = 0;
+            topProcName = ""; topProcLane = "";
             string raw = null;
 
             string pipe = mihomoPipeName;
@@ -777,12 +828,83 @@ namespace NenexuWpfDashboard
             }
 
             if (string.IsNullOrEmpty(raw)) return false;
-            Match mu = rxUploadTotal.Match(raw);
-            Match md = rxDownloadTotal.Match(raw);
+            int jsonIdx = raw.IndexOf('{');
+            if (jsonIdx < 0) return false;
+            string jsonBody = raw.Substring(jsonIdx);
+            Match mu = rxUploadTotal.Match(jsonBody);
+            Match md = rxDownloadTotal.Match(jsonBody);
             if (!mu.Success || !md.Success) return false;
             long.TryParse(mu.Groups[1].Value, out upTotal);
             long.TryParse(md.Groups[1].Value, out downTotal);
-            activeConns = rxConnMeta.Matches(raw).Count;
+            activeConns = rxConnMeta.Matches(jsonBody).Count;
+
+            try
+            {
+                JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
+                var rootObj = js.Deserialize<Dictionary<string, object>>(jsonBody);
+                var conns = (rootObj != null && rootObj.ContainsKey("connections")) ? (rootObj["connections"] as ArrayList) : null;
+                if (conns != null)
+                {
+                    var nextConnBytes = new Dictionary<string, long>(conns.Count, StringComparer.Ordinal);
+                    var procDelta = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                    var procLane = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    bool hadPrev = prevConnBytes.Count > 0;
+                    foreach (object co in conns)
+                    {
+                        var c = co as Dictionary<string, object>;
+                        if (c == null) continue;
+                        string cid = GetStr(c, "id", "");
+                        long cu = (long)GetDbl(c, "upload", 0);
+                        long cd = (long)GetDbl(c, "download", 0);
+                        long ctot = cu + cd;
+                        if (!string.IsNullOrEmpty(cid)) nextConnBytes[cid] = ctot;
+
+                        string chainsJoined = "";
+                        var chArr = c.ContainsKey("chains") ? (c["chains"] as ArrayList) : null;
+                        if (chArr != null)
+                        {
+                            StringBuilder csb = new StringBuilder();
+                            foreach (object ch in chArr) csb.Append(Convert.ToString(ch)).Append(' ');
+                            chainsJoined = csb.ToString();
+                        }
+                        bool isAi = IsAiLaneChain(chainsJoined);
+                        if (isAi) aiConns++; else directConns++;
+
+                        if (hadPrev && !string.IsNullOrEmpty(cid))
+                        {
+                            long prevB;
+                            long delta = prevConnBytes.TryGetValue(cid, out prevB) ? Math.Max(0, ctot - prevB) : Math.Min(ctot, 2 * 1024 * 1024);
+                            if (delta > 0)
+                            {
+                                if (isAi) aiDeltaBytes += delta; else directDeltaBytes += delta;
+                                var meta = c.ContainsKey("metadata") ? (c["metadata"] as Dictionary<string, object>) : null;
+                                string pr = meta != null ? GetStr(meta, "process", "") : "";
+                                if (string.IsNullOrEmpty(pr) && meta != null)
+                                {
+                                    string pp = GetStr(meta, "processPath", "");
+                                    if (!string.IsNullOrEmpty(pp)) pr = Path.GetFileName(pp);
+                                }
+                                if (string.IsNullOrEmpty(pr)) pr = isAi ? "AI隧道" : "直连";
+                                double curP;
+                                procDelta[pr] = (procDelta.TryGetValue(pr, out curP) ? curP : 0.0) + delta;
+                                procLane[pr] = isAi ? "AI池" : "直连";
+                            }
+                        }
+                    }
+                    prevConnBytes = nextConnBytes;
+                    double bestDelta = 0.0;
+                    foreach (var kv in procDelta)
+                    {
+                        if (kv.Value > bestDelta)
+                        {
+                            bestDelta = kv.Value;
+                            topProcName = kv.Key;
+                            topProcLane = procLane.ContainsKey(kv.Key) ? procLane[kv.Key] : "";
+                        }
+                    }
+                }
+            }
+            catch { }
             return true;
         }
 
@@ -798,39 +920,47 @@ namespace NenexuWpfDashboard
             for (int i = 0; i < n; i++)
             {
                 int idx = (trafficHead - n + i + trafficRing.Length) % trafficRing.Length;
+                if (aiTrafficRing[idx] > peak) peak = aiTrafficRing[idx];
+                if (directTrafficRing[idx] > peak) peak = directTrafficRing[idx];
                 if (trafficRing[idx] > peak) peak = trafficRing[idx];
             }
             if (txtTrafficPeak != null)
             {
-                txtTrafficPeak.Text = n > 0 ? ("峰值 " + FmtSpeed(peak)) : "60s 实时吞吐波形";
+                txtTrafficPeak.Text = n > 0 ? ("60s 峰值 " + FmtSpeed(peak)) : "60s 双轨波形";
             }
 
-            PointCollection strokePts = new PointCollection();
-            PointCollection fillPts = new PointCollection();
+            PointCollection aiStrokePts = new PointCollection();
+            PointCollection aiFillPts = new PointCollection();
+            PointCollection dirStrokePts = new PointCollection();
             double stepX = w / (trafficRing.Length - 1);
             int startSlot = trafficRing.Length - n;
-            double padTop = 6.0;
+            double padTop = 8.0;
             double usableH = Math.Max(4.0, h - padTop - 2.0);
 
             if (n > 0)
             {
                 double firstX = startSlot * stepX;
-                fillPts.Add(new Point(firstX, h));
+                aiFillPts.Add(new Point(firstX, h));
                 for (int i = 0; i < n; i++)
                 {
                     int idx = (trafficHead - n + i + trafficRing.Length) % trafficRing.Length;
-                    double val = trafficRing[idx];
-                    double ratio = Math.Max(0.0, Math.Min(1.0, val / peak));
                     double x = (startSlot + i) * stepX;
-                    double y = h - 2.0 - (ratio * usableH);
-                    strokePts.Add(new Point(x, y));
-                    fillPts.Add(new Point(x, y));
+                    double aiVal = aiTrafficRing[idx];
+                    double dirVal = directTrafficRing[idx];
+                    double aiRatio = Math.Max(0.0, Math.Min(1.0, aiVal / peak));
+                    double dirRatio = Math.Max(0.0, Math.Min(1.0, dirVal / peak));
+                    double yAi = h - 2.0 - (aiRatio * usableH);
+                    double yDir = h - 2.0 - (dirRatio * usableH);
+                    aiStrokePts.Add(new Point(x, yAi));
+                    aiFillPts.Add(new Point(x, yAi));
+                    dirStrokePts.Add(new Point(x, yDir));
                 }
                 double lastX = (startSlot + n - 1) * stepX;
-                fillPts.Add(new Point(lastX, h));
+                aiFillPts.Add(new Point(lastX, h));
             }
-            trafficStrokeLine.Points = strokePts;
-            trafficFillPoly.Points = fillPts;
+            trafficStrokeLine.Points = aiStrokePts;
+            trafficFillPoly.Points = aiFillPts;
+            if (trafficDirectStrokeLine != null) trafficDirectStrokeLine.Points = dirStrokePts;
         }
 
         private static void RedrawRttHeartbeatBars()
@@ -846,23 +976,23 @@ namespace NenexuWpfDashboard
             double barW = Math.Max(3.0, (w - gap * (slots - 1)) / slots);
             int count = (lastRttBars != null) ? Math.Min(slots, lastRttBars.Count) : 0;
             int startSlot = slots - count;
-            double maxBarH = Math.Max(10.0, h - 6.0);
+            double maxBarH = Math.Max(12.0, h - 4.0);
 
             for (int slot = 0; slot < slots; slot++)
             {
                 if (slot < startSlot)
                 {
-                    double ph = Math.Max(6.0, maxBarH * 0.52);
+                    double ph = Math.Max(5.0, maxBarH * 0.28);
                     Border emptyBar = new Border
                     {
                         Width = barW,
                         Height = ph,
                         CornerRadius = new CornerRadius(2.0),
                         Background = BrushHex("#242429"),
-                        ToolTip = "等待后续 24s 自动探活采样"
+                        ToolTip = "等待 24s 自动探活采样"
                     };
                     Canvas.SetLeft(emptyBar, slot * (barW + gap));
-                    Canvas.SetTop(emptyBar, (h - ph) / 2.0);
+                    Canvas.SetTop(emptyBar, h - ph - 2.0);
                     rttCanvas.Children.Add(emptyBar);
                     continue;
                 }
@@ -872,20 +1002,24 @@ namespace NenexuWpfDashboard
                 if (item == null) continue;
                 bool ok = GetBool(item, "ok", true);
                 double rtt = GetDbl(item, "rtt", 0);
-                double frac = !ok ? 1.0 : (rtt >= 1800 ? 1.0 : (rtt >= 900 ? 0.90 : 0.78));
-                double bh = Math.Max(10.0, frac * maxBarH);
+                string hhmm = GetStr(item, "hhmm", "");
+                double frac = !ok ? 1.0 : Math.Max(0.28, Math.Min(1.0, 0.22 + (rtt / 1600.0) * 0.78));
+                double bh = Math.Max(8.0, frac * maxBarH);
 
                 string hex = !ok ? "#EF4444" : (rtt >= 1800 ? "#EF4444" : (rtt >= 900 ? "#F59E0B" : "#10B981"));
+                string timePrefix = string.IsNullOrEmpty(hhmm) ? "" : (hhmm + " · ");
                 Border bar = new Border
                 {
                     Width = barW,
                     Height = bh,
                     CornerRadius = new CornerRadius(2.0),
                     Background = BrushHex(hex),
-                    ToolTip = ok ? string.Format("探活正常 · {0} ms", (int)rtt) : "探活超时/丢包"
+                    ToolTip = ok
+                        ? string.Format("{0}{1} ms · 正常", timePrefix, (int)rtt)
+                        : string.Format("{0}探活超时/丢包 ({1} ms)", timePrefix, (int)rtt)
                 };
                 Canvas.SetLeft(bar, slot * (barW + gap));
-                Canvas.SetTop(bar, (h - bh) / 2.0);
+                Canvas.SetTop(bar, h - bh - 2.0);
                 rttCanvas.Children.Add(bar);
             }
         }
@@ -897,11 +1031,13 @@ namespace NenexuWpfDashboard
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 long upT = 0, dnT = 0;
-                int conns = 0;
-                bool ok = FetchMihomoTrafficTotals(out upT, out dnT, out conns);
+                int conns = 0, aiConns = 0, dirConns = 0;
+                double aiDelta = 0, dirDelta = 0;
+                string topProc = "", topLane = "";
+                bool ok = FetchMihomoTrafficTotals(out upT, out dnT, out conns, out aiDelta, out dirDelta, out aiConns, out dirConns, out topProc, out topLane);
                 DateTime nowUtc = DateTime.UtcNow;
 
-                double upBps = 0.0, dnBps = 0.0;
+                double upBps = 0.0, dnBps = 0.0, aiBps = 0.0, dirBps = 0.0;
                 if (ok)
                 {
                     if (lastTotalUp >= 0 && lastTrafficUtc != DateTime.MinValue)
@@ -909,6 +1045,12 @@ namespace NenexuWpfDashboard
                         double dt = Math.Max(0.2, (nowUtc - lastTrafficUtc).TotalSeconds);
                         if (upT >= lastTotalUp) upBps = (upT - lastTotalUp) / dt;
                         if (dnT >= lastTotalDown) dnBps = (dnT - lastTotalDown) / dt;
+                        aiBps = aiDelta / dt;
+                        dirBps = dirDelta / dt;
+                        if (aiBps + dirBps < 1.0 && (upBps + dnBps) > 1.0)
+                        {
+                            if (aiConns >= dirConns) aiBps = upBps + dnBps; else dirBps = upBps + dnBps;
+                        }
                     }
                     lastTotalUp = upT;
                     lastTotalDown = dnT;
@@ -924,9 +1066,19 @@ namespace NenexuWpfDashboard
                     if (liveDot != null) liveDot.Fill = BrushHex(liveDotBright ? "#34D399" : "#059669");
                     if (txtLiveDown != null) txtLiveDown.Text = "↓ " + FmtSpeed(dnBps);
                     if (txtLiveUp != null) txtLiveUp.Text = "↑ " + FmtSpeed(upBps);
-                    if (txtLiveConns != null) txtLiveConns.Text = string.Format("连接 {0}", conns);
+                    if (txtLiveConns != null) txtLiveConns.Text = string.Format("连接 {0} (AI {1})", conns, aiConns);
+                    if (txtTrafficAiRate != null) txtTrafficAiRate.Text = "AI池 " + FmtSpeed(aiBps);
+                    if (txtTrafficDirRate != null) txtTrafficDirRate.Text = "直连 " + FmtSpeed(dirBps);
+                    if (txtTrafficActive != null)
+                    {
+                        txtTrafficActive.Text = !string.IsNullOrEmpty(topProc)
+                            ? string.Format("活跃：{0} ({1})", topProc, topLane)
+                            : ((upBps + dnBps) >= 1024.0 ? "双通道传输中" : "最近 60s · 待机中");
+                    }
 
                     trafficRing[trafficHead] = dnBps + upBps;
+                    aiTrafficRing[trafficHead] = aiBps;
+                    directTrafficRing[trafficHead] = dirBps;
                     trafficHead = (trafficHead + 1) % trafficRing.Length;
                     if (trafficCount < trafficRing.Length) trafficCount++;
                     RedrawTrafficSparkline();
@@ -990,8 +1142,15 @@ namespace NenexuWpfDashboard
             {
                 string stStr = FmtDuration(streakSec);
                 txtStabSub.Text = string.Format("连续稳定 {0}\n24h 自愈 {1} 次", stStr, heals24);
-                txtStabSub.ToolTip = string.Format("近 {0} 次采样 · 连续稳定 {1}\n24h 异常抖动 {2} 次 · 自动自愈 {3} 次（丢包或延迟飙升自动写黑匣子日志）", cnt, stStr, spikes24, heals24);
+                txtStabSub.ToolTip = string.Format("近 {0} 次窗口采样 · 连续稳定 {1}\n24h 异常抖动 {2} 次 · 自动自愈 {3} 次（丢包或延迟飙升自动写黑匣子日志）", cnt, stStr, spikes24, heals24);
             }
+
+            string winStart = GetStr(st, "window_start_hhmm", "");
+            string winEnd = GetStr(st, "window_end_hhmm", "");
+            int winCnt = (int)GetDbl(st, "window_count", Math.Min(24, cnt));
+            if (txtStabWinLeft != null) txtStabWinLeft.Text = string.IsNullOrEmpty(winStart) ? "--:--" : winStart;
+            if (txtStabWinMid != null) txtStabWinMid.Text = winCnt > 0 ? string.Format("近 {0} 次探活 · 柱高对应延迟", winCnt) : "每 24s 自动探活 · 柱高对应延迟";
+            if (txtStabWinRight != null) txtStabWinRight.Text = string.IsNullOrEmpty(winEnd) ? "实时" : winEnd;
 
             lastRttBars = st.ContainsKey("recent_bars") ? (st["recent_bars"] as ArrayList) : null;
             RedrawRttHeartbeatBars();
@@ -1105,7 +1264,7 @@ namespace NenexuWpfDashboard
                 try
                 {
                     string flag = verifyPorts ? "--full --verify-ports" : "--ui-fast";
-                    parsed = RunPythonJson(flag, verifyPorts ? 18000 : 6000);
+                    parsed = RunPythonJson(flag, verifyPorts ? 30000 : 10000);
                 }
                 catch { }
 
@@ -1114,7 +1273,14 @@ namespace NenexuWpfDashboard
                 {
                     isBusy = false;
                     if (btnRefresh != null) btnRefresh.Content = "立即刷新并验真";
-                    if (parsed != null) RenderData(parsed);
+                    if (parsed != null)
+                    {
+                        RenderData(parsed);
+                    }
+                    else if (txtSub != null && txtSub.Text.StartsWith("正在应用", StringComparison.Ordinal))
+                    {
+                        txtSub.Text = "后台同步耗时较长，10 秒后自动刷新（也可点右上角「立即刷新并验真」）";
+                    }
                     if (pendingRefresh && !shuttingDown)
                     {
                         bool nextVerify = pendingVerifyPorts;
@@ -2754,28 +2920,42 @@ namespace NenexuWpfDashboard
                 txtLiveUp = (TextBlock)win.FindName("TxtLiveUp");
                 txtLiveConns = (TextBlock)win.FindName("TxtLiveConns");
                 txtTrafficPeak = (TextBlock)win.FindName("TxtTrafficPeak");
+                txtTrafficAiRate = (TextBlock)win.FindName("TxtTrafficAiRate");
+                txtTrafficDirRate = (TextBlock)win.FindName("TxtTrafficDirRate");
+                txtTrafficActive = (TextBlock)win.FindName("TxtTrafficActive");
                 trafficCanvas = (Canvas)win.FindName("TrafficCanvas");
                 rttCanvas = (Canvas)win.FindName("RttCanvas");
                 badgeStab = (Border)win.FindName("BadgeStab");
                 txtStabGrade = (TextBlock)win.FindName("TxtStabGrade");
                 txtStabMetrics = (TextBlock)win.FindName("TxtStabMetrics");
                 txtStabSub = (TextBlock)win.FindName("TxtStabSub");
+                txtStabWinLeft = (TextBlock)win.FindName("TxtStabWinLeft");
+                txtStabWinMid = (TextBlock)win.FindName("TxtStabWinMid");
+                txtStabWinRight = (TextBlock)win.FindName("TxtStabWinRight");
 
                 if (trafficCanvas != null)
                 {
                     trafficFillPoly = new Shapes.Polygon
                     {
-                        Fill = new SolidColorBrush(Color.FromArgb(32, 59, 130, 246)),
+                        Fill = new SolidColorBrush(Color.FromArgb(36, 59, 130, 246)),
+                        IsHitTestVisible = false
+                    };
+                    trafficDirectStrokeLine = new Shapes.Polyline
+                    {
+                        Stroke = new SolidColorBrush(Color.FromArgb(185, 16, 185, 129)),
+                        StrokeThickness = 1.4,
+                        StrokeLineJoin = PenLineJoin.Round,
                         IsHitTestVisible = false
                     };
                     trafficStrokeLine = new Shapes.Polyline
                     {
                         Stroke = BrushHex("#3B82F6"),
-                        StrokeThickness = 1.6,
+                        StrokeThickness = 1.7,
                         StrokeLineJoin = PenLineJoin.Round,
                         IsHitTestVisible = false
                     };
                     trafficCanvas.Children.Add(trafficFillPoly);
+                    trafficCanvas.Children.Add(trafficDirectStrokeLine);
                     trafficCanvas.Children.Add(trafficStrokeLine);
                     trafficCanvas.SizeChanged += (s, e) => RedrawTrafficSparkline();
                 }
@@ -3012,14 +3192,46 @@ namespace NenexuWpfDashboard
 
                 otaTimer.Start();
 
+                Action migrateLegacyShortcuts = delegate
+                {
+                    try
+                    {
+                        string[] dirs = new string[]
+                        {
+                            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+                            Environment.GetFolderPath(Environment.SpecialFolder.Programs)
+                        };
+                        foreach (string d in dirs)
+                        {
+                            if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) continue;
+                            string oldLnk = Path.Combine(d, "NENEXU 200G流量管家.lnk");
+                            string newLnk = Path.Combine(d, "NENEXU 流量管家.lnk");
+                            if (File.Exists(oldLnk))
+                            {
+                                try
+                                {
+                                    if (!File.Exists(newLnk)) File.Move(oldLnk, newLnk);
+                                    else File.Delete(oldLnk);
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                };
+
                 Action runInitialSync = delegate
                 {
                     triggerOtaCheck();
+                    ThreadPool.QueueUserWorkItem(_ => migrateLegacyShortcuts());
                     string stampFile = Path.Combine(PanelDir, ".last_applied_stage2_ver");
                     string appliedVer = "";
                     try { if (File.Exists(stampFile)) appliedVer = File.ReadAllText(stampFile, Encoding.UTF8).Trim(); } catch { }
                     if (!string.Equals(appliedVer, AppVersion, StringComparison.OrdinalIgnoreCase))
                     {
+                        // Render cached snapshot immediately (<1s) so UI never looks frozen during post-OTA rule sync
+                        TriggerRefresh(false);
                         repairRunning = true;
                         btnRepair.IsEnabled = false;
                         txtSub.Text = "正在应用 v" + AppVersion + " 最新防漏分流规则并刷新守护进程...";
@@ -3034,7 +3246,11 @@ namespace NenexuWpfDashboard
                                 psi1.CreateNoWindow = true;
                                 using (Process p1 = Process.Start(psi1))
                                 {
-                                    if (p1 != null && p1.WaitForExit(18000) && p1.ExitCode == 0) s2Ok = true;
+                                    if (p1 != null)
+                                    {
+                                        if (p1.WaitForExit(18000)) { if (p1.ExitCode == 0) s2Ok = true; }
+                                        else { try { p1.Kill(); } catch { } }
+                                    }
                                 }
 
                                 bool dmOk = false;
@@ -3044,7 +3260,11 @@ namespace NenexuWpfDashboard
                                 psi2.CreateNoWindow = true;
                                 using (Process p2 = Process.Start(psi2))
                                 {
-                                    if (p2 != null && p2.WaitForExit(8000) && p2.ExitCode == 0) dmOk = true;
+                                    if (p2 != null)
+                                    {
+                                        if (p2.WaitForExit(8000)) { if (p2.ExitCode == 0) dmOk = true; }
+                                        else { try { p2.Kill(); } catch { } }
+                                    }
                                 }
 
                                 if (s2Ok && dmOk)

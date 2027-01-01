@@ -655,6 +655,52 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
         self.assertIn("pendingRefresh", src)
         self.assertIn("pendingVerifyPorts", src)
 
+    def test_v267_ui_fast_never_runs_live_multi_node_pool_probe(self):
+        with open(self.mod.LOCAL_CFG_FILE, "w", encoding="utf-8") as f:
+            json.dump({"selected_daily_mode": "auto"}, f)
+        fake_proxies = {
+            "proxies": {
+                "US-Workhorse": {"now": "美国96备用", "all": ["US-Workhorse-Auto", "美国96备用", "美国101优化"]},
+                "US-Workhorse-Auto": {"now": "美国96备用", "all": ["美国96备用", "美国101优化"]},
+                "美国96备用": {"type": "Trojan"},
+                "美国101优化": {"type": "Trojan"},
+                "CN-Domestic": {"now": "DIRECT", "all": ["DIRECT"]},
+            }
+        }
+        with mock.patch.object(self.mod, "ensure_velocore_headless", return_value=False), \
+             mock.patch.object(self.mod, "query_mihomo_pipe", return_value=fake_proxies), \
+             mock.patch.object(self.mod, "mihomo_pipe_request", side_effect=AssertionError("fast_ui_only must not probe nodes")), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value={"enable_cn_homelab": False}):
+            info = self.mod.list_daily_nodes(force_probe=False, fast_ui_only=True)
+        self.assertEqual(info["backend"], "mihomo")
+        names = [n["name"] for n in info["nodes"]]
+        self.assertIn("美国96备用", names)
+
+    def test_v267_stability_streak_and_recent_window_never_contradict(self):
+        now = 1800040000.0
+        old_fails = [{"ts": now - 36000 + i * 30, "ok": False, "rtt_ms": 4500} for i in range(60)]
+        recent_oks = [{"ts": now - 600 + i * 24, "ok": True, "rtt_ms": 480 + (i % 3) * 15} for i in range(24)]
+        telem = {"samples": old_fails + recent_oks, "streak_since_ts": now - 36000}
+        summary = self.mod.summarize_stability_telemetry(telem, bb_events=[], now_ts=now)
+        self.assertEqual(summary["success_rate_pct"], 100.0)
+        self.assertEqual(summary["health_grade"], "稳如磐石")
+        self.assertLessEqual(summary["uptime_streak_sec"], 700)
+        self.assertGreaterEqual(summary["uptime_streak_sec"], 550)
+        self.assertTrue(summary["window_start_hhmm"])
+        self.assertTrue(summary["window_end_hhmm"])
+        self.assertTrue(summary["recent_bars"][-1]["hhmm"])
+
+    def test_v267_ui_dual_lane_throughput_time_axis_and_shortcut_rename(self):
+        cs_path = os.path.join(PC_GUARD_DIR, "NenexuQuotaApp.cs")
+        with open(cs_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        for tok in ("TxtTrafficAiRate", "TxtTrafficDirRate", "TxtTrafficActive", "TxtStabWinLeft", "TxtStabWinRight", "migrateLegacyShortcuts", "NENEXU 流量管家.lnk"):
+            self.assertIn(tok, src)
+        inst_path = os.path.join(PC_GUARD_DIR, "install_pc_guard.py")
+        with open(inst_path, "r", encoding="utf-8") as f:
+            isrc = f.read()
+        self.assertIn("NENEXU 流量管家.lnk", isrc)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -204,11 +204,13 @@ $desk = [Environment]::GetFolderPath('Desktop')
 $smenu = [Environment]::GetFolderPath('StartMenu')
 foreach ($dir in @($desk, $smenu)) {{
   if ($dir -and (Test-Path $dir)) {{
-    $lnk = $ws.CreateShortcut((Join-Path $dir 'NENEXU 200G流量管家.lnk'))
+    $oldLnk = Join-Path $dir 'NENEXU 200G流量管家.lnk'
+    if (Test-Path -LiteralPath $oldLnk) {{ Remove-Item -LiteralPath $oldLnk -Force -ErrorAction SilentlyContinue }}
+    $lnk = $ws.CreateShortcut((Join-Path $dir 'NENEXU 流量管家.lnk'))
     $lnk.TargetPath = '{EXE_FILE}'
     $lnk.WorkingDirectory = '{BASE_DIR}'
     $lnk.IconLocation = '{ICO_FILE}'
-    $lnk.Description = 'NENEXU 电脑 200GiB 住宅流量每日对账与美区智能容灾管家'
+    $lnk.Description = 'NENEXU 流量管家 · 美区智能双线热备与分应用流量对账'
     if ($dir -eq $desk) {{ $lnk.Hotkey = 'Ctrl+Alt+Q' }}
     $lnk.Save()
   }}
@@ -239,13 +241,13 @@ Register-ScheduledTask -TaskName 'NENEXU-BootGuard-Daemon' -Action $actDaemon -T
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
         winreg.SetValueEx(k, "NENEXU_BootGuard", 0, winreg.REG_SZ, f'"{runner}" "{PATROL_PY}" --daemon')
         winreg.SetValueEx(k, "NENEXU_QuotaPanel", 0, winreg.REG_SZ, f'"{EXE_FILE}" --minimized')
-    subprocess.Popen([runner, PATROL_PY, "--daemon"], cwd=BASE_DIR, creationflags=0x08000000)
+    subprocess.Popen([runner, PATROL_PY, "--daemon"], cwd=BASE_DIR, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, creationflags=0x08000208)
 
     if not args.no_launch:
         print("8. Launching NENEXU流量管家.exe on desktop...")
         subprocess.Popen([EXE_FILE], cwd=BASE_DIR)
 
-    print("DONE! Desktop icon 'NENEXU 200G流量管家' (Ctrl+Alt+Q) & 2-min auto-patrol are active.")
+    print("DONE! Desktop icon 'NENEXU 流量管家' (Ctrl+Alt+Q) & 2-min auto-patrol are active.")
 
 
 if __name__ == "__main__":

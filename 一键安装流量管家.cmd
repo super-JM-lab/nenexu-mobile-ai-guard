@@ -36,5 +36,5 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 echo.
-echo [完成] 桌面已生成『NENEXU 200G流量管家』(快捷键 Ctrl+Alt+Q)，看板已启动！
+echo [完成] 桌面已生成『NENEXU 流量管家』(快捷键 Ctrl+Alt+Q)，看板已启动！
 timeout /t 4

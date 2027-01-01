@@ -241,21 +241,28 @@ def summarize_stability_telemetry(telem: dict = None, bb_events: list = None, no
     ok_rtts = [int(s.get("rtt_ms") or 0) for s in ok_samples if int(s.get("rtt_ms") or 0) > 0]
     ok_cnt = len(ok_samples)
 
-    success_rate = round((ok_cnt / total) * 100.0, 1) if total > 0 else 100.0
+    # Use recent 24-sample window (~10 min at 24s cadence) for live status badge so recovery is reflected promptly,
+    # while still exposing full ring-buffer sample_count (up to 120) and 24h blackbox counters.
+    recent_win = samples[-24:]
+    win_total = len(recent_win)
+    win_ok = [s for s in recent_win if s.get("ok")]
+    win_rtts = [int(s.get("rtt_ms") or 0) for s in win_ok if int(s.get("rtt_ms") or 0) > 0]
+    success_rate = round((len(win_ok) / win_total) * 100.0, 1) if win_total > 0 else 100.0
     loss_pct = round(max(0.0, 100.0 - success_rate), 1)
-    live_rtt = int(samples[-1].get("rtt_ms") or -1) if (total > 0 and samples[-1].get("ok")) else (ok_rtts[-1] if ok_rtts else -1)
-    avg_rtt = int(round(sum(ok_rtts) / len(ok_rtts))) if ok_rtts else -1
-    if ok_rtts:
-        srt = sorted(ok_rtts)
+    live_rtt = int(samples[-1].get("rtt_ms") or -1) if (total > 0 and samples[-1].get("ok")) else (win_rtts[-1] if win_rtts else (ok_rtts[-1] if ok_rtts else -1))
+    avg_rtt = int(round(sum(win_rtts) / len(win_rtts))) if win_rtts else (int(round(sum(ok_rtts) / len(ok_rtts))) if ok_rtts else -1)
+    rtt_basis = win_rtts if win_rtts else ok_rtts
+    if rtt_basis:
+        srt = sorted(rtt_basis)
         p95_idx = min(len(srt) - 1, max(0, int(len(srt) * 0.95) - (1 if len(srt) >= 20 else 0)))
         p95_rtt = srt[p95_idx]
     else:
         p95_rtt = -1
 
-    # Mean absolute consecutive RTT difference = real network jitter
+    # Mean absolute consecutive RTT difference over recent window = real network jitter
     diffs = []
     prev_ok_rtt = None
-    for s in samples:
+    for s in recent_win:
         if s.get("ok") and int(s.get("rtt_ms") or 0) > 0:
             cur_r = int(s["rtt_ms"])
             if prev_ok_rtt is not None:
@@ -265,10 +272,26 @@ def summarize_stability_telemetry(telem: dict = None, bb_events: list = None, no
             prev_ok_rtt = None
     jitter_ms = int(round(sum(diffs) / len(diffs))) if diffs else 0
 
-    streak_since = float(data.get("streak_since_ts") or 0.0)
-    if streak_since <= 0 and ok_samples:
-        streak_since = float(ok_samples[0].get("ts") or now)
-    uptime_streak_sec = int(max(0.0, now - streak_since)) if (streak_since > 0 and (not samples or samples[-1].get("ok"))) else 0
+    # Derive continuous healthy streak directly from trailing consecutive ok=True samples
+    # so badge and streak can never contradict each other.
+    streak_since = 0.0
+    if samples and samples[-1].get("ok"):
+        trailing_start_ts = float(samples[-1].get("ts") or now)
+        has_any_fail = False
+        for s in reversed(samples):
+            if s.get("ok"):
+                s_ts = float(s.get("ts") or trailing_start_ts)
+                if s_ts > 0:
+                    trailing_start_ts = s_ts
+            else:
+                has_any_fail = True
+                break
+        saved_streak_ts = float(data.get("streak_since_ts") or 0.0)
+        if (not has_any_fail) and saved_streak_ts > 0 and saved_streak_ts < trailing_start_ts:
+            streak_since = saved_streak_ts
+        else:
+            streak_since = trailing_start_ts
+    uptime_streak_sec = int(max(0.0, now - streak_since)) if streak_since > 0 else 0
 
     # Count 24h heals & latency/stability alerts from blackbox
     ev_list = bb_events
@@ -333,12 +356,24 @@ def summarize_stability_telemetry(telem: dict = None, bb_events: list = None, no
     else:
         grade, level = "网络告警", "bad"
 
-    recent_bars = [
-        {"ok": bool(s.get("ok")), "rtt": int(s.get("rtt_ms") or 0)}
-        for s in samples[-30:]
-    ]
+    recent_bars = []
+    for s in samples[-30:]:
+        s_ts = float(s.get("ts") or 0.0)
+        hhmm = datetime.datetime.fromtimestamp(s_ts, TZ_HK).strftime("%H:%M") if s_ts > 0 else ""
+        recent_bars.append({
+            "ok": bool(s.get("ok")),
+            "rtt": int(s.get("rtt_ms") or 0),
+            "ts": round(s_ts, 2),
+            "hhmm": hhmm,
+        })
+    vis_bars = recent_bars[-24:]
+    win_start_hhmm = vis_bars[0]["hhmm"] if vis_bars else ""
+    win_end_hhmm = vis_bars[-1]["hhmm"] if vis_bars else ""
     return {
         "sample_count": total,
+        "window_count": win_total,
+        "window_start_hhmm": win_start_hhmm,
+        "window_end_hhmm": win_end_hhmm,
         "live_rtt_ms": live_rtt,
         "avg_rtt_ms": avg_rtt,
         "p95_rtt_ms": p95_rtt,
@@ -390,9 +425,9 @@ def probe_and_record_stability(force: bool = False, mixed_port: int = 0) -> dict
     consec_fail = 0 if ok else (int(telem.get("consec_fail") or 0) + 1)
     consec_spike = (int(telem.get("consec_spike") or 0) + 1) if (ok and rtt_ms >= 2200) else 0
     streak_since = float(telem.get("streak_since_ts") or 0.0)
-    if consec_fail >= 2:
+    if not ok:
         streak_since = 0.0
-    elif ok and streak_since <= 0:
+    elif streak_since <= 0:
         streak_since = now
 
     telem["samples"] = samples
@@ -1442,8 +1477,10 @@ def probe_mihomo_single_node(name: str, timeout_ms: int = 2800) -> int:
     return 99999
 
 
-def curate_us_ai_pool(force_probe: bool = False) -> dict:
-    """Ranks eligible 1x-rate US nodes from either Velocore (MASQUE/v2rayN) OR Mihomo (pure Clash Verge daily sub)."""
+def curate_us_ai_pool(force_probe: bool = False, allow_network_probe: bool = True) -> dict:
+    """Ranks eligible 1x-rate US nodes from either Velocore (MASQUE/v2rayN) OR Mihomo (pure Clash Verge daily sub).
+    When allow_network_probe=False (--ui-fast), returns cached or zero-probe metadata immediately (<0.3s) so UI
+    renders never deadlock waiting on multi-node delay sweeps."""
     cfg = load_local_cfg()
     pinned_mihomo = (cfg.get("selected_daily_mode") == "manual" and str(cfg.get("selected_daily_id", "")).startswith("mihomo::"))
     has_velo = False if pinned_mihomo else ensure_velocore_headless()
@@ -1463,18 +1500,19 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
                 if is_eligible_1x_us_node(n, pt, bad_geo):
                     eligible.append((n, pt, "velo"))
             if eligible:
-                if (not force_probe) and cache.get("backend") in (None, "velo") and cache.get("top_masque") and (now_ts - float(cache.get("ts", 0)) < 600):
-                    valid_names = {n for n, _, _ in eligible}
-                    cached_top = [it for it in cache.get("top_masque", []) if it.get("name") in valid_names]
-                    if len(cached_top) >= min(3, len(eligible)):
-                        return {
-                            "backend": "velo",
-                            "top_masque": cached_top,
-                            "all_healthy": [n for n in cache.get("all_healthy", []) if n in valid_names],
-                            "reserve_count": int(cache.get("reserve_count", len(cached_top))),
-                            "eligible_count": len(eligible),
-                            "velo_now": velo_now,
-                        }
+                valid_names = {n for n, _, _ in eligible}
+                cached_top = [it for it in cache.get("top_masque", []) if it.get("name") in valid_names]
+                if (not allow_network_probe) or ((not force_probe) and cache.get("backend") in (None, "velo") and cached_top and (now_ts - float(cache.get("ts", 0)) < 600) and len(cached_top) >= min(3, len(eligible))):
+                    if not cached_top:
+                        cached_top = [{"name": n, "proto": pt, "delay_ms": "--", "native": ("原生" in n), "via": "loopback-velocore"} for n, pt, _ in eligible[:6]]
+                    return {
+                        "backend": "velo",
+                        "top_masque": cached_top,
+                        "all_healthy": [n for n in cache.get("all_healthy", []) if n in valid_names] or [n for n, _, _ in eligible],
+                        "reserve_count": int(cache.get("reserve_count", len(cached_top))) if cache.get("top_masque") else len(eligible),
+                        "eligible_count": len(eligible),
+                        "velo_now": velo_now,
+                    }
 
                 hl_cfg = load_homelab_cfg()
                 is_hk_host = bool(hl_cfg.get("enable_cn_homelab", False))
@@ -1538,18 +1576,19 @@ def curate_us_ai_pool(force_probe: bool = False) -> dict:
         if is_eligible_1x_us_node(n, pt, bad_geo):
             m_eligible.append((n, pt))
 
-    if (not force_probe) and cache.get("backend") == "mihomo" and cache.get("top_masque") and (now_ts - float(cache.get("ts", 0)) < 600):
-        valid_names = {n for n, _ in m_eligible}
-        cached_top = [it for it in cache.get("top_masque", []) if it.get("name") in valid_names]
-        if cached_top:
-            return {
-                "backend": "mihomo",
-                "top_masque": cached_top,
-                "all_healthy": [n for n in cache.get("all_healthy", []) if n in valid_names],
-                "reserve_count": int(cache.get("reserve_count", len(cached_top))),
-                "eligible_count": len(m_eligible),
-                "velo_now": m_now,
-            }
+    valid_names = {n for n, _ in m_eligible}
+    cached_top = [it for it in cache.get("top_masque", []) if it.get("name") in valid_names]
+    if (not allow_network_probe) or ((not force_probe) and cache.get("backend") == "mihomo" and cached_top and (now_ts - float(cache.get("ts", 0)) < 600)):
+        if not cached_top:
+            cached_top = [{"name": n, "proto": pt, "delay_ms": "--", "native": ("原生" in n), "via": "mihomo-direct"} for n, pt in m_eligible[:6]]
+        return {
+            "backend": "mihomo",
+            "top_masque": cached_top,
+            "all_healthy": [n for n in cache.get("all_healthy", []) if n in valid_names] or [n for n, _ in m_eligible],
+            "reserve_count": int(cache.get("reserve_count", len(cached_top))) if cache.get("top_masque") else len(m_eligible),
+            "eligible_count": len(m_eligible),
+            "velo_now": m_now,
+        }
 
     def score_mihomo(item):
         nm, pt = item
@@ -1833,6 +1872,39 @@ def probe_daily_real_exit(strict_google_ai: bool = True, proxy_port_override: in
                             pass
                     if not org:
                         try:
+                            a_raw = ""
+                            try:
+                                a_raw = op.open(urllib.request.Request("https://ipapi.co/json/", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
+                            except Exception:
+                                a_raw = ""
+                            if (not a_raw) or (not a_raw.lstrip().startswith("{")):
+                                curl_exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "curl.exe")
+                                if not os.path.isfile(curl_exe):
+                                    curl_exe = "curl.exe"
+                                rc_a = subprocess.run(
+                                    [curl_exe, "-4", "-sS", "--connect-timeout", "3", "-m", "4", "-x", f"http://{LH}:{proxy_port}", "https://ipapi.co/json/"],
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                    creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0, timeout=6,
+                                )
+                                if rc_a.returncode == 0 and (rc_a.stdout or "").lstrip().startswith("{"):
+                                    a_raw = rc_a.stdout
+                            if a_raw:
+                                a_j = json.loads(a_raw)
+                                if not a_j.get("error"):
+                                    a_ip = str(a_j.get("ip") or "").strip()
+                                    if a_ip and int(proxy_port_override or 0) == 0:
+                                        ip = a_ip
+                                    a_asn = str(a_j.get("asn") or "").strip()
+                                    a_org = str(a_j.get("org") or "").strip()
+                                    org = f"{a_asn} {a_org}".strip() if (a_asn and not a_org.upper().startswith(a_asn.upper())) else (a_org or a_asn)
+                                    region = region or str(a_j.get("region") or "").strip()
+                                    c_ipinfo = str(a_j.get("country_code") or c_ipinfo or loc).upper()
+                                    if c_ipinfo:
+                                        loc = c_ipinfo
+                        except Exception:
+                            pass
+                    if not org:
+                        try:
                             w_raw = op.open(urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
                             w_j = json.loads(w_raw)
                             w_ip = str(w_j.get("ip") or "").strip()
@@ -1843,22 +1915,6 @@ def probe_daily_real_exit(strict_google_ai: bool = True, proxy_port_override: in
                             org = f"{w_asn}{w_conn.get('org') or w_conn.get('isp') or ''}".strip()
                             region = region or str(w_j.get("region") or "").strip()
                             c_ipinfo = str(w_j.get("country_code") or c_ipinfo or loc).upper()
-                            if c_ipinfo:
-                                loc = c_ipinfo
-                        except Exception:
-                            pass
-                    if not org:
-                        try:
-                            a_raw = op.open(urllib.request.Request("https://ipapi.co/json/", headers={"User-Agent": "curl/8.0"}), timeout=3.5).read().decode("utf-8", errors="replace")
-                            a_j = json.loads(a_raw)
-                            a_ip = str(a_j.get("ip") or "").strip()
-                            if a_ip and int(proxy_port_override or 0) == 0:
-                                ip = a_ip
-                            a_asn = str(a_j.get("asn") or "").strip()
-                            a_org = str(a_j.get("org") or "").strip()
-                            org = f"{a_asn} {a_org}".strip() if (a_asn and not a_org.upper().startswith(a_asn.upper())) else (a_org or a_asn)
-                            region = region or str(a_j.get("region") or "").strip()
-                            c_ipinfo = str(a_j.get("country_code") or c_ipinfo or loc).upper()
                             if c_ipinfo:
                                 loc = c_ipinfo
                         except Exception:
@@ -2070,8 +2126,8 @@ def toggle_douyin_video_region(explicit_mode: str = "") -> dict:
     return nxt
 
 
-def list_daily_nodes(force_probe: bool = False):
-    pool = curate_us_ai_pool(force_probe=force_probe)
+def list_daily_nodes(force_probe: bool = False, fast_ui_only: bool = False):
+    pool = curate_us_ai_pool(force_probe=force_probe, allow_network_probe=(not fast_ui_only))
     m_data = query_mihomo_pipe("/proxies") or {}
     px_map = m_data.get("proxies") or {}
     daily_group = "US-Workhorse" if "US-Workhorse" in px_map else ""
@@ -4020,7 +4076,7 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         pass
 
     lcfg = load_local_cfg()
-    nodes_info = list_daily_nodes(force_probe=check_ports)
+    nodes_info = list_daily_nodes(force_probe=False, fast_ui_only=fast_ui_only)
     wh_auto_now = nodes_info.get("wh_auto_now") or ""
     standby_active = bool(nodes_info.get("standby_active", False))
     standby_label = nodes_info.get("standby_label") or ""
@@ -4049,10 +4105,48 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         need_live_probe = bool(check_ports or ((not fast_ui_only) and (port7897_ip in ("--", "") or port7898_ip in ("--", "", "UNREACHABLE"))))
 
     if need_live_probe:
-        v98 = verify_7898_endpoint()
+        probe_results = {"v98": {"ip": "UNREACHABLE"}, "exit": None, "ai": None, "stab": None}
+
+        def _t_v98():
+            try:
+                probe_results["v98"] = verify_7898_endpoint()
+            except Exception:
+                probe_results["v98"] = {"ip": "UNREACHABLE"}
+
+        def _t_exit():
+            try:
+                probe_results["exit"] = probe_daily_real_exit()
+            except Exception:
+                probe_results["exit"] = None
+
+        def _t_ai():
+            try:
+                probe_results["ai"] = probe_ai_exit_admission(mixed_port)
+            except Exception:
+                probe_results["ai"] = None
+
+        def _t_stab():
+            if check_ports:
+                try:
+                    probe_results["stab"] = probe_and_record_stability(force=True, mixed_port=mixed_port)
+                except Exception:
+                    probe_results["stab"] = None
+
+        th_list = [
+            threading.Thread(target=_t_v98, daemon=True),
+            threading.Thread(target=_t_exit, daemon=True),
+            threading.Thread(target=_t_ai, daemon=True),
+            threading.Thread(target=_t_stab, daemon=True),
+        ]
+        for th in th_list:
+            th.start()
+        for th in th_list:
+            th.join(10.0)
+
+        v98 = probe_results["v98"] or {}
         port7898_ip = v98.get("ip") or "UNREACHABLE"
-        try:
-            eip, loc, meta = probe_daily_real_exit()
+        if probe_results["exit"]:
+            eip, loc, meta = probe_results["exit"]
             if eip:
                 port7897_ip = eip
                 port7897_loc = loc or "US"
@@ -4072,7 +4166,7 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
                         lcfg["selected_daily_org"] = port7897_org
                     save_local_cfg(lcfg)
                     local_backup_ip = eip
-        except Exception:
+        else:
             port7897_ip = "UNREACHABLE"
         qcache["p7898_ip"] = port7898_ip
         qcache["p7897_ip"] = port7897_ip
@@ -4080,13 +4174,13 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         qcache["p7897_region"] = port7897_region
         qcache["p7897_org"] = port7897_org
         qcache["p7897_via"] = active_route_key
-        try:
-            qcache["ai_admission"] = probe_ai_exit_admission(mixed_port)
-        except Exception:
-            pass
+        if probe_results["ai"]:
+            qcache["ai_admission"] = probe_results["ai"]
         state["quota_cache"] = qcache
         save_json_file(LEDGER_FILE, state)
+        stability_info_live = probe_results["stab"]
     else:
+        stability_info_live = None
         ai_adm = qcache.get("ai_admission") if isinstance(qcache.get("ai_admission"), dict) else {}
         if (not fast_ui_only) and (now_ts - float(ai_adm.get("checked_ts") or 0.0) > 180.0):
             try:
@@ -4165,7 +4259,9 @@ def fetch_full_dashboard(check_ports=False, fast_ui_only=False):
         "reserve_count": nodes_info.get("reserve_count", 0),
         "nodes": nodes_info["nodes"],
     }
-    if check_ports:
+    if stability_info_live is not None:
+        stability_info = stability_info_live
+    elif check_ports:
         stability_info = probe_and_record_stability(force=True, mixed_port=mixed_port)
     else:
         stability_info = summarize_stability_telemetry()
@@ -4473,7 +4569,30 @@ def restart_background_daemon():
                 time.sleep(0.4)
         except Exception:
             pass
-    subprocess.Popen([pythonw, script_path, "--daemon"], cwd=PANEL_DIR, creationflags=CREATE_NO_WINDOW)
+    if os.name == "nt":
+        detached_flags = CREATE_NO_WINDOW | 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        try:
+            subprocess.Popen(
+                [pythonw, script_path, "--daemon"],
+                cwd=PANEL_DIR,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=detached_flags | 0x01000000,  # CREATE_BREAKAWAY_FROM_JOB
+            )
+        except Exception:
+            subprocess.Popen(
+                [pythonw, script_path, "--daemon"],
+                cwd=PANEL_DIR,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=detached_flags,
+            )
+    else:
+        subprocess.Popen([pythonw, script_path, "--daemon"], cwd=PANEL_DIR, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     return {"ok": True, "killed_old_daemons": killed}
 
 
