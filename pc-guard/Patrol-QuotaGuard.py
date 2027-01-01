@@ -2350,6 +2350,7 @@ def promote_best_verified_us_node(force_reprobe: bool = False, current_node_pois
         prev_ip = cfg.get("selected_daily_exit_ip", "")
         cfg["selected_daily_mode"] = "auto"
         cfg["selected_daily_id"] = AUTO_POOL_ID
+        cfg["selected_daily_emergency"] = False
         cfg["selected_daily_name"] = cand
         cfg["selected_daily_proto"] = "MASQUE-AutoPool" if backend == "velo" else "Mihomo-AutoPool"
         cfg["selected_daily_exit_ip"] = exit_ip
@@ -2392,7 +2393,13 @@ def promote_best_verified_us_node(force_reprobe: bool = False, current_node_pois
 
 
 def switch_daily_node(target_query: str, allow_emergency: bool = False):
-    step_tok, acquired = _try_acquire_patrol_step_mutex()
+    step_tok, acquired = None, False
+    deadline = time.monotonic() + 5.0
+    while True:
+        step_tok, acquired = _try_acquire_patrol_step_mutex()
+        if acquired or time.monotonic() >= deadline:
+            break
+        time.sleep(0.25)
     if not acquired:
         return {"ok": False, "error": "后台巡检正在校验节点（约 2 秒），请稍后重试。"}
     try:
@@ -2463,6 +2470,7 @@ def _switch_daily_node_locked(target_query: str, allow_emergency: bool = False):
             prev_ip_a = cfg_a.get("selected_daily_exit_ip", "")
             cfg_a["selected_daily_mode"] = "auto"
             cfg_a["selected_daily_id"] = AUTO_POOL_ID
+            cfg_a["selected_daily_emergency"] = False
             cfg_a["updated_at"] = hk_now_str()
             save_local_cfg(cfg_a)
             live_ip, live_loc, live_meta = "", "US", ""
@@ -2593,6 +2601,7 @@ def _switch_daily_node_locked(target_query: str, allow_emergency: bool = False):
     prev_ip = cfg.get("selected_daily_exit_ip", "")
     cfg["selected_daily_mode"] = "manual"
     cfg["selected_daily_id"] = matched["id"]
+    cfg["selected_daily_emergency"] = bool(allow_emergency)
     cfg["selected_daily_name"] = node_name
     cfg["selected_daily_proto"] = proto
     cfg["selected_daily_exit_ip"] = exit_ip
@@ -3243,11 +3252,13 @@ def _guard_us_pool_high_inertia_locked() -> str:
                 if res_pr.get("ok"):
                     return res_pr.get("underlying_node") or velo_now
 
+        is_want_emergency = bool(saved_mode == "manual" and cfg.get("selected_daily_emergency") and saved_id.startswith("velo::"))
         if saved_mode == "manual" and saved_id.startswith("velo::") and (not ip_poisoned):
             want_v = saved_id.split("velo::", 1)[1].strip()
-            if want_v and want_v not in bad_geo and velo_now != want_v:
+            if want_v and (is_want_emergency or want_v not in bad_geo) and velo_now != want_v:
                 has_mv_pin = _strict_datacenter_mode()
-                pref_reg_pin = str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_pin else "")).strip()
+                eff_reject_pin = False if is_want_emergency else has_mv_pin
+                pref_reg_pin = "" if is_want_emergency else str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_mv_pin else "")).strip()
                 pin_restored = False
                 try:
                     with _IsolatedVelocoreProbe() as iso_pin:
@@ -3257,7 +3268,7 @@ def _guard_us_pool_high_inertia_locked() -> str:
                             p_reg = p_parts[1].strip()
                             p_org = p_parts[2].strip()
                             p_reg_ok = (not pref_reg_pin) or (bool(p_reg) and p_reg.lower() == pref_reg_pin.lower())
-                            if p_ip and is_clean_us_ai_exit(p_ip, p_loc, p_org, reject_datacenter=has_mv_pin) and p_reg_ok:
+                            if p_ip and is_clean_us_ai_exit(p_ip, p_loc, p_org, reject_datacenter=eff_reject_pin) and p_reg_ok:
                                 if set_velocore_proxy(want_v):
                                     velo_now = want_v
                                     velo_global_now = "proxy"
@@ -3268,13 +3279,16 @@ def _guard_us_pool_high_inertia_locked() -> str:
                     enforce_velocore_fail_closed()
                     velo_global_now = "REJECT"
 
+        is_user_emergency = bool(is_want_emergency and saved_id == f"velo::{velo_now}")
+
         if ip_poisoned and velo_now:
             bad_geo.add(velo_now)
             cfg["bad_geo_nodes"] = sorted(bad_geo)
             save_local_cfg(cfg)
 
-        if (not is_eligible_1x_us_node(velo_now, velo_proto, bad_geo)) or (saved_loc not in ("", "US")) or ip_poisoned:
-            res = promote_best_verified_us_node(force_reprobe=False, current_node_poisoned=bool(ip_poisoned or (velo_now in bad_geo)))
+        effective_bad_geo = (bad_geo - {velo_now}) if is_user_emergency else bad_geo
+        if (not is_eligible_1x_us_node(velo_now, velo_proto, effective_bad_geo)) or (saved_loc not in ("", "US")) or ip_poisoned:
+            res = promote_best_verified_us_node(force_reprobe=False, current_node_poisoned=bool(ip_poisoned or (velo_now in effective_bad_geo)))
             return res.get("underlying_node") or cfg.get("selected_daily_name", "美区智能池")
 
         if reconcile_selector_with_live_core(cfg, velo_now, live_proto=f"{velo_proto}-AutoPool" if velo_proto else ""):
@@ -3377,9 +3391,10 @@ def _guard_us_pool_high_inertia_locked() -> str:
                                 cfg["last_health_check_ts"] = now_ts
                                 save_local_cfg(cfg)
                                 return velo_now
-                            pref_reg_g = str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_muse_vault else "")).strip()
-                            reg_mismatch = bool(has_muse_vault and pref_reg_g and ereg and ereg.lower() != pref_reg_g.lower())
-                            if (not is_clean_us_ai_exit(eip, eloc, eorg, reject_datacenter=has_muse_vault)) or reg_mismatch:
+                            eff_reject_g = False if is_user_emergency else has_muse_vault
+                            pref_reg_g = "" if is_user_emergency else str(load_homelab_cfg().get("preferred_us_region") or ("California" if has_muse_vault else "")).strip()
+                            reg_mismatch = bool(eff_reject_g and pref_reg_g and ereg and ereg.lower() != pref_reg_g.lower())
+                            if (not is_clean_us_ai_exit(eip, eloc, eorg, reject_datacenter=eff_reject_g)) or reg_mismatch:
                                 bad_geo.add(velo_now)
                                 cfg["bad_geo_nodes"] = sorted(bad_geo)
                                 save_local_cfg(cfg)
@@ -4929,6 +4944,11 @@ def scan_us_node_pool(max_nodes: int = 14, force_fresh: bool = True) -> dict:
                     delay_map[nm] = int(fut.result() or 99999)
                 except Exception:
                     delay_map[nm] = 99999
+        if current_velo and current_velo in delay_map and delay_map[current_velo] >= 9000:
+            try:
+                delay_map[current_velo] = int(probe_velocore_single_node(current_velo, 3500) or 99999)
+            except Exception:
+                pass
     else:
         for nm, _, _ in picked:
             delay_map[nm] = 350

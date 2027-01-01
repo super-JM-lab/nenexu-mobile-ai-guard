@@ -30,6 +30,8 @@ RELAY_PORT = 18989
 LOCAL_UPSTREAM_ADDR = ("127.0.0.1", 30808)
 RELAY_IDLE_TIMEOUT_SEC = 300.0
 EXIT_AUDIT_TTL_SEC = 20.0
+GEO_IP_CACHE_TTL_SEC = 6 * 3600.0
+MAX_GEO_IP_CACHE = 64
 MAX_ACTIVE_SOCKETS = 512
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -38,6 +40,7 @@ _ACTIVE_SOCKETS = set()
 _AUDIT_LOCK = threading.Lock()
 _AUDIT_REFRESHING = False
 _AUDIT_CACHE = {"admitted": False, "quality": "init", "checked_at": 0.0, "ip": "", "region": "", "org": "", "gen": 0}
+_GEO_IP_CACHE = {}
 _CFG_CACHE = {"path": "", "mtime": -1.0, "data": {}}
 
 
@@ -144,32 +147,74 @@ def _audit_local_upstream_locked(now: float) -> dict:
     finally:
         s.close()
 
-    ip_s, cc_s, reg_s, org_s = "", "", "", ""
-    for geo_u in ("https://ipinfo.io/json", "https://ipwho.is/"):
+    live_ip = ""
+    op_px = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
+    for ip_u in ("https://api.ipify.org?format=json", "https://www.cloudflare.com/cdn-cgi/trace"):
         try:
-            op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
-            raw = op.open(urllib.request.Request(geo_u, headers={"User-Agent": "curl/8.7.1", "Accept": "application/json"}), timeout=5.0).read().decode("utf-8", "replace")
-            j = json.loads(raw)
-            if "ipwho.is" in geo_u:
-                if j.get("success") is False or not j.get("ip"):
-                    continue
-                conn_o = j.get("connection") or {}
-                asn_p = f"AS{conn_o.get('asn')} " if conn_o.get("asn") else ""
-                ip_s = str(j.get("ip") or "").strip()
-                cc_s = str(j.get("country_code") or "").strip().upper()
-                reg_s = str(j.get("region") or "").strip()
-                org_s = f"{asn_p}{conn_o.get('org') or conn_o.get('isp') or ''}".strip()
+            raw_ip = op_px.open(urllib.request.Request(ip_u, headers={"User-Agent": "curl/8.7.1"}), timeout=4.0).read().decode("utf-8", "replace")
+            if "ipify.org" in ip_u:
+                live_ip = str(json.loads(raw_ip).get("ip") or "").strip()
             else:
-                if not j.get("ip"):
-                    continue
-                ip_s = str(j.get("ip") or "").strip()
-                cc_s = str(j.get("country") or "").strip().upper()
-                reg_s = str(j.get("region") or "").strip()
-                org_s = str(j.get("org") or "").strip()
-            if ip_s and cc_s and org_s:
+                for ln in raw_ip.splitlines():
+                    if ln.startswith("ip="):
+                        live_ip = ln.split("=", 1)[1].strip()
+                        break
+            if live_ip:
                 break
         except Exception:
             continue
+
+    ip_s, cc_s, reg_s, org_s = "", "", "", ""
+    cached_geo = _GEO_IP_CACHE.get(live_ip) if live_ip else None
+    if cached_geo and (now - float(cached_geo.get("ts") or 0.0)) < GEO_IP_CACHE_TTL_SEC:
+        ip_s = live_ip
+        cc_s = str(cached_geo.get("cc") or "")
+        reg_s = str(cached_geo.get("region") or "")
+        org_s = str(cached_geo.get("org") or "")
+    else:
+        for geo_u in ("https://ipinfo.io/json", "https://ipapi.co/json/", "https://ipwho.is/"):
+            try:
+                op = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px}))
+                raw = op.open(urllib.request.Request(geo_u, headers={"User-Agent": "curl/8.7.1", "Accept": "application/json"}), timeout=5.0).read().decode("utf-8", "replace")
+                j = json.loads(raw)
+                if "ipwho.is" in geo_u:
+                    if j.get("success") is False or not j.get("ip"):
+                        continue
+                    conn_o = j.get("connection") or {}
+                    asn_p = f"AS{conn_o.get('asn')} " if conn_o.get("asn") else ""
+                    ip_s = str(j.get("ip") or "").strip()
+                    cc_s = str(j.get("country_code") or "").strip().upper()
+                    reg_s = str(j.get("region") or "").strip()
+                    org_s = f"{asn_p}{conn_o.get('org') or conn_o.get('isp') or ''}".strip()
+                elif "ipapi.co" in geo_u:
+                    if j.get("error") or not j.get("ip"):
+                        continue
+                    ip_s = str(j.get("ip") or "").strip()
+                    cc_s = str(j.get("country_code") or "").strip().upper()
+                    reg_s = str(j.get("region") or "").strip()
+                    asn_v = str(j.get("asn") or "").strip()
+                    o_v = str(j.get("org") or "").strip()
+                    org_s = f"{asn_v} {o_v}".strip() if (asn_v and not o_v.upper().startswith(asn_v.upper())) else (o_v or asn_v)
+                else:
+                    if not j.get("ip"):
+                        continue
+                    ip_s = str(j.get("ip") or "").strip()
+                    cc_s = str(j.get("country") or "").strip().upper()
+                    reg_s = str(j.get("region") or "").strip()
+                    org_s = str(j.get("org") or "").strip()
+                if ip_s and cc_s and org_s:
+                    if len(_GEO_IP_CACHE) >= MAX_GEO_IP_CACHE:
+                        oldest_ip = min(_GEO_IP_CACHE.keys(), key=lambda k: float(_GEO_IP_CACHE[k].get("ts") or 0.0))
+                        _GEO_IP_CACHE.pop(oldest_ip, None)
+                    _GEO_IP_CACHE[ip_s] = {"cc": cc_s, "region": reg_s, "org": org_s, "ts": now}
+                    break
+            except Exception:
+                continue
+        if (not (ip_s and cc_s and org_s)) and cached_geo and live_ip:
+            ip_s = live_ip
+            cc_s = str(cached_geo.get("cc") or "")
+            reg_s = str(cached_geo.get("region") or "")
+            org_s = str(cached_geo.get("org") or "")
 
     g_ok = False
     hk_redir = False

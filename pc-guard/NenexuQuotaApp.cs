@@ -156,6 +156,8 @@ namespace NenexuWpfDashboard
         private static string lastAckExpiryUid = "";
         private static bool expiryPopupShowing = false;
         private static bool isBusy = false;
+        private static bool pendingRefresh = false;
+        private static bool pendingVerifyPorts = false;
         private static bool isSwitching = false;
         private static bool isTogglingOh = false;
         private static bool isTogglingDy = false;
@@ -1088,7 +1090,13 @@ namespace NenexuWpfDashboard
 
         private static void TriggerRefresh(bool verifyPorts)
         {
-            if (isBusy || isSwitching || repairRunning) return;
+            if (isBusy || isSwitching || repairRunning)
+            {
+                pendingRefresh = true;
+                if (verifyPorts) pendingVerifyPorts = true;
+                if (verifyPorts && btnRefresh != null && isBusy) btnRefresh.Content = "排队刷新中...";
+                return;
+            }
             isBusy = true;
             if (verifyPorts && btnRefresh != null) btnRefresh.Content = "核验刷新中...";
             ThreadPool.QueueUserWorkItem(_ =>
@@ -1107,6 +1115,13 @@ namespace NenexuWpfDashboard
                     isBusy = false;
                     if (btnRefresh != null) btnRefresh.Content = "立即刷新并验真";
                     if (parsed != null) RenderData(parsed);
+                    if (pendingRefresh && !shuttingDown)
+                    {
+                        bool nextVerify = pendingVerifyPorts;
+                        pendingRefresh = false;
+                        pendingVerifyPorts = false;
+                        TriggerRefresh(nextVerify);
+                    }
                 }));
             });
         }
@@ -1297,6 +1312,7 @@ namespace NenexuWpfDashboard
                         string nm = GetStr(res, "name");
                         string ip = GetStr(res, "exit_ip");
                         string loc = GetStr(res, "loc");
+                        if (!string.IsNullOrEmpty(ip) && txtKpi1Val != null && !lastResidentialActive) txtKpi1Val.Text = ip;
                         txtDailyCurrent.Text = string.Format("当前方案：{0}  ({1})", nm, ip);
                         txtDailyCurrent.ToolTip = string.Format("{0} · 实测出口 {1} ({2})", nm, ip, loc);
                         TriggerRefresh(true);
@@ -2034,6 +2050,8 @@ namespace NenexuWpfDashboard
                             string ip = GetStr(swRes, "exit_ip", "");
                             tSummary.Text = string.Format("已切为本机直管锚点：{0} ({1})", displayName, ip);
                             tSummary.Foreground = BrushHex("#34D399");
+                            if (!string.IsNullOrEmpty(ip) && txtKpi1Val != null && !lastResidentialActive) txtKpi1Val.Text = ip;
+                            if (txtDailyCurrent != null) txtDailyCurrent.Text = string.Format("当前方案：{0}  ({1})", displayName, ip);
                             userSelectionDirty = false;
                             TriggerRefresh(true);
                             if (refreshModalCache != null) refreshModalCache();

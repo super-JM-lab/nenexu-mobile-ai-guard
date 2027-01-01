@@ -358,7 +358,7 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
         relay_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "serve_standby_18989_relay.py")
         with open(relay_path, "r", encoding="utf-8") as rf:
             rsrc = rf.read()
-        self.assertIn('("https://ipinfo.io/json", "https://ipwho.is/")', rsrc)
+        self.assertIn('("https://ipinfo.io/json", "https://ipapi.co/json/", "https://ipwho.is/")', rsrc)
         for bad_emoji in ("🤖", "🏠", "🎵", "🎮", "📜", "🛠️", "⏸", "▶", "🔄", "⭐", "🛡️", "🔒"):
             self.assertNotIn(bad_emoji, src, f"De-AI UI violation: decorative emoji {bad_emoji} still in NenexuQuotaApp.cs")
 
@@ -530,6 +530,130 @@ class TestAdaptiveDashboardSnapshot(unittest.TestCase):
         self.assertIn("is_local_backup", src)
         self.assertIn('Text = "本机备线"', src)
         self.assertIn("standby_label", src)
+
+    def test_v265_standby_relay_caches_geo_by_ip_and_survives_ipinfo_429(self):
+        import io
+        import urllib.error
+        import importlib.util
+        relay_path = os.path.join(PC_GUARD_DIR, "serve_standby_18989_relay.py")
+        spec = importlib.util.spec_from_file_location("relay_v265_test", relay_path)
+        relay = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(relay)
+
+        geo_calls = []
+
+        class _FakeSock:
+            def settimeout(self, t): pass
+            def connect(self, addr): pass
+            def close(self): pass
+
+        class _FakeResp:
+            def __init__(self, body: str):
+                self._b = body.encode("utf-8")
+            def read(self):
+                return self._b
+
+        class _FakeOpener:
+            def open(self, req, timeout=5.0):
+                u = req.full_url if hasattr(req, "full_url") else str(req)
+                if "ipify.org" in u:
+                    return _FakeResp(json.dumps({"ip": "203.0.113.18"}))
+                geo_calls.append(u)
+                if "ipinfo.io" in u:
+                    raise urllib.error.HTTPError(u, 429, "Too Many Requests", {}, io.BytesIO(b'{"status":429}'))
+                if "ipapi.co" in u:
+                    return _FakeResp(json.dumps({
+                        "ip": "203.0.113.18",
+                        "country_code": "US",
+                        "region": "California",
+                        "asn": "AS41564",
+                        "org": "Orion Network Limited",
+                    }))
+                if "ipwho.is" in u:
+                    return _FakeResp(json.dumps({
+                        "ip": "203.0.113.18",
+                        "success": True,
+                        "country_code": "US",
+                        "region": "District of Columbia",
+                        "connection": {"asn": 41564, "org": "Orion Network Limited"},
+                    }))
+                return _FakeResp("{}")
+
+        class _FakeRun:
+            returncode = 0
+            stdout = "HTTP/2 200\r\ncontent-type: text/html\r\n"
+
+        with mock.patch.object(relay.socket, "socket", return_value=_FakeSock()), \
+             mock.patch.object(relay, "load_standby_cfg", return_value={"preferred_us_region": "California"}), \
+             mock.patch.object(relay.urllib.request, "build_opener", return_value=_FakeOpener()), \
+             mock.patch.object(relay.subprocess, "run", return_value=_FakeRun()):
+            r1 = relay.audit_local_upstream(force=True)
+            self.assertTrue(r1["admitted"], r1)
+            self.assertEqual(r1["quality"], "clean_us")
+            self.assertEqual(r1["region"], "California")
+            first_geo_count = len(geo_calls)
+            self.assertGreaterEqual(first_geo_count, 1)
+
+            # Second audit for same IP must reuse per-IP GeoIP cache with ZERO new GeoIP calls
+            r2 = relay.audit_local_upstream(force=True)
+            self.assertTrue(r2["admitted"], r2)
+            self.assertEqual(len(geo_calls), first_geo_count)
+
+    def test_v265_emergency_switch_persists_and_daemon_does_not_evict_it(self):
+        with open(self.mod.LOCAL_CFG_FILE, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "selected_daily_mode": "manual",
+                    "selected_daily_id": "velo::美国1086优化-清",
+                    "selected_daily_name": "美国1086优化-清",
+                    "selected_daily_exit_ip": "198.51.100.86",
+                    "selected_daily_loc": "US",
+                    "selected_daily_region": "Georgia",
+                    "selected_daily_org": "AS26383 Baxet Group Inc.",
+                    "selected_daily_emergency": True,
+                    "bad_geo_nodes": ["美国1086优化-清"],
+                    "last_health_check_ts": 0.0,
+                    "last_google_geo_ts": 0.0,
+                },
+                f,
+            )
+
+        fake_vd = {
+            "proxies": {
+                "GLOBAL": {"now": "proxy"},
+                "proxy": {"now": "美国1086优化-清", "all": ["美国1086优化-清", "美国1083原生优化-清"]},
+                "美国1086优化-清": {"type": "MASQUE"},
+            }
+        }
+
+        class _FakeResp:
+            def read(self):
+                return json.dumps(fake_vd).encode("utf-8")
+
+        class _FakeOpener:
+            def open(self, url, timeout=5):
+                return _FakeResp()
+
+        with mock.patch.object(self.mod, "sync_tailscale_exitnode_mode"), \
+             mock.patch.object(self.mod, "ensure_mihomo_3lane_guard"), \
+             mock.patch.object(self.mod, "ensure_velocore_headless", return_value=True), \
+             mock.patch.object(self.mod, "DIRECT_OPENER", _FakeOpener()), \
+             mock.patch.object(self.mod, "_strict_datacenter_mode", return_value=True), \
+             mock.patch.object(self.mod, "load_homelab_cfg", return_value={"preferred_us_region": "California"}), \
+             mock.patch.object(self.mod, "probe_velocore_single_node", return_value=198), \
+             mock.patch.object(self.mod, "probe_daily_real_exit", return_value=("198.51.100.86", "US", "ATL|Georgia|AS26383 Baxet Group Inc.")), \
+             mock.patch.object(self.mod, "promote_best_verified_us_node") as m_prom:
+            chosen = self.mod._guard_us_pool_high_inertia_locked()
+
+        self.assertEqual(chosen, "美国1086优化-清")
+        self.assertEqual(m_prom.call_count, 0)
+
+    def test_v265_ui_queues_refresh_when_busy_and_updates_immediately_on_switch(self):
+        cs_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "NenexuQuotaApp.cs")
+        with open(cs_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("pendingRefresh", src)
+        self.assertIn("pendingVerifyPorts", src)
 
 
 if __name__ == "__main__":
